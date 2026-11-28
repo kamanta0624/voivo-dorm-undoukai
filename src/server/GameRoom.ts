@@ -241,6 +241,7 @@ export class GameRoom extends Room {
     if (this.pub) this.autoDispose = false; // 空になっても残す
     GameRoom.live.add(this);
     this.setup();
+    const clk = this.clock as unknown as { now: () => number; currentTime: number }; clk.now = () => performance.now(); clk.currentTime = clk.now(); // now は Colyseus の型では protected。 tick の dt・Colyseus のタイマーは単調な時計で（Colyseus の Clock は Node では Date.now で動き、OS の時刻合わせで時計が戻ると elapsed・now が戻った。2026-11-28 21:20 の -2.145 秒。verify/clockstep.ts）
     this.setSimulationInterval((dtMs) => { for (let i = 0; i < this.speed; i++) this.tick(dtMs / 1000, i === this.speed - 1); }, 1000 / C.TICK_HZ);
   }
 

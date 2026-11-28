@@ -1113,7 +1113,7 @@ console.log('--- 通信の切断と再接続（スマホのバックグラウン
 {
   const r: any = new (GameRoom as any)(); r.setSimulationInterval = () => {}; r.lock = () => {}; r.unlock = () => {};
   Object.defineProperty(r, 'clients', { value: [] }); withE2e(() => r.onCreate({ e2e: 't' })); // 途中参加は e2e の部屋だけ（常設の部屋は対戦中に入れない。人間がいなくなれば待機に戻る）
-  let allowed: any = null; r.allowReconnection = (c: any, sec: number) => { allowed = { id: c.sessionId, sec }; };
+  let allowed: any = null; r.allowReconnection = (c: any, sec: number) => { allowed = { id: c.sessionId, sec }; return Promise.resolve(); }; // 本物と同じく Promise を返す（onDrop が失敗を受け止める）
   r.onJoin({ sessionId: 'h' }); r.startMatch(); r.beginPlay();
   const P = r.players.get('h'); P.aim = 'lowhp';
   r.onDrop({ sessionId: 'h' });
@@ -2230,7 +2230,7 @@ console.log('--- アウトゲーム（常設の部屋・入室の判定・名前
   // 参加者の人間が0人で観戦者だけ → ABANDON_SEC 秒のカウントダウン、0で打ち切って待機画面へ（観戦者は参加者に）。再接続で解除
   {
     const h = room(), q0 = join(h, 'q0'); h.startMatch(); h.beginPlay(); const w = join(h, 'w1');
-    h.allowReconnection = () => {};
+    h.allowReconnection = () => Promise.resolve();
     const run = (sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) h.tick(0.05, false); };
     h.onDrop(q0); run(3); h.sendSnapshots(); const cnt = w.got.spec.abandon, ph = h.phase;
     h.onReconnect(q0); run(0.1); const off = h.abandonLeft;
