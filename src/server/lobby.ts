@@ -160,7 +160,7 @@ export function onDrop(room: GameRoom, client: Client) {
   const p = room.players.get(room.owners.get(client.sessionId) ?? '');
   if (p && room.phase !== 'waiting') Object.assign(p, { bot: true, path: [], aim: C.BOT_AIM, qAt: null, recallAt: null });
   if (p) room.dropped.add(p.id);
-  room.allowReconnection(client, C.RECONNECT_SEC).catch((e: any) => { if (e instanceof Error && e.message !== 'not joined') console.error(e); }); // 入室の途中（入室の確認の前）で切れた相手は Colyseus が断る（"not joined"）。その後 onLeave で片付くので、この失敗だけは出さない。ほかの失敗は今までどおりログへ（待ちの時間切れ false は Colyseus が受け止めるので何もしない）
+  room.allowReconnection(client, C.RECONNECT_SEC).catch((e: any) => { if (e instanceof Error && (e as { code?: unknown }).code !== 'not joined') console.error(e); }); // 入室の途中（入室の確認の前）で切れた相手は Colyseus が断る（ServerError の code が "not joined"）。その後 onLeave で片付くので、この失敗だけは出さない。ほかの失敗は今までどおりログへ（待ちの時間切れ false は Colyseus が受け止めるので何もしない）
 }
 
 // 再接続できた: 操作を本人に戻す（照準モードはクライアントが送り直す）
