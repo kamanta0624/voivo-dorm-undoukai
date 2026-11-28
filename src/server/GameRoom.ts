@@ -191,6 +191,7 @@ export class GameRoom extends Room {
   noAuto = new Set<string>(); // e2e: 自動攻撃しないプレイヤーid（E2E_HOOKS のときだけ使う）
   introMess: Pt = { x: 0, y: 0 }; // 新開幕でカメラが映す「散らかったマップの一角」
   startedAt = 0; // GAME START の時刻（試合ログ用、ミリ秒）
+  startedEl = 0; // GAME START の elapsed（試合ログの sec は試合の時計から。壁時計の段差でずれないよう。clock1）
   bossDmg = [{ player: 0, assist: 0 }, { player: 0, assist: 0 }]; // 陣営ごとの、敵大将に与えたダメージ（試合ログ用）
   cm!: Director; // 実況ディレクター（試合ごとに作り直す）
 
@@ -378,7 +379,7 @@ export class GameRoom extends Room {
     for (const c of this.clients) this.measure?.client(c.sessionId);
     this.measureId++; this.reports = Object.create(null); this.lastTick = null;
     this.phase = 'playing';
-    this.startedAt = Date.now();
+    this.startedAt = Date.now(); this.startedEl = this.elapsed;
     this.phaseLeft = 0;
     if (!this.practice) this.rec.start(this, GameRoom.matchSeed);
     if (!this.modern && !this.practice) this.teams.forEach((_, i) => Slots.startSpin(this, i)); // スロットは GAME START から回す（モダンは playing の間だけ進める）。練習は回さない
@@ -609,7 +610,7 @@ export class GameRoom extends Room {
     if (!GameRoom.logFile || !this.startedAt) return;
     const end = Date.now(), r = (n: number) => Math.round(n * 10) / 10;
     const line = {
-      start: new Date(this.startedAt).toISOString(), end: new Date(end).toISOString(), sec: Math.round((end - this.startedAt) / 1000),
+      start: new Date(this.startedAt).toISOString(), end: new Date(end).toISOString(), sec: Math.round(this.elapsed - this.startedEl),
       winner: this.winner, kind,
       teams: [0, 1].map((t) => ({
         members: [...this.players.values()].filter((p) => p.team === t && !p.assist).map((p) => ({ char: p.char, human: !p.bot || this.dropped.has(p.id) })),

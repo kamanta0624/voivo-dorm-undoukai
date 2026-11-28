@@ -43,6 +43,10 @@ function run(stepMs: number) {
   ok(`${name}: Bot は 1 tick 分を超えて動かない（逆向きにも）`, bots.length > 0 && botMax <= lim, { bots: bots.length, maxSec: +botMax.toFixed(3) });
   for (let i = 0; i < 260 * C.TICK_HZ; i++) { tick(); feed(); }
   ok(`${name}: クライアントはスナップショットを捨てず、Interp.offset の実際との差は 0.1 秒以内`, dropped === 0 && maxLag <= 0.1, { dropped, maxLagMs: Math.round(maxLag * 1000) });
+  // 試合のログの sec（試合の時計から）: 段差の分ずれない。start・end は壁時計のまま
+  const lines: any[] = []; (GameRoom as any).logFile = 'clockstep'; r.appendLog = (_f: string, l: any) => lines.push(l);
+  const play = r.elapsed - r.startedEl; r.writeLog('test'); r.flushLog(); (GameRoom as any).logFile = '';
+  ok(`${name}: 試合のログの sec は試合の時計（段差でずれない）`, lines.length === 1 && lines[0].sec === Math.round(play) && Math.abs(lines[0].sec - 280) <= 1, { sec: lines[0]?.sec, wallSec: lines[0] && Math.round((Date.parse(lines[0].end) - Date.parse(lines[0].start)) / 1000) });
 }
 run(-2145);
 run(2300);
