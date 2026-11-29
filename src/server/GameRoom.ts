@@ -1093,8 +1093,10 @@ export class GameRoom extends Room {
       m.requested.add(requested * 1000); m.actual.add((this.elapsed - lt) * 1000);
       if (requested >= C.NET_REWIND_MAX) m.capped++;
     }
+    const sf = fx ? this.fx[this.fx.length - 1] : null; // 技ごとの描画の斬撃: 当たった所（hits）も送る（弾ける絵用。判定は変えない。fb1130 N8）
     for (const t of lt === null ? this.enemyThings(p.team) : this.rewound(this.enemyThings(p.team), lt)) {
-      if ((toC || t.k !== 'c') && this.bodyCircles(t).some((q) => this.inArc(p, q.x, q.y, q.r, a, range, arc)) && this.reach(p, t)) this.hitThing(p, t, dmg, true);
+      const q = (toC || t.k !== 'c') ? this.bodyCircles(t).find((q) => this.inArc(p, q.x, q.y, q.r, a, range, arc)) : undefined;
+      if (q && this.reach(p, t)) { this.hitThing(p, t, dmg, true); if (sf) (sf.hits ??= []).push([Math.round(q.x), Math.round(q.y)]); }
     }
   }
 
