@@ -79,7 +79,7 @@ function render() {
     });
     return { g, y };
   };
-  const top1 = 4 + tx / 2, top2 = top1 + h + tx * 1.5, axis = top2 + h + tx + 6; // tx / 2: 一番上の目盛りの数字（枠の上の端に中心がある）が切れないように（fb1130 N10）
+  const top1 = 4, top2 = top1 + h + tx * 1.5, axis = top2 + h + tx + 6;
   const p1 = panel(top1, '徳', d.series.toku, -C.RESULT.toku, C.RESULT.toku, (v) => v.toFixed(1)), p2 = panel(top2, '大将HP%', d.series.bossPct, 0, 100, (v) => `${Math.round(v)}%`);
   let svg = p1.g + p2.g;
   const lastMin = Math.floor(sec / 60) * 60, endFar = sec % 60 && x(sec) - x(lastMin) > tx * 3.2; // 終了の時刻は、直前の分の目盛りと重ならない時だけ出す（重なるなら分の目盛りの方を消す）
@@ -97,7 +97,8 @@ function render() {
     svg += `<rect x="${cx - ic / 2}" y="${cy - ic / 2}" width="${ic}" height="${ic}" fill="#000"/><image class="slot" data-t="${s.t}" data-team="${s.team}" data-kind="${s.sym.kind}" data-char="${k}" href="${DOT(k)}" x="${cx - ic / 2 - (9 * ic) / 15}" y="${cy - ic / 2 - (4 * ic) / 15}" width="${(32 * ic) / 15}" height="${(42 * ic) / 15}" clip-path="url(#${id})" style="image-rendering:pixelated"/>`;
     svg += `<rect x="${cx - ic / 2}" y="${cy - ic / 2}" width="${ic}" height="${ic}" fill="none" stroke="${o.colors[s.team]}" stroke-width="2"/>`;
   }
-  const minY = Math.min(top1, ...placed.map((q) => q.y - ic / 2)) - 2, H = axis + 4 - minY;
+  // top1 - tx / 2: 一番上の目盛りの数字（枠の上の端の高さに書く）が切れないように（fb1130 N10）
+  const minY = Math.min(top1 - tx / 2, ...placed.map((q) => q.y - ic / 2)) - 2, H = axis + 4 - minY;
   return { H, html: `<svg width="${W}" height="${H}" viewBox="0 ${minY} ${W} ${H}">${svg}</svg>` };
   };
   // 下半分: 時間帯別の個人の数字（列は上のグラフの時間軸とそろえる）
