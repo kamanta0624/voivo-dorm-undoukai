@@ -319,7 +319,7 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .ic.dead{filter:grayscale(1) brightness(.35)}
 #fx .kills{position:absolute;top:27%;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px}
 #fx .kills div{display:flex;align-items:center;gap:calc(var(--z) * 3px);background:#0008;padding:1px 4px;color:#fff;font:bold calc(var(--z) * 7px) sans-serif}
-#fx .kills .wb{color:var(--wc);font-size:calc(var(--z) * var(--ws));animation:wbin var(--t) linear both} /* 全滅の行（fb1128 F9）: 出す・消すだけ（transform・opacity） */
+#fx .kills .wb{display:block;text-align:center;white-space:pre-line;color:var(--wc);font-size:calc(var(--z) * var(--ws));animation:wbin var(--t) linear both} /* 全滅の2行（fb1128 F9・F10）: 出す・消すだけ（transform・opacity） */
 @keyframes wbin{0%{opacity:0;transform:scale(1.4)}8%{opacity:1;transform:scale(1)}85%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 #fx .kills .ic{width:calc(var(--z) * 14px);height:calc(var(--z) * 14px);background-position:calc(var(--z) * -9px) calc(var(--z) * -4px)}
 #fx .intro{position:absolute;inset:0;display:none;overflow:hidden}

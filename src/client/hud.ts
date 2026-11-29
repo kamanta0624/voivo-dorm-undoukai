@@ -117,7 +117,7 @@ export function killLog(sc: GameScene, kc: string, kt: number, vc: string, vt: n
   for (let i = 0; i < rows.length - C.KILL_LOG_MAX; i++) rows[i].remove();
 }
 
-// 全滅の行（F9）: 全滅の瞬間に、キルログの所の一番上へ「XX組全滅！　反省時間＋１０秒」。両陣営・観戦者に同じ文。WIPE.banner.show 秒で消す
+// 全滅の行（F9・F10）: 全滅の瞬間に、キルログの所の一番上へ「XX組全滅！」「反省時間＋１０秒」の2行。両陣営・観戦者に同じ文。WIPE.banner.show 秒で消す
 export function wipeBanner(team: number) {
   const B = C.WIPE.banner, box = $('.kills'), el = document.createElement('div'), sec = String(C.WIPE.sec).replace(/[0-9]/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0));
   el.className = 'wb';
