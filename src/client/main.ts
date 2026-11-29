@@ -157,6 +157,7 @@ css.textContent = ufCss(`
 #fx .down img.fall{animation:fall var(--d) ease-in forwards}
 @keyframes fall{0%{transform:none}100%{transform:rotate(-14deg) translateY(28%)}}
 #fx .down div{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#fff;font:bold 3vh sans-serif;text-shadow:0 0 4px #000,0 0 4px #000}
+#fx .down .wp{position:absolute;left:0;right:0;bottom:calc(12% + 4.6vh);margin:0;display:none;text-align:center;color:#ff8a8a;font:bold 2.6vh sans-serif;text-shadow:0 0 4px #000,0 0 4px #000} /* 全滅で足した反省時間（fb1128） */
 /* 練習パネル（fb1124）: 左端の縦長のタブと、左から出る引き出し（幅は画面の1/4）。開閉は transform のアニメーション。当たり判定は高さ44px以上 */
 #fx .prw{display:none;position:absolute;left:0;top:0;bottom:0;width:25%;z-index:5;transform:translateX(-100%);transition:transform .2s ease-out;pointer-events:none}
 #fx .prw.open{transform:none}
@@ -175,6 +176,7 @@ css.textContent = ufCss(`
 #fx .bar.b0{left:1.2%}
 #fx .bar.b1{right:1.2%}
 #fx .bar i{position:absolute;top:0;bottom:0}
+#fx .bar::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(20% - 1px),#000d calc(20% - 1px) 20%,transparent 20% calc(40% - 1px),#000d calc(40% - 1px) 40%,transparent 40% calc(60% - 1px),#000d calc(60% - 1px) 60%,transparent 60% calc(80% - 1px),#000d calc(80% - 1px) 80%,transparent 80%)} /* 大将の HP バーの区切り（HP の20%ごと。形態の目安。fb1128） */
 #fx .b0 i{left:0;background:#ff8c28}
 #fx .b1 i{right:0;background:#3cc850}
 #fx #info{position:absolute;left:.6%;top:40%;color:#fff;background:#0009;font:calc(var(--z) * 6.5px)/1.35 sans-serif;padding:.3em .5em;white-space:pre}
@@ -335,8 +337,12 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .back:disabled{background:#555;cursor:default}
 #fx .tk{position:absolute;top:6.4%;left:50%;transform:translateX(-50%);display:flex;gap:calc(var(--z) * 8px)}
 #fx .tk .side{display:flex;flex-direction:column;align-items:center;gap:calc(var(--z) * 1.5px)}
+#fx .tk .tgr{display:flex;align-items:center;gap:calc(var(--z) * 2px);color:#fff;font:bold calc(var(--z) * 5px) sans-serif;text-shadow:0 0 2px #000,0 0 2px #000} /* 善悪ゲージ（fb1128）: 左右のラベルとゲージ */
 #fx .tk .tg{position:relative;width:calc(var(--z) * 54px);height:calc(var(--z) * 5px);background:#000b;outline:1px solid var(--c)}
-#fx .tk .tg i{position:absolute;left:0;top:0;bottom:0;right:0;background:var(--c);transform-origin:0 50%}
+#fx .tk .tg i{position:absolute;left:50%;top:0;bottom:0;width:50%;background:#7fd4ff;transform-origin:0 50%} /* 中央から振れる（scaleX が負なら左へ）。善の色 */
+#fx .tk .tg i.evil{background:#ff5a5a} /* 悪の色 */
+#fx .tk .tg b{position:absolute;left:calc(50% - 1px);top:-2px;bottom:-2px;width:2px;background:#fff} /* 中央（徳 5）の印 */
+#fx .tk .ov{margin-right:.4em;color:#ffe066} /* 端を超えた分（案 C） */
 #fx .tk .tv{color:#fff;font:bold calc(var(--z) * 5.5px) sans-serif;text-shadow:0 0 2px #000,0 0 2px #000}
 #fx .scut{position:absolute;left:0;right:0;top:40%;padding:.4em 0;text-align:center;background:linear-gradient(90deg,transparent,var(--c) 30%,var(--c) 70%,transparent);animation:cutfade var(--d) linear forwards}
 #fx .scut b{display:block;font:900 calc(var(--z) * 22px) sans-serif;color:#ffd700;-webkit-text-stroke:calc(var(--z) * 1px) #000;text-shadow:0 0 8px #000;animation:pop .3s ease-out}
@@ -374,7 +380,7 @@ mapEl.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;poi
 fx.appendChild(mapEl);
 const down = document.createElement('div');
 down.className = 'down';
-down.innerHTML = '<img><div></div>';
+down.innerHTML = `<img><div></div><p class="wp">${C.WIPE.text}</p>`; // wp: 全滅で足した反省時間（fb1128。出す・消すだけ）
 fx.appendChild(down);
 const finEl = document.createElement('div'); // 決着演出（時間切れ・止めの立ち絵と名前・WIN）。演出中は fx のほかの表示を隠す（#fx.finale）
 finEl.className = 'fin';
@@ -437,6 +443,17 @@ rotate.id = 'rotate';
 rotate.textContent = '横にして遊んでね';
 document.body.appendChild(rotate);
 
+// 倒せる相手のマーク（fb1128）: 0＝お互いに倒せない（黄色い横棒）、1＝一方的に倒せる（青い丸）、2＝一方的に倒される（赤いバツ）、3＝お互いに倒せる（クロスした剣）。黒い縁取りの上に色の線
+const KM = C.KILL_MARK.views[(import.meta.env.DEV && new URLSearchParams(location.search).get('km')) || C.KILL_MARK.view] ?? C.KILL_MARK.views[C.KILL_MARK.view]; // 開発版は ?km= で見た目の案を切り替え
+function killMark(g: Phaser.GameObjects.Graphics, k: number, x: number, y: number, r: number, w: number) {
+  const line = (pts: number[][], color: number, lw: number) => { g.lineStyle(lw, color, 1); for (const [x0, y0, x1, y1] of pts) g.lineBetween(x + x0, y + y0, x + x1, y + y1); };
+  const both = (pts: number[][], color: number) => { line(pts, 0x000000, w + 1.5); line(pts, color, w); };
+  if (k === 1) { g.lineStyle(w + 1.5, 0x000000, 1).strokeCircle(x, y, r); g.lineStyle(w, 0x3fa9ff, 1).strokeCircle(x, y, r); }
+  else if (k === 2) both([[-r, -r, r, r], [-r, r, r, -r]], 0xff4040);
+  else if (k === 3) both([[-r, r, r, -r], [r, r, -r, -r], [-r * 0.9, r * 0.2, -r * 0.2, r * 0.9], [r * 0.9, r * 0.2, r * 0.2, r * 0.9]], 0xf0f0f0); // 2本の刃と鍔
+  else both([[-r, 0, r, 0]], 0xffd23f);
+}
+
 export class GameScene extends Phaser.Scene {
   room!: Room;
   snap: any = null;
@@ -445,6 +462,7 @@ export class GameScene extends Phaser.Scene {
   units = new Map<string, Unit>();
   g!: Phaser.GameObjects.Graphics;
   feet!: Phaser.GameObjects.Graphics;
+  kmG!: Phaser.GameObjects.Graphics; // 倒せる相手のマーク（fb1128）
   fxG!: Phaser.GameObjects.Graphics;
   visG!: Phaser.GameObjects.Graphics;
   fog!: Phaser.GameObjects.Rectangle;
@@ -568,6 +586,7 @@ export class GameScene extends Phaser.Scene {
     this.paintMini();
 
     this.feet = this.add.graphics().setDepth(1);
+    this.kmG = this.add.graphics().setDepth(19); // 倒せる相手のマーク（fb1128）。キャラより上
     this.g = this.add.graphics().setDepth(2);
     this.fxG = this.add.graphics().setDepth(20);
 
@@ -1498,7 +1517,7 @@ export class GameScene extends Phaser.Scene {
   upUnits(s: any, dx: any, dy: any, now: number, labelSeen: any, sinceSnap: any, time: number) {
     // ユニット描画（受信したものだけ）
     const seen = new Set<string>();
-    const feet = this.feet.clear();
+    const feet = this.feet.clear(), kmG = this.kmG.clear();
     const draw = (id: string, char: string, team: number, x: number, y: number, face: number, hp: number, maxHp: number, alpha: number, scale: number, p?: any) => {
       seen.add(id);
       let e = this.units.get(id);
@@ -1535,6 +1554,7 @@ export class GameScene extends Phaser.Scene {
       this.placeTag(id, alpha === 1 && !bare && s.phase !== 'finale' && onScr ? tagL : null, cx + 12, cy - h - 3.5); // HP バーの右
       const hpV = this.interp.hpAt(id, now) ?? hp; // 頭上の HP バーと被弾の演出は描く時刻（弾・他キャラと同じ NET_INTERP_DELAY 前）の HP で
       if (alpha === 1 && !bare && s.phase !== 'finale' && onScr) feet.fillStyle(0x000000, 0.6).fillRect(cx - 10, cy - h - 5, 20, 3).fillStyle(teamColor(team)).fillRect(cx - 10, cy - h - 5, 20 * Math.max(0, Math.min(1, hpV / maxHp)), 3);
+      if (p?.km !== undefined && alpha === 1 && !bare && s.phase === 'playing' && onScr) killMark(kmG, p.km, cx + KM.x, cy - h - 3.5 + KM.y, KM.r, KM.w); // 倒せる相手のマーク（fb1128）
       // 被弾: 点滅（全段階）とダメージ数値。被弾側の最大HP比で 小=点滅だけ、中=ダメージ量に比例した着弾エフェクト、大=派手な着弾エフェクト＋揺れ（HIT_FX）
       if (e.hp !== undefined && hpV < e.hp) {
         const ratio = (e.hp - hpV) / maxHp;
@@ -1897,6 +1917,7 @@ export class GameScene extends Phaser.Scene {
       setCls(img, 'fall', !koed); // やられ顔がないキャラは傾けながらずり落とす
       setCss(down, '--d', `${C.CUTIN_MS}ms`);
       setText(down.querySelector('div')!, `反省中 あと${Math.max(0, mine.respawnIn - (performance.now() - this.snapAt) / 1000).toFixed(1)}秒`); // 受信後の経過分を毎フレーム引く
+      setCss(down.querySelector<HTMLElement>('.wp')!, 'display', mine.wipe ? 'block' : 'none'); // 全滅で足した反省時間（fb1128）
       setCss(down, 'display', 'block');
       // 倒した相手: 立ち絵（KOした時の表情。大将・プレイヤー以外は立ち絵なし）と、誰に何で倒されたか
       const by = this.koedBy, kimg = killer.querySelector('img')!, ksrc = by?.kc && CHARS[by.kc] ? TACHIE(by.kc, 'ko') : '';

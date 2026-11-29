@@ -278,7 +278,8 @@ export const CONFIG = {
   },
   WIPE: { sec: 10, gain: 0.5, text: '全滅 反省時間 +10秒' }, // 全滅（fb1128）: 陣営の最後の1人が倒れて全員が倒れていたら、全員の復活に sec 秒足す（Bot も。アシストは数えない）。足した時間の間は陣営の徳の増える量を gain 倍（減る量はそのまま）。text: 復活待ちの表示（仮。本人に聞く）
   TOWER_COUNTER: { from: 0.1, step: 0.2 }, // 大将の反撃の対アシスト補正（fb1128）: アシスト1体が大将に与えたダメージが大将の最大HP（全体）の from に届いたら、以後の反撃ごとに攻撃力を 1+step×回数（足し算。上限なし）。アシストが消えたら0から
-  KILL_MARK: { aaHits: 3 }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか
+  TOKU_GAUGE: { end: 'A', dir: 'r', span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128）: 中央が徳 TOKU_INIT（5）、span で端。dir: r＝右が善・l＝左が善。end: 端の扱い A＝端で止める・B＝端に近づくほど縮める（届かない）・C＝端で止め、超えた分を数字で出す（本人が選ぶ。開発版は ?tg=A|B|C・?tgd=r|l）
+  KILL_MARK: { aaHits: 3, view: 'a', views: { a: { r: 4, w: 1.5, x: 0, y: -9 }, b: { r: 6, w: 2, x: 0, y: -11 }, c: { r: 4, w: 1.5, x: -16, y: -3.5 } } as Record<string, { r: number; w: number; x: number; y: number }> }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか。views: 見た目の案（r: 大きさ、w: 線の太さ、x・y: 頭上の HP バーの中央からの位置。ワールド px）。view: 使う案（本人が選ぶ。開発版は ?km=a|b|c で切り替え）
   REFLECT_TOKU: 0.05, // 反省中（KOされて復活待ち）の人数 n に対し、陣営の徳が毎秒 REFLECT_TOKU × n² 上がる
   POWER_TAGS: ['1', '2', '3', 'MAX'], // パワーアップ（ウルト）の強さの表記（「パワーアップ1」〜「パワーアップMAX」。fb1124）
   ASSIST_TAGS: ['★', '★★', '★★★', '★★★★'], // アシストの強さの表記（星の数）。段の数は POWER_TAGS と同じ
