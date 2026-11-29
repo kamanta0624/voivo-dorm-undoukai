@@ -53,7 +53,6 @@ export function sendSnapshots(room: GameRoom) {
         assist: p.assist, tier: p.tier, ult: p.ult ? { form: p.ult.form, tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
         boost: room.now < p.boostUntil, slow: room.now < p.slowUntil, weak: room.now < p.weakUntil, cdMax: room.atkCooldown(p),
         ...(C.KILL_MARK.show && me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値。出さない間は送らない）
-        ...(!p.alive && p.wiped ? { wipe: true } : {}), // 全滅で反省時間を足された（fb1128）
       })),
       bosses: v.bosses.map((b) => ({ team: b.team, x: b.x, y: b.y, hp: b.hp, base: b.base })),
       materials: room.materials.map((m) => ({ id: m.id, x: m.x, y: m.y, hi: m.hi, big: !!m.big })), items: room.items,

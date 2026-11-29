@@ -117,19 +117,15 @@ export function killLog(sc: GameScene, kc: string, kt: number, vc: string, vt: n
   for (let i = 0; i < rows.length - C.KILL_LOG_MAX; i++) rows[i].remove();
 }
 
-// 全滅させた側の表示（F8）: キルログの所に、上に大きく「敵軍全滅！」、下に小さく「反省カウント＋１０秒」。WIPE.banner.show 秒で消す
-const WB = C.WIPE.banner, WB_LOOK = (import.meta.env.DEV && new URLSearchParams(location.search).get('wb')) || WB.look; // 開発版は ?wb= で見た目の案を切り替え
-export function wipeBanner(sc: GameScene, team: number) {
-  const s = sc.snap, mine = s?.players.find((p: any) => p.id === s.me);
-  if (mine ? mine.team === team : !WB.spec) return; // 全滅させた側（敵が全滅した側）だけ。観戦者は spec の時だけ
-  const box = $('.kills'), el = document.createElement('div'), sec = String(C.WIPE.sec).replace(/[0-9]/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0));
-  el.className = `wb ${WB_LOOK}${WB.push ? '' : ' over'}`;
-  el.style.setProperty('--t', `${WB.show}s`);
-  el.style.setProperty('--c', css16(TEAM_COLOR[1 - team]));
-  el.innerHTML = `<p><b>${WB.big}</b><small>${WB.small.replace('{s}', sec)}</small></p>`;
+// 全滅の行（F9）: 全滅の瞬間に、キルログの所の一番上へ「XX組全滅！　反省時間＋１０秒」。両陣営・観戦者に同じ文。WIPE.banner.show 秒で消す
+export function wipeBanner(team: number) {
+  const B = C.WIPE.banner, box = $('.kills'), el = document.createElement('div'), sec = String(C.WIPE.sec).replace(/[0-9]/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0));
+  el.className = 'wb';
+  for (const [k, v] of [['--t', `${B.show}s`], ['--wc', B.color], ['--ws', `${B.size}px`]]) el.style.setProperty(k, v);
+  el.textContent = B.text.replace('{team}', TEAM_NAME[team]).replace('{s}', sec);
   box.querySelector(':scope > .wb')?.remove();
   box.prepend(el);
-  setTimeout(() => el.remove(), WB.show * 1000);
+  setTimeout(() => el.remove(), B.show * 1000);
 }
 
 // 画面中央の大きな表示。key が変わったときだけ作り直す（出るときのアニメーションのため）

@@ -69,7 +69,6 @@ export type SnapPlayer = {
   assist: boolean; tier: number; ult: { form: string; tier: number; left: number | null } | null;
   boost: boolean; slow: boolean; weak: boolean; cdMax: number;
   km?: 0 | 1 | 2 | 3; // 倒せる相手のマーク（敵のプレイヤー・Bot だけ。見ている本人から見た値。0＝お互いに倒せない 1＝倒せる 2＝倒される 3＝お互いに。fb1128）
-  wipe?: true; // 全滅で反省時間を足された（倒れている間。fb1128）
 };
 // スナップショットの差分（sync2）: SNAP_KEEP は前に送った中身から変わった時だけ載せる項目。SNAP_PKEEP はキャラごとに、変わった時だけ載せる項目（初めて送るキャラは全部）
 // 省いた項目は、クライアントが受け取った時に前の値で埋める（net.ts）。入室・再接続・試合の作り直しでは全部送り直す（room.snapSent を消す）

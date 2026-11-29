@@ -75,7 +75,7 @@ export function connect(sc: GameScene) {
     // 単発の出来事（撃破・キルログ・アシスト・大将に当てた）は、他キャラ・fx と同じ時刻（補間の時刻が at に来てから）で出す（sync1）。koed・recalled は自キャラ（予測で今を描く）の出来事なので届いた時に出す
     const atSnap = (m: any, f: () => void) => sc.evQueue.push({ at: m?.at, f });
     room.onMessage('kill', (k: any) => atSnap(k, () => sc.killLog(k.kc ?? BOSS_CHAR[k.kt], k.kt, k.vc, k.vt)));
-    room.onMessage('wipe', (m: any) => atSnap(m, () => sc.wipeBanner(m.team))); // 全滅させた側の表示（F8）
+    room.onMessage('wipe', (m: any) => atSnap(m, () => sc.wipeBanner(m.team))); // 全滅の行（F9）
     room.onMessage('assist', (m: any) => atSnap(m, () => sc.notify(`${TEAM_NAME[m.team]}のアシスト: ${charName(m.char)}（${C.ASSIST_TAGS[m.tier]}）`))); // 召喚の通知（両陣営）
     room.onMessage('slot', (m: any) => sc.slotWin(m.team, m.chain, m.kind, m.tier, m.char));
     room.onMessage('assistUp', (m: any) => atSnap(m, () => sc.notify(`${TEAM_NAME[m.team]}のアシスト強化: ${charName(m.char)}（${C.ASSIST_TAGS[m.tier]}）`))); // 両陣営

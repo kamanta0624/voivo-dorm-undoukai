@@ -277,9 +277,9 @@ export const CONFIG = {
     game: { ultAdd: 10, lvStep: 0.05, courierToku: -3, penalty: { dmg: 0.2, atk: 0.8, speed: 0.8, dur: 20 } },
   },
   WIPE: {
-    sec: 10, gain: 0.5, text: '全滅 反省時間 +10秒',
-    // 全滅させた側に出す表示（F8。キルログの所。未決の V1〜V3 は本人が案の画像で選ぶ・仮）: big・small の {s} は sec（全角の数字）。show: 出している秒数、push: true＝キルログの行を押し下げる／false＝行に重ねる、spec: 観戦者にも出すか、look: 見た目の案（looks の名前。開発版は ?wb= で切り替え）
-    banner: { big: '敵軍全滅！', small: '反省カウント＋{s}秒', show: 3, push: true, spec: false, look: 'a' },
+    sec: 10, gain: 0.5,
+    // 全滅の瞬間にキルログの所へ出す1行（F9。両陣営・観戦者に同じ文）: {team} は全滅した陣営の組の名前、{s} は sec（全角の数字）。color・size（キルログの行は7）・show（秒）は仮。キルログの行は押し下げる
+    banner: { text: '{team}全滅！　反省時間＋{s}秒', color: '#ff5050', size: 10, show: 3 },
   }, // 全滅（fb1128）: 陣営の最後の1人が倒れて全員が倒れていたら、全員の復活に sec 秒足す（Bot も。アシストは数えない）。足した時間の間は陣営の徳の増える量を gain 倍（減る量はそのまま）。text: 復活待ちの表示（仮。本人に聞く）
   TOWER_COUNTER: { from: 0.1, step: 0.2 }, // 大将の反撃の対アシスト補正（fb1128）: アシスト1体が大将に与えたダメージが大将の最大HP（全体）の from に届いたら、以後の反撃ごとに攻撃力を 1+step×回数（足し算。上限なし）。アシストが消えたら0から
   TOKU_GAUGE: { span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128。本人 F7）: 中央が徳 TOKU_INIT（5）、右が善。TOKU_INIT ± span で端に止まる

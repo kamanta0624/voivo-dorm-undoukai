@@ -157,7 +157,6 @@ css.textContent = ufCss(`
 #fx .down img.fall{animation:fall var(--d) ease-in forwards}
 @keyframes fall{0%{transform:none}100%{transform:rotate(-14deg) translateY(28%)}}
 #fx .down div{position:absolute;left:0;right:0;bottom:12%;text-align:center;color:#fff;font:bold 3vh sans-serif;text-shadow:0 0 4px #000,0 0 4px #000}
-#fx .down .wp{position:absolute;left:0;right:0;bottom:calc(12% + 4.6vh);margin:0;display:none;text-align:center;color:#ff8a8a;font:bold 2.6vh sans-serif;text-shadow:0 0 4px #000,0 0 4px #000} /* 全滅で足した反省時間（fb1128） */
 /* 練習パネル（fb1124）: 左端の縦長のタブと、左から出る引き出し（幅は画面の1/4）。開閉は transform のアニメーション。当たり判定は高さ44px以上 */
 #fx .prw{display:none;position:absolute;left:0;top:0;bottom:0;width:25%;z-index:5;transform:translateX(-100%);transition:transform .2s ease-out;pointer-events:none}
 #fx .prw.open{transform:none}
@@ -320,15 +319,8 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .ic.dead{filter:grayscale(1) brightness(.35)}
 #fx .kills{position:absolute;top:27%;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px}
 #fx .kills div{display:flex;align-items:center;gap:calc(var(--z) * 3px);background:#0008;padding:1px 4px;color:#fff;font:bold calc(var(--z) * 7px) sans-serif}
-#fx .kills .wb{display:block;background:none;padding:0;margin:calc(var(--z) * 2px) 0;text-align:center;white-space:nowrap;pointer-events:none}
-#fx .kills .wb.over{position:absolute;top:0;left:50%;margin:0;translate:-50% 0;z-index:1}
-#fx .kills .wb p{margin:0;animation:wbin var(--t) linear both}
-#fx .kills .wb b,#fx .kills .wb small{display:block;line-height:1.15}
-#fx .kills .wb b{font-size:calc(var(--z) * 15px)}#fx .kills .wb small{font-size:calc(var(--z) * 8px)}
-#fx .kills .wb.a{font-family:"Hiragino Mincho ProN","Yu Mincho",YuMincho,"Noto Serif JP",serif;font-weight:900;color:#ffe066;-webkit-text-stroke:calc(var(--z) * .5px) #7a0000;text-shadow:0 0 calc(var(--z) * 3px) #f00,0 0 calc(var(--z) * 1px) #000}
-#fx .kills .wb.b{font-family:DotGothic16,monospace;color:#fff;text-shadow:0 0 calc(var(--z) * 1px) #000}#fx .kills .wb.b p{background:#c00e;padding:calc(var(--z) * 1px) calc(var(--z) * 8px);border:calc(var(--z) * .7px) solid #fff}
-#fx .kills .wb.c{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;color:var(--c);-webkit-text-stroke:calc(var(--z) * .6px) #fff;paint-order:stroke fill;text-shadow:0 calc(var(--z) * 1px) calc(var(--z) * 2px) #000}
-@keyframes wbin{0%{opacity:0;transform:scale(1.8)}8%{opacity:1;transform:scale(1)}85%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}} /* 全滅させた側の表示（F8）: 出す・消すだけ（transform・opacity） */
+#fx .kills .wb{color:var(--wc);font-size:calc(var(--z) * var(--ws));animation:wbin var(--t) linear both} /* 全滅の行（fb1128 F9）: 出す・消すだけ（transform・opacity） */
+@keyframes wbin{0%{opacity:0;transform:scale(1.4)}8%{opacity:1;transform:scale(1)}85%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}}
 #fx .kills .ic{width:calc(var(--z) * 14px);height:calc(var(--z) * 14px);background-position:calc(var(--z) * -9px) calc(var(--z) * -4px)}
 #fx .intro{position:absolute;inset:0;display:none;overflow:hidden}
 #fx .intro .line{position:absolute;left:0;right:0;top:18%;display:flex;justify-content:center;gap:5%;animation:fadein .4s}
@@ -389,7 +381,7 @@ mapEl.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;poi
 fx.appendChild(mapEl);
 const down = document.createElement('div');
 down.className = 'down';
-down.innerHTML = `<img><div></div><p class="wp">${C.WIPE.text}</p>`; // wp: 全滅で足した反省時間（fb1128。出す・消すだけ）
+down.innerHTML = '<img><div></div>';
 fx.appendChild(down);
 const finEl = document.createElement('div'); // 決着演出（時間切れ・止めの立ち絵と名前・WIN）。演出中は fx のほかの表示を隠す（#fx.finale）
 finEl.className = 'fin';
@@ -1188,7 +1180,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   killLog(kc: string, kt: number, vc: string, vt: number) { return Hud.killLog(this, kc, kt, vc, vt); } // 中身は hud.ts（refac3）
-  wipeBanner(team: number) { return Hud.wipeBanner(this, team); }
+  wipeBanner(team: number) { return Hud.wipeBanner(team); }
 
   banner(key: string, text = '', sub = '', color = '#fff') { return Hud.banner(this, key, text, sub, color); } // 中身は hud.ts（refac3）
 
@@ -1927,7 +1919,6 @@ export class GameScene extends Phaser.Scene {
       setCls(img, 'fall', !koed); // やられ顔がないキャラは傾けながらずり落とす
       setCss(down, '--d', `${C.CUTIN_MS}ms`);
       setText(down.querySelector('div')!, `反省中 あと${Math.max(0, mine.respawnIn - (performance.now() - this.snapAt) / 1000).toFixed(1)}秒`); // 受信後の経過分を毎フレーム引く
-      setCss(down.querySelector<HTMLElement>('.wp')!, 'display', mine.wipe ? 'block' : 'none'); // 全滅で足した反省時間（fb1128）
       setCss(down, 'display', 'block');
       // 倒した相手: 立ち絵（KOした時の表情。大将・プレイヤー以外は立ち絵なし）と、誰に何で倒されたか
       const by = this.koedBy, kimg = killer.querySelector('img')!, ksrc = by?.kc && CHARS[by.kc] ? TACHIE(by.kc, 'ko') : '';
