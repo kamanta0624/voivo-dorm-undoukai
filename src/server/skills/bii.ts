@@ -75,6 +75,7 @@ function updateDecoy(room: GameRoom, e: Ent) {
 }
 
 const skill: Skill = {
+  oneShot: () => B.dmg, // 倒せる相手のマーク（fb1128）: 1回分
   use(room, p) {
     p.st.overload = { until: room.now + B.dur, speed: B.speed, noAttack: true, cancel: true };
     room.ents = room.ents.filter((e) => !(e.kind === 'overload' && e.owner === p.id));

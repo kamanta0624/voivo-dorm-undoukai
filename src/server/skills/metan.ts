@@ -23,6 +23,7 @@ function drill(room: GameRoom, p: Player) {
 }
 
 const skill: Skill = {
+  oneShot: () => S.dmg * S.markHits, // 倒せる相手のマーク（fb1128）: 多段は markHits 回当たった分（本人 F1「４発でいい」）
   use(room, p) {
     p.st.drill = { until: room.now + S.dur, noAttack: true, view: () => ({ a: room.skillAim(p, S.len) }) };
     p.sk.drillNext = {};

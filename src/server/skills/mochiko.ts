@@ -45,6 +45,7 @@ function updateFunnel(room: GameRoom, f: Ent, dt: number) {
 }
 
 const skill: Skill = {
+  oneShot: () => F.dmg * F.markHits, // 倒せる相手のマーク（fb1128）: ファンネルの射撃 markHits 発分（本人 F6）
   use(room, p) {
     for (let i = 0; i < F.n; i++) {
       const ang = (i / F.n) * Math.PI * 2;

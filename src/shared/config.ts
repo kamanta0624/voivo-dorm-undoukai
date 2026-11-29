@@ -193,7 +193,7 @@ export const CONFIG = {
   MATERIAL_BACK: 0.7, // 資材が裏側（FRONT_ROOMS 以外の部屋・廊下）に出る比率。裏側の資材は高ポイント（TOKU.materialBack）
   FRONT_ROOMS: ['dining', 'smoking', 'hall', 'entrance'], // 表側: 食堂（11/12）と中央（25/26/27）
 
-  // 徳（陣営ごとの共有値）。小数で管理し、TOKU_MIN〜TOKU_MAX で止める
+  // 徳（陣営ごとの共有値）。小数で管理し、上限・下限は無い（fb1128）。スロットの確率には TOKU_MIN〜TOKU_MAX に収めた値を使う（slotRate など）
   TOKU_MIN: 0,
   TOKU_MAX: 10,
   TOKU_INIT: 5,
@@ -276,6 +276,9 @@ export const CONFIG = {
     // courierToku: コバコ撃破の徳（クラシックの TOKU.courier の代わり）。penalty: 転落・引き戻し失敗（陣営全員とアシスト。撤退中は対象外。dmg＝最大HPの割合、atk・speed＝倍率、dur 秒。重ねがけは時間の延長）
     game: { ultAdd: 10, lvStep: 0.05, courierToku: -3, penalty: { dmg: 0.2, atk: 0.8, speed: 0.8, dur: 20 } },
   },
+  WIPE: { sec: 10, gain: 0.5, text: '全滅 反省時間 +10秒' }, // 全滅（fb1128）: 陣営の最後の1人が倒れて全員が倒れていたら、全員の復活に sec 秒足す（Bot も。アシストは数えない）。足した時間の間は陣営の徳の増える量を gain 倍（減る量はそのまま）。text: 復活待ちの表示（仮。本人に聞く）
+  TOWER_COUNTER: { from: 0.1, step: 0.2 }, // 大将の反撃の対アシスト補正（fb1128）: アシスト1体が大将に与えたダメージが大将の最大HP（全体）の from に届いたら、以後の反撃ごとに攻撃力を 1+step×回数（足し算。上限なし）。アシストが消えたら0から
+  KILL_MARK: { aaHits: 3 }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか
   REFLECT_TOKU: 0.05, // 反省中（KOされて復活待ち）の人数 n に対し、陣営の徳が毎秒 REFLECT_TOKU × n² 上がる
   POWER_TAGS: ['1', '2', '3', 'MAX'], // パワーアップ（ウルト）の強さの表記（「パワーアップ1」〜「パワーアップMAX」。fb1124）
   ASSIST_TAGS: ['★', '★★', '★★★', '★★★★'], // アシストの強さの表記（星の数）。段の数は POWER_TAGS と同じ
@@ -428,7 +431,9 @@ export const roomKindAt = (tx: number, ty: number) => {
 // 裏側（表側＝食堂・中央 以外の部屋・廊下）のタイルか
 export const isBackAt = (tx: number, ty: number) => { const k = roomKindAt(tx, ty); return k !== null && !CONFIG.FRONT_ROOMS.includes(k); };
 // 徳 → スロットの当たる確率（SLOT.rate の線形補間）
-export const slotRate = (toku: number) => {
+const rateToku = (v: number) => Math.max(CONFIG.TOKU_MIN, Math.min(CONFIG.TOKU_MAX, v)); // 確率に使う徳（0〜10 に収める。fb1128）
+export const slotRate = (toku0: number) => {
+  const toku = rateToku(toku0);
   const r = CONFIG.SLOT.rate, m = CONFIG.SLOT.rateMult;
   for (let i = 1; i < r.length; i++) if (toku <= r[i][0]) return m * (r[i - 1][1] + ((r[i][1] - r[i - 1][1]) * (toku - r[i - 1][0])) / (r[i][0] - r[i - 1][0]));
   return m * r[r.length - 1][1];
@@ -443,20 +448,23 @@ export const bossIntensity = (t: number, hpRatio: number) => {
   return kt * kh;
 };
 // 徳 → スロットのチャンスアップの当たる確率（SLOT.chance.rate の線形補間）
-export const chanceRate = (toku: number) => {
+export const chanceRate = (toku0: number) => {
+  const toku = rateToku(toku0);
   const r = CONFIG.SLOT.chance.rate;
   for (let i = 1; i < r.length; i++) if (toku <= r[i][0]) return r[i - 1][1] + ((r[i][1] - r[i - 1][1]) * (toku - r[i - 1][0])) / (r[i][0] - r[i - 1][0]);
   return r[r.length - 1][1];
 };
 // 徳 → 当選のうち7になる割合（SLOT.seven の線形補間。最初の徳未満は0）
-export const sevenRate = (toku: number) => {
+export const sevenRate = (toku0: number) => {
+  const toku = rateToku(toku0);
   const r = CONFIG.SLOT.seven;
   if (toku < r[0][0]) return 0;
   for (let i = 1; i < r.length; i++) if (toku <= r[i][0]) return r[i - 1][1] + ((r[i][1] - r[i - 1][1]) * (toku - r[i - 1][0])) / (r[i][0] - r[i - 1][0]);
   return r[r.length - 1][1];
 };
 // 徳 → スロットの罰の出る確率（SLOT.penalty.rate の線形補間）
-export const penaltyRate = (toku: number) => {
+export const penaltyRate = (toku0: number) => {
+  const toku = rateToku(toku0);
   const r = CONFIG.SLOT.penalty.rate;
   for (let i = 1; i < r.length; i++) if (toku <= r[i][0]) return r[i - 1][1] + ((r[i][1] - r[i - 1][1]) * (toku - r[i - 1][0])) / (r[i][0] - r[i - 1][0]);
   return r[r.length - 1][1];

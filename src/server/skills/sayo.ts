@@ -5,6 +5,7 @@ import { isUnit } from '../GameRoom';
 
 const S = CHARS.sayo.skill;
 const skill: Skill = {
+  oneShot: () => S.dmg * S.markHits, // 倒せる相手のマーク（fb1128）: 多段は markHits 回当たった分（本人 F1「４発でいい」）
   use(room, p) {
     p.st.dance = { until: room.now + S.dur, speed: S.speed };
     p.sk.danceNext = room.now;

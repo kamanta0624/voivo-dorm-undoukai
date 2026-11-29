@@ -99,6 +99,7 @@ function charge(room: GameRoom, p: Player, dt: number) {
 }
 
 const skill: Skill = {
+  oneShot: (_room, p) => solarAt(p.sk.charge ?? 0, 1, false), // 倒せる相手のマーク（fb1128）: 今の溜めの総ダメージ（本人 F1「溜めは現在値」）
   use(room, p) {
     const c = p.sk.charge ?? 0, a = room.skillAim(p, solarAt(c, 2)), start = room.now + solarDelay(c), dur = solarAt(c, 4), n = Math.round(dur / S.every);
     const left = C.MATCH_TIME - start, short = room.phase === 'playing' && left < dur; // 試合終了までに照射秒が残っていない: n 回の当たりを残り時間に等間隔で詰め、試合終了までに全部入れる

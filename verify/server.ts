@@ -33,6 +33,7 @@ function mk(a: string, b?: string) {
   r.startMatch(); r.beginPlay();
   for (const p of r.players.values()) if (p.bot) { p.alive = false; p.respawnAt = 1e9; p.x = p.y = -999; }
   r.bosses.forEach((bo: any) => { bo.x = -500; bo.y = -500; });
+  r.checkWipe = () => {}; // Bot を倒した形で置いているので、全滅（fb1128）は切る。全滅は verify/fb1128.ts で確かめる
   r.materials = []; r.items = []; r.couriers = []; r.courierAt = 1e9; r.notice = () => {}; // 資材・ご飯・コバコは各テストで置く
   const A = r.players.get('a'); Object.assign(A, { x: 1552, y: 900, face: 0 }); A.st.test = NOAUTO(); // 自動攻撃は各テストで有効にする（delete A.st.test）
   const B = b ? r.players.get('b') : null;
@@ -668,7 +669,7 @@ console.log('--- 徳（各行動の増減・範囲・頭上の表示）');
   ok(`コバコを攻撃: ${C.TOKU.courier}（攻撃の${C.TOKU.hit}は重ねない）`, tk(c.r) === C.TOKU_INIT + C.TOKU.courier);
   const lo = mk('sayo', 'metan'); lo.r.teams[0].toku = 0.03; lo.r.attack('a');
   const hi = mk('sayo'); hi.r.teams[0].toku = 9.9; for (let i = 0; i < 3; i++) hi.r.materials.push({ id: i, x: hi.A.x + 3, y: hi.A.y }); hi.r.updatePlayers(0.05);
-  ok(`${C.TOKU_MIN}〜${C.TOKU_MAX}で止まる`, lo.r.teams[0].toku === C.TOKU_MIN && hi.r.teams[0].toku === C.TOKU_MAX);
+  ok(`${C.TOKU_MIN}〜${C.TOKU_MAX}で止めない（上限・下限なし。fb1128）`, lo.r.teams[0].toku < C.TOKU_MIN && hi.r.teams[0].toku > C.TOKU_MAX, { lo: lo.r.teams[0].toku, hi: hi.r.teams[0].toku });
   const as = mk('sayo'); const a = as.r.summonAssist(0, 1, 'kurono'); Object.assign(a, { x: 1552, y: 900, face: 0 }); as.B = as.r.addPlayer('b', 1, false); Object.assign(as.B, { x: 1592, y: 900 }); const bh = as.B.hp; as.r.attack(a.id);
   ok('アシストの攻撃では徳は変わらない', as.B.hp < bh && tk(as.r) === C.TOKU_INIT);
   const st = mk('sayo'); st.r.startMatch(); 
@@ -1070,7 +1071,7 @@ console.log('--- 反省中の徳の上がり方');
   }
   ok(`反省中の人数1〜4で毎秒 ${rates.join(' / ')}（${C.REFLECT_TOKU}×人数²）`, rates.every((v, i) => Math.abs(v - C.REFLECT_TOKU * (i + 1) ** 2) < 1e-9));
   const { r } = mk('sayo'); [...r.players.values()].filter((p: any) => p.team === 0).forEach((p: any) => { p.alive = false; p.respawnAt = 1e9; }); r.teams[0].toku = 9.9; r.updateReflect(1);
-  ok(`徳の上限${C.TOKU_MAX}で止まる`, r.teams[0].toku === C.TOKU_MAX);
+  ok(`徳の上限${C.TOKU_MAX}で止めない（fb1128）`, r.teams[0].toku > C.TOKU_MAX);
 }
 
 console.log('--- 開始前のスロット・結果画面の技');
@@ -1742,6 +1743,7 @@ console.log('--- 撃破の演出（視界の維持・敵への送信）');
   Object.defineProperty(v, 'clients', { value: ['c0', 'c1'].map((id) => ({ sessionId: id, send: (t: string, m: any) => { if (t === 's') last[id] = m; } })) });
   v.onCreate(); v.onJoin({ sessionId: 'c0' }); v.onJoin({ sessionId: 'c1' }); v.startMatch(); v.beginPlay();
   for (const p of v.players.values()) if (p.bot) { p.alive = false; p.respawnAt = 1e9; p.koAt = -99; p.x = p.y = -999; }
+  v.checkWipe = () => {}; // Bot を倒した形で置いているので、全滅（fb1128）は切る
   v.bosses.forEach((b: any) => { b.x = -500; b.y = -500; });
   const me = v.players.get('c0'), foe = v.players.get('c1');
   Object.assign(me, { x: 1552, y: 900, rage: 0 }); Object.assign(foe, { x: 1552 + 150, y: 900 });

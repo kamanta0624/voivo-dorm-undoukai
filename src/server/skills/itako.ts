@@ -80,6 +80,7 @@ function update(room: GameRoom, e: Ent, dt: number) {
 }
 
 const skill: Skill = {
+  oneShot: () => S.dmg * S.markHits, // 倒せる相手のマーク（fb1128）: 狐火 markHits 回分（本人 F6。追尾の分は足さない）
   use(room, p) {
     const orbit = balls(room, p, 'orbit');
     if (orbit.length) { // 展開中の再発動: 最寄りの敵を標的に（いなければ何もしない）。CT はここから

@@ -34,6 +34,7 @@ function leap(room: GameRoom, p: Player, dt: number) {
 }
 
 const skill: Skill = {
+  oneShot: () => S.dmg, // 倒せる相手のマーク（fb1128）: 鎌1回（相手はプレイヤー・Bot だけ。アシストの倍率は掛けない）
   use(room, p) {
     p.st.cloak = { until: room.now + S.dur, hidden: true, fragile: true, noAuto: true };
   },

@@ -109,6 +109,7 @@ export class MatchRec {
     if (s) { s.sym = { kind, char }; s.tier = tier; }
     this.ev(room, team, null, 'slot', `${kind}${char ? ':' + char : ''}:${tier}`);
   }
+  wipe(room: any, team: number) { if (this.on) this.ev(room, team, null, 'wipe', null); } // 全滅（fb1128）
   pen(room: any, team: number, kind: string) {
     if (!this.on) return;
     const s = this.last[team];

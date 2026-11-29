@@ -65,6 +65,7 @@ function updateMissile(room: GameRoom, e: Ent, dt: number) {
 const marksView = (room: GameRoom, p: Player) => (p.sk.marks as string[]).map((id) => find(room, p.team, id)).filter((t): t is Thing => !!t).map((t) => ({ x: t.x, y: t.y }));
 
 const skill: Skill = {
+  oneShot: () => (S.dmg * S.perTarget * S.volleys) / S.markSplit, // 倒せる相手のマーク（fb1128）: 斉射の総数を markSplit 人で分けた分（本人 F1「２人で計算」）
   use(room, p) {
     if (!room.stat(p, 'lockon')) { // 1回目: ロックオン（CT はまだ）
       p.st.lockon = { until: room.now + S.lockMax, at: room.now, cancel: true, view: () => ({ marks: marksView(room, p) }) };

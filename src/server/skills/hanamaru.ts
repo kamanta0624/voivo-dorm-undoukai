@@ -118,6 +118,7 @@ function step(room: GameRoom, p: Player) {
 }
 
 const skill: Skill = {
+  oneShot: (room, p) => H.dmg * H.lv[fistLevel(charge(room, p))].dmg, // 倒せる相手のマーク（fb1128）: 今の溜めの拳1発
   // 発動: 今のチャージのレベルで、向きを決めて溜め（lv[].wind 秒、移動不可。溜め中は矢印で向きを変えられ、発射時点の向きで確定）→ 発射。CT はここから。Bot の壁破壊はチャージによらずレベル1で即発射
   use(room, p) {
     delete p.st.fistCharge;

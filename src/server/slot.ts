@@ -74,7 +74,7 @@ export function penalty(room: GameRoom, team: number) {
 export function updateReflect(room: GameRoom, dt: number) {
   room.teams.forEach((t, team) => {
     const n = room.reflecting(team);
-    if (n) t.toku = room.clampToku(t.toku + C.REFLECT_TOKU * n * n * dt);
+    if (n) t.toku += C.REFLECT_TOKU * n * n * dt * room.tokuGain(team); // 上限なし・全滅の足した時間の間は WIPE.gain 倍（fb1128）
   });
 }
 
@@ -148,7 +148,7 @@ export function updateModern(room: GameRoom, dt: number) {
   room.teams.forEach((t, team) => {
     const m = t.m!;
     if (room.slotMiss) return; // e2e: 技の検証中は止める
-    m.toku = t.toku; m.step(dt); t.toku = room.clampToku(m.toku);
+    m.toku = t.toku; m.step(dt); t.toku = m.toku; // 上限・下限なし（fb1128）
     const ev = m.ev; m.ev = [];
     for (const e of ev) modernEv(room, team, e);
   });

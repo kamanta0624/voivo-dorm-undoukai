@@ -87,6 +87,8 @@ export type Player = {
   koAt: number; // 撃破された時刻（撃破の演出 KO_FX）
   hitAt: number; // 最後に被弾した時刻（Bot のリコール判断の「脅威あり」）
   lowFight: boolean; lowUntil: number; // Bot: 低HPで脅威ありのときの攻撃(true)／逃亡(false)と、その決定を維持する時刻
+  wiped: boolean; // 全滅で反省時間を足された（復活まで。fb1128）
+  towerDmg: number; towerHits: number; // アシスト: 大将に与えたダメージの合計と、補正が始まってからの大将の反撃の回数（TOWER_COUNTER。fb1128）
   recallBreaks: number; recallBanUntil: number; // Bot: リコールの溜め中に中断された回数と、リコールを始めない時刻（BOT_RECALL_BREAKS・BOT_RECALL_BAN）
   name?: string; ip?: string; bid?: string; // 人間: プレイヤー名（自動）、IP・ブラウザ保存ID（管理ページの表示と BAN）
 };
@@ -97,7 +99,7 @@ export type SlotTarget = { kind: 'ult'; id: string } | { kind: 'assist'; char: s
 export type CHold = { outcome: 'win' | 'miss' | 'pen'; color: number; saki: string[]; act: string | null; target: SlotTarget | null; reels: number[] }; // クラシックの保留: 積んだ時点の徳で当否と対象を決め、見た目（色・演出）はモダンの選択率（handoff_tune5）。saki: 先バレを見せるプレイヤーの id（handoff_slot4）。reels は回転を始めるときに決める
 // 決着演出: kind=boss（大将撃破）／timeout（時間切れ）、stage=今の段（FINALE の順）、t=段の経過(実秒)、boss=倒された大将の位置、killer=止めを刺したキャラ（アシストは assist）
 type Finale = { kind: 'boss' | 'timeout'; winner: number; stage: 'slow' | 'boss' | 'killer' | 'timeup' | 'win'; t: number; boss: { team: number; x: number; y: number } | null; killer: { id: string; char: string; team: number; assist: boolean; x: number; y: number } | null };
-type Team = { toku: number; wanted: string | null; slot: Slot; m: ModernSlot | null; powerTier: number }; // toku: 徳、wanted: 指名手配中のプレイヤーid。m: モダンのスロット（SLOT_MODE が modern のとき）、powerTier: モダンのパワーアップの陣営のレベル（POWER_* の添字。Lv4 以降は 3+N）
+type Team = { toku: number; wanted: string | null; slot: Slot; m: ModernSlot | null; powerTier: number; wipe: { from: number; until: number } | null }; // wipe: 全滅で足した反省時間の間（徳の増える量が WIPE.gain 倍。fb1128） // toku: 徳、wanted: 指名手配中のプレイヤーid。m: モダンのスロット（SLOT_MODE が modern のとき）、powerTier: モダンのパワーアップの陣営のレベル（POWER_* の添字。Lv4 以降は 3+N）
 type Warn = { id: number; team: number; owner: string; x: number; y: number; r: number; at: number; dmg: number; follow: string | null; boss?: boolean; push?: number; color?: string }; // アシストの範囲攻撃の予告（at に発動。follow があればその位置で発動）。boss: 大将の拠点移動前の広範囲攻撃（owner は使わない）。push: 発動で外向きにはじく距離、color: 発動の円の色（なければ赤い輪）
 type Material = { id: number; x: number; y: number; hi: boolean; big?: boolean }; // hi: 裏側に出た高ポイントの資材、big: コバコが置いた高性能の徳
 type Item = { id: number; kind: string; team: number; x: number; y: number; e2e?: boolean }; // kind: heal（回復アイテム）/ box_ult / box_assist（コバコの荷物）。team は常に -1。e2e: テスト用の仕掛けで置いたもの
@@ -260,7 +262,7 @@ export class GameRoom extends Room {
       const base = Math.floor(Math.random() * this.bases[t].length); // 候補部屋からランダムに出現
       const b = this.bases[t][base];
       this.bosses.push({ team: t, base, x: b.x, y: b.y, hp: C.BOSS_HP, dmgAtBase: 0, target: null, cooldownUntil: 0, moved: false, moving: false, shotAt: 0, holdUntil: 0 });
-      this.teams.push({ toku: C.TOKU_INIT, wanted: null, slot: { start: 0, reels: [1, 2, 3], win: false, pen: false, chain: 0, tier: 0, top: 0, payoutAt: null, holdUntil: 0, holds: [], cur: null, reachSent: false }, m: this.modern ? new ModernSlot(C.SLOT_MODERN, C.TOKU_INIT) : null, powerTier: 0 });
+      this.teams.push({ toku: C.TOKU_INIT, wanted: null, slot: { start: 0, reels: [1, 2, 3], win: false, pen: false, chain: 0, tier: 0, top: 0, payoutAt: null, holdUntil: 0, holds: [], cur: null, reachSent: false }, m: this.modern ? new ModernSlot(C.SLOT_MODERN, C.TOKU_INIT) : null, powerTier: 0, wipe: null });
       if (!this.modern) this.teams[t].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => Slots.classicHold(this, t));
     }
   }
@@ -296,7 +298,7 @@ export class GameRoom extends Room {
       assist: false, tier: 1, ult: null,
       goal: '', stuckX: 0, stuckY: 0, stuckSince: 0, penalty: new Map(), qAt: null, recallAt: null, qSeq: -Infinity,
       boostUntil: 0, inDx: 0, inDy: 0, slowUntil: 0, weakUntil: 0, eating: false, ok: false, koAt: 0,
-      hitAt: -Infinity, lowFight: false, lowUntil: -Infinity, recallBreaks: 0, recallBanUntil: -Infinity,
+      hitAt: -Infinity, lowFight: false, lowUntil: -Infinity, recallBreaks: 0, recallBanUntil: -Infinity, wiped: false, towerDmg: 0, towerHits: 0,
     };
     this.players.set(id, p);
     return p;
@@ -359,7 +361,7 @@ export class GameRoom extends Room {
     this.phase = 'intro';
     this.phaseLeft = C.INTRO_MODE === 'old' ? C.INTRO_LINEUP + C.TEAM_SIZE * C.INTRO_CUTIN : C.INTRO2.cuts.reduce((a, [, t]) => a + t, 0);
     // 徳の初期値（キャラごとの補正を足す）、資材、コバコ、スロット
-    this.teams.forEach((t, i) => (t.toku = this.clampToku(C.TOKU_INIT + [...this.players.values()].filter((p) => p.team === i).reduce((a, p) => a + (CHARS[p.char]?.toku ?? 0), 0))));
+    this.teams.forEach((t, i) => (t.toku = (C.TOKU_INIT + [...this.players.values()].filter((p) => p.team === i).reduce((a, p) => a + (CHARS[p.char]?.toku ?? 0), 0))));
     if (!this.practice) { // 練習は資材・ご飯・コバコなし
       while (this.materials.length < C.MATERIAL_MAX * C.MATERIAL_MAX_MULT) this.spawnMaterial();
       for (const [x, y] of C.HEAL_SPOTS) this.items.push({ id: this.nextId++, kind: 'heal', team: -1, x, y }); // ご飯は最初から置いておく
@@ -742,22 +744,20 @@ export class GameRoom extends Room {
     const s = C.SPAWNS[p.team];
     if (p.ult?.pending) Object.assign(p.ult, { pending: false, until: this.now + (p.ult.dur ?? C.ULT_DURATION) }); // 撤退中に選ばれたウルトは復活後に始まる
     this.noteJump(`p:${p.id}`, p, s);
-    Object.assign(p, { alive: true, x: s.x, y: s.y, eating: false, stunUntil: 0, st: {}, recallAt: null, boostUntil: 0 });
+    Object.assign(p, { alive: true, x: s.x, y: s.y, eating: false, stunUntil: 0, st: {}, recallAt: null, boostUntil: 0, wiped: false });
     p.hp = this.maxHp(p);
     p.lastHitBy.clear(); p.engage = null;
   }
 
   // ---- 徳・資材・回復アイテム・荷物・ウルト・アシスト ----
 
-  clampToku(v: number) { return Math.max(C.TOKU_MIN, Math.min(C.TOKU_MAX, v)); }
-
   // 徳の増減（陣営の共有値）。p がいれば頭上に内容と増減を出し（text が空なら増減だけ）、下げた分は悪行ポイントに足す。アシストの行動は徳に影響しない
   // n: 何回分か（壁の即破壊は WALL_HITS 回分）
   addToku(team: number, p: Player | null, key: string, text = C.TOKU_TEXT[key], n = 1) {
     if (p?.assist) return;
-    const d = n * (key === 'slot' ? C.SLOT.winToku : key === 'courier' && this.modern ? C.SLOT_MODERN.game.courierToku : C.TOKU[key]);
+    const d0 = n * (key === 'slot' ? C.SLOT.winToku : key === 'courier' && this.modern ? C.SLOT_MODERN.game.courierToku : C.TOKU[key]), d = d0 > 0 ? d0 * this.tokuGain(team) : d0;
     const t0 = this.teams[team].toku;
-    this.teams[team].toku = this.clampToku(this.teams[team].toku + d);
+    this.teams[team].toku = this.teams[team].toku + d; // 上限・下限なし（fb1128）
     if (!p) return;
     const bad = d < 0 ? -d * (C.BAD_MULT[key] ?? 1) : 0;
     this.rec.toku(this, p, this.teams[team].toku - t0, bad);
@@ -1078,8 +1078,7 @@ export class GameRoom extends Room {
   // 対象にダメージ。全体の倍率、attacker の大将へ×2（技にも掛かる）。aa: 通常攻撃（当たった側に汗のエフェクト。KOの表示の手段）
   hitThing(p: Player, t: Thing, base: number, aa = false) {
     if (this.phase !== 'playing') return; // 結果画面の技は見た目だけ
-    if (this.now < p.weakUntil) base *= this.modern ? C.SLOT_MODERN.game.penalty.atk : C.SLOT.penalty.weak; // スロットの罰の攻撃力低下
-    for (const k in p.st) if (this.now < p.st[k].until && p.st[k].atk !== undefined) base *= p.st[k].atk!; // 与えるダメージの倍率の状態（ずんだ餅など）
+    base *= this.atkMult(p);
     if (t.k === 'c' && this.courierGuard && p.bot) return; // e2e: Bot の攻撃ではコバコが倒れない
     if (aa && t.k === 'p' && this.effect(t.o, 'noAaDmg')) return; // 通常攻撃のダメージを受けない状態
     if (t.k === 'c') { this.addToku(p.team, p, 'courier'); this.cm.courier(p); this.rec.courier(this, p); return this.koCourier(t.o, p.team); } // コバコは1発でKO
@@ -1092,15 +1091,35 @@ export class GameRoom extends Room {
     else if (t.k === 'e') { t.o.hp! -= dmg; if (t.o.hp! <= 0) { this.removeEnt(t.o); this.cm.entDown(p, t.o, aa); } }
   }
 
-  // how: 手段（KOの表示用。attacker なしは 大将の攻撃／スロットの罰）
-  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : '大将の攻撃') {
-    if (!v.alive || this.phase !== 'playing' || this.effect(v, 'invincible')) return; // 無敵の状態
-    if (this.effect(v, 'fragile')) dmg = 1e9; // 被弾で即死の状態
-    // 被ダメ軽減（重なるときは掛け算）: defense / balance（近くに味方がいない）/ ウルトの変身先。raw（罰のダメージ）は軽減しない
+  // 与える側の倍率: スロットの罰の攻撃力低下・与えるダメージの倍率の状態（ずんだ餅など）。hitThing と倒せる相手のマーク（killmark.ts）が使う
+  atkMult(p: Player) {
+    let k = 1;
+    if (this.now < p.weakUntil) k *= this.modern ? C.SLOT_MODERN.game.penalty.atk : C.SLOT.penalty.weak; // スロットの罰の攻撃力低下
+    for (const s in p.st) if (this.now < p.st[s].until && p.st[s].atk !== undefined) k *= p.st[s].atk!; // 与えるダメージの倍率の状態（ずんだ餅など）
+    return k;
+  }
+
+  // 受ける側の軽減（重なるときは掛け算）: defense / balance（近くに味方がいない）/ ウルトの変身先。raw（罰のダメージ）は軽減しない。damagePlayer と killmark.ts が使う
+  cutDmg(v: Player, dmg: number, raw: boolean) {
     const role = raw ? undefined : roleOf(v.char)?.name;
     if (role === 'defense') dmg *= 1 - C.DEFENSE_CUT;
     if (role === 'balance' && ![...this.players.values()].some((a) => a !== v && a.team === v.team && a.alive && Math.hypot(a.x - v.x, a.y - v.y) <= C.BALANCE_ALONE_RADIUS)) dmg *= 1 - C.BALANCE_ALONE_CUT;
     if (v.ult && !v.ult.pending && !raw) dmg *= C.ULT_FORMS[v.ult.form].def;
+    return dmg;
+  }
+
+  // 通常攻撃1回の元の値（attack と同じ決まり。倍率・軽減の前）。t: 相手（近接・弾のモードは今の距離で決まる）
+  aaBase(p: Player, t: Pt) {
+    let dmg = p.assist ? C.ATTACK_DAMAGE * lvMult(C.POWER_MULT, p.tier) : charAtk(p.char);
+    if (p.ult && !p.ult.pending) return dmg * C.ULT_FORMS[p.ult.form].atk * lvMult(C.POWER_MULT, p.ult.tier);
+    return dmg * aaMode(p.char, Math.hypot(t.x - p.x, t.y - p.y)).dmg;
+  }
+
+  // how: 手段（KOの表示用。attacker なしは 大将の攻撃／スロットの罰）
+  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : '大将の攻撃') {
+    if (!v.alive || this.phase !== 'playing' || this.effect(v, 'invincible')) return; // 無敵の状態
+    if (this.effect(v, 'fragile')) dmg = 1e9; // 被弾で即死の状態
+    dmg = this.cutDmg(v, dmg, raw); // 被ダメ軽減
     this.rec.hurt(v, attacker ? this.players.get(attacker) : null, raw, Math.min(Math.max(0, v.hp), Math.round(dmg)));
     if (attacker) { // 交戦の始まり・当てた相手が最初に当てた時に見えていたか（本人の立ち絵の反応用。react1）
       if (!v.engage || this.now - (v.hitAt ?? -Infinity) > C.REACT.engageGap) v.engage = { at: this.now, seen: new Map() };
@@ -1139,11 +1158,27 @@ export class GameRoom extends Room {
     if (v.assist) return; // アシストは復活しない（撃破の演出の大爆発の後に消す: updatePlayers）
     v.respawnTotal = this.practice ? 0 : Math.min(C.RESPAWN_MAX, C.RESPAWN_BASE + C.RESPAWN_COEF * v.rage); // 練習は反省なしで即復活
     v.respawnAt = this.now + v.respawnTotal;
+    if (!this.practice) this.checkWipe(v.team);
   }
+
+  // 全滅（fb1128）: 陣営の最後の1人（プレイヤー・Bot。アシストは数えない）が倒れて全員が倒れていたら、全員の復活に WIPE.sec 秒足す。
+  // 足した時間の間（最初に元の復活時刻が来る人から、最後の人の復活まで）は陣営の徳の増える量を WIPE.gain 倍（tokuGain）
+  checkWipe(team: number) {
+    const ps = [...this.players.values()].filter((q) => q.team === team && !q.assist);
+    if (!ps.length || ps.some((q) => q.alive)) return;
+    const from = Math.min(...ps.map((q) => q.respawnAt));
+    for (const q of ps) { q.respawnAt += C.WIPE.sec; q.respawnTotal += C.WIPE.sec; q.wiped = true; }
+    this.teams[team].wipe = { from, until: Math.max(...ps.map((q) => q.respawnAt)) };
+    this.rec.wipe(this, team);
+  }
+
+  // 陣営の徳の増える量の倍率（全滅の足した時間の間だけ WIPE.gain。fb1128）
+  tokuGain(team: number) { const w = this.teams[team]?.wipe; return w && this.now >= w.from && this.now < w.until ? C.WIPE.gain : 1; }
 
   damageBoss(boss: Boss, dmg: number, p: Player) {
     if (this.phase !== 'playing' || (this.bossGuard && p.bot) || boss.moving) return; // 移動の予告中は無敵
     this.bossDmg[1 - boss.team][p.assist ? 'assist' : 'player'] += Math.min(dmg, boss.hp);
+    if (p.assist) p.towerDmg += Math.min(dmg, boss.hp); // 大将の反撃の対アシスト補正の元（TOWER_COUNTER。fb1128）
     this.rec.boss(this, p, Math.min(dmg, boss.hp));
     if (this.counterMode[1 - boss.team] === 'attack' && !p.assist) this.counterBoss[1 - boss.team] += Math.min(dmg, boss.hp); // 記録用（counter の逆襲中の大将ダメージ）
     boss.hp = Math.max(this.practice ? 1 : 0, boss.hp - dmg); // 練習の大将は倒れない（HP1で止まる）
@@ -1193,7 +1228,8 @@ export class GameRoom extends Room {
       if (this.now < b.cooldownUntil) continue;
       if (Math.hypot(t.x - b.x, t.y - b.y) <= C.BOSS_RANGE && lineOfSight(b.x, b.y, t.x, t.y, obs)) {
         b.cooldownUntil = this.now + C.BOSS_COOLDOWN / k;
-        this.damagePlayer(t, C.BOSS_DAMAGE * C.BOSS_DAMAGE_MULT * (t.assist ? C.BOSS_ASSIST_MULT : 1) * k, null); // アシストへは特に強い
+        const tc = t.assist && t.towerDmg >= C.BOSS_HP * C.TOWER_COUNTER.from ? 1 + C.TOWER_COUNTER.step * ++t.towerHits : 1; // 大将を削ったアシストへの補正（反撃だけ。1.2→1.4→…。fb1128）
+        this.damagePlayer(t, C.BOSS_DAMAGE * C.BOSS_DAMAGE_MULT * (t.assist ? C.BOSS_ASSIST_MULT : 1) * k * tc, null); // アシストへは特に強い
       }
     }
   }

@@ -29,6 +29,7 @@ function update(room: GameRoom, e: Ent, dt: number) {
 }
 
 const skill: Skill = {
+  oneShot: (room, _p, t) => enmaDmg(room, { k: 'p', o: t, x: t.x, y: t.y, r: C.PLAYER_RADIUS }), // 倒せる相手のマーク（fb1128）: その相手に対する今の値（本人 F1）
   use(room, p) {
     const a = room.skillAim(p, S.range);
     room.ents.push({ id: room.nextId++, kind: 'enma', team: p.team, owner: p.id, x: p.x, y: p.y, r: S.r, body: null, a, left: S.range });

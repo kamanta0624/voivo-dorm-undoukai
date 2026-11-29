@@ -28,6 +28,7 @@ export type Skill = {
   ended?(room: GameRoom, p: Player, dt: number): void; // 結果画面の毎tick（見た目だけ）
   attack?(room: GameRoom, p: Player, a: number): boolean; // 通常攻撃（オートアタック）の上書き。true なら通常の攻撃をしない。a: 攻撃の向き
   botMove?(room: GameRoom, p: Player, to: Pt, obs: Rect[]): boolean; // Bot: 見回りの移動中（true なら移動しない）
+  oneShot?(room: GameRoom, p: Player, t: Player): number; // 倒せる相手のマーク（fb1128）: 技1発の元のダメージ（与える側の倍率・受ける側の軽減の前。killmark.ts が掛ける）。無い技は数えない（通常攻撃だけで判定）
   statuses?: string[]; // この技が付ける状態の key（移動倍率はこの表の順に掛ける）
   ents?: Record<string, EntKind>; // この技が出す場の物の種類
 };

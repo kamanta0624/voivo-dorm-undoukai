@@ -6,6 +6,7 @@ import { SKILLS, ENTS } from './skills';
 import { thingId } from './GameRoom';
 import { type Snapshot, SNAP_KEEP, SNAP_PKEEP, SNAP_FOE_DROP } from '../shared/protocol';
 import { Packr } from 'msgpackr';
+import { killMark } from './killmark';
 
 const packr = new Packr({ useRecords: false }); // Colyseus の送信と同じ詰め方（スナップショットの大きさの計測だけに使う。sync2）
 
@@ -51,6 +52,8 @@ export function sendSnapshots(room: GameRoom) {
         recall: p.recallAt === null ? null : (room.now - p.recallAt) / C.RECALL_HOLD,
         assist: p.assist, tier: p.tier, ult: p.ult ? { form: p.ult.form, tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
         boost: room.now < p.boostUntil, slow: room.now < p.slowUntil, weak: room.now < p.weakUntil, cdMax: room.atkCooldown(p),
+        ...(me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値）
+        ...(!p.alive && p.wiped ? { wipe: true } : {}), // 全滅で反省時間を足された（fb1128）
       })),
       bosses: v.bosses.map((b) => ({ team: b.team, x: b.x, y: b.y, hp: b.hp, base: b.base })),
       materials: room.materials.map((m) => ({ id: m.id, x: m.x, y: m.y, hi: m.hi, big: !!m.big })), items: room.items,

@@ -45,6 +45,7 @@ function dashStep(room: GameRoom, p: Player, dt: number) {
 }
 
 const skill: Skill = {
+  oneShot: () => S.dmg, // 倒せる相手のマーク（fb1128）: 突撃1回
   // タメに入る。方向: 人間は矢印の向き（タメ中に矢印で変えられる。突撃開始時点の向きで確定）、Bot はこの瞬間に決める（移動入力 → 照準の対象 → 向いている方向）
   use(room, p, a) {
     const [ix, iy] = room.moveIntent(p), at = room.now;
