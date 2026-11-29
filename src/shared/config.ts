@@ -199,7 +199,6 @@ export const CONFIG = {
   TOKU_INIT: 5,
   TOKU: { material: 0.2, materialBack: 0.4, materialBig: 0.4, wantedKo: 1.5, hit: -0.06, ko: -1.5, wall: -0.9, eat: -0.9, courier: -1.5 } as Record<string, number>,
   TOKU_TEXT: { hit: '攻撃した', ko: 'KOした', wantedKo: '手配犯を倒した', wall: '壁を壊した', eat: '盗み食い', courier: 'コバコを攻撃した' } as Record<string, string>,
-  RAID: { sec: 10, text: '強襲！', look: 'a' }, // 強襲（tune8b 5章）: 敵の大将に攻撃を当てたプレイヤー・Bot（アシストは除く）に付く。最後に当ててから sec 秒か撃破で消える。付いている間に倒されても、倒した側の徳は減らない。look: 頭上の札の見た目の案（仮。開発版は ?raid= で切り替え）
   WANTED_MIN: 3, // 悪行ポイント（徳を下げた量 × BAD_MULT の累計）がこれ以上で一番多い人に指名手配が付く（陣営ごとに1人）
   WALL_HITS: 3, // 壊せる壁は何段階で壊れるか（無傷→小破→中破→破壊）。1回の発動で1マス1段階。即破壊（花丸のパッシブ・そらのチャージ4分30秒超）はこの数だけ一度に進み（壊れきる）、徳・悪行は残っていた段階の分（無傷3・小破2・中破1回分。複数のマスなら一番多いマスの分）
   BAD_MULT: { courier: 3, wall: 2 } as Record<string, number>, // 悪行ポイントの倍率（TOKU の key ごと。ないものは1）。徳の増減は変えない

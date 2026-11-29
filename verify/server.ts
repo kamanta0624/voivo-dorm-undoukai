@@ -623,7 +623,7 @@ console.log('--- Botだけの試合・視界外の敵を送らない（e2e の�
     const obs = r.seeWalls; // 敵の表示は視界の壁（透過壁を通す）
     for (const id of ['c0', 'c1']) {
       const team = r.players.get(r.owners.get(id)).team, s = last[id];
-      const eyes = [...[...r.players.values()].filter((p: any) => p.team === team).map((p: any) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : r.now - p.koAt, p.assist) })).filter((e: any) => e.r > 0), { ...r.bosses[team], r: visionRadius() }]; // 倒されたキャラは大爆発の後に縮む視界を持つ
+      const eyes = [...[...r.players.values()].filter((p: any) => p.team === team).map((p: any) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : r.now - p.koAt, p.assist, p.alive && r.powered(p)) })).filter((e: any) => e.r > 0), { ...r.bosses[team], r: visionRadius() }]; // 倒されたキャラは大爆発の後に縮む視界を持つ
       for (const u of [...r.players.values()].filter((p: any) => p.team !== team && (p.alive || r.dying(p)))) {
         const pts = r.bodyPts({ k: 'p', o: u, x: u.x, y: u.y, r: C.PLAYER_RADIUS }); // 体の箱（壁で切った後）の足元・中心・頭・中心の高さの左右（hitbox1）
         if (pts.some((q: any) => eyes.some((e: any) => Math.abs(Math.hypot(e.x - q.x, e.y - q.y) - e.r) < 1))) continue; // 視界の境目ちょうどは除く

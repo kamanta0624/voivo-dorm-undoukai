@@ -1,5 +1,5 @@
 // tune8b の確認（サーバー）: npx tsx verify/tune8b.ts（test:server に入れてある）
-// 2 パワーアップの作り直し、3 リコールと復帰の無敵、4 徳の箱はピンクだけ、5 強襲！（1章のアシストの HP は verify/fb1128.ts）
+// 2 パワーアップの作り直し、3 リコールと復帰の無敵、4 徳の箱はピンクだけ（1章のアシストの HP は verify/fb1128.ts）
 import { GameRoom } from '../src/server/GameRoom';
 import { CONFIG as C } from '../src/shared/config';
 import { aaMode, aaRange, eyeRadius, visionRadius, CHARS } from '../src/shared/chars';
@@ -47,6 +47,19 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
   };
   const sks = [-1, 0, 1, 2, 3].map(sk);
   ok(`技の威力もパワーアップの倍率（技1回分 100 → なし・1・2・3・MAX で ${sks.join('・')}）`, sks.every((v, i) => Math.abs(v - sks[0] * (i ? C.POWER_UP.atk[i - 1] : 1)) <= 1), { sks });
+  // 弾の威力は撃った時点の状態で決まる（R3）: パワーアップ MAX で撃ち、当たる前に解けても MAX の威力
+  {
+    const shotDmg = (endBefore: boolean) => {
+      const r = mk([['kiritan'], ['metan']]), A = r.players.get('00'), B = r.players.get('10');
+      Object.assign(A, { x: 1500, y: 900, face: 0 }); Object.assign(B, { x: 1600, y: 900, hp: 1e6 }); B.st.stage = { until: Infinity, lock: true, noAttack: true, noSkill: true };
+      power(r, A, 3); A.tgt = { k: 'p', o: B, x: B.x, y: B.y, r: C.PLAYER_RADIUS }; r.attack('00', 0);
+      if (endBefore) A.ult = null;
+      const s = r.shots[r.shots.length - 1]; s.x = B.x; s.y = B.y - 10; for (let i = 0; i < 5 && B.hp === 1e6; i++) r.updateShots(0.02);
+      return 1e6 - B.hp;
+    };
+    const keep = shotDmg(false), ended = shotDmg(true);
+    ok(`弾の威力は撃った時点の状態（MAX で撃って当たる前に解けても ${ended}、解けない時 ${keep}）`, keep > 0 && ended === keep, { keep, ended });
+  }
   const r = mk(); const A = r.players.get('00'); power(r, A, 0);
   ok('移動速度・受けるダメージはパワーアップで変わらない（形態の speed・def は無い）', near(r.speedOf(A), CHARS.sayo.stat.speed) && near(r.cutDmg(A, 100, false), 100) && !('ULT_FORMS' in C));
 }
@@ -82,24 +95,6 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
   for (let i = 0; i < 300; i++) { r.spawnMaterial(); if (r.materials.length > 40) r.materials = []; }
   const all: any[] = []; r.materials = []; for (let i = 0; i < 40; i++) { r.spawnMaterial(); all.push(r.materials[r.materials.length - 1]); }
   ok(`資材はすべて裏側のピンク（${C.TOKU.materialBack}）。黄色（手前の部屋）は出ない`, all.every((m) => m?.hi) && C.MATERIAL_BACK === 1, { n: all.length, hi: all.filter((m) => m?.hi).length });
-}
-
-// 5. 強襲！
-{
-  const ko = (raid: boolean, wanted: boolean) => {
-    const r = mk(), A = r.players.get('00'), B = r.players.get('10');
-    if (raid) r.damageBoss(r.bosses[0], 1, B); // B（陣営1）が敵（陣営0）の大将に当てる
-    if (wanted) r.teams[1].wanted = B.id;
-    const k0 = r.teams[0].toku, on = r.raiding(B); r.damagePlayer(B, 1e9, A.id);
-    return { on, d: Math.round((r.teams[0].toku - k0) * 100) / 100, after: r.raiding(B) };
-  };
-  const a = ko(false, false), b = ko(true, false), c = ko(true, true), d = ko(false, true);
-  ok(`強襲のキャラを倒すと徳は減らない（付いていない ${a.d}・強襲 ${b.d}・強襲＋手配 ${c.d}・手配 ${d.d}）。撃破で消える`, a.d === C.TOKU.ko && b.on && b.d === 0 && c.d === C.TOKU.wantedKo && d.d === C.TOKU.wantedKo && !b.after, { a, b, c, d });
-  const r = mk(), B = r.players.get('10'); r.damageBoss(r.bosses[0], 1, B);
-  r.now += C.RAID.sec - 0.01; const still = r.raiding(B); r.damageBoss(r.bosses[0], 1, B); r.now += C.RAID.sec - 0.01; const again = r.raiding(B); r.now += 0.02; const gone = !r.raiding(B);
-  ok(`強襲は最後に大将へ当ててから ${C.RAID.sec}秒で消える（当て直すと延びる）`, still && again && gone);
-  const as = r.summonAssist(1, 1, 'kurono'); r.damageBoss(r.bosses[0], 1, as);
-  ok('アシストには付かない', !r.raiding(as));
 }
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');

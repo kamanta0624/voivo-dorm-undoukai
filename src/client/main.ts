@@ -130,7 +130,6 @@ let wallVer = 0; // 壁が変わるたびに増やす（視界の使い回しの
 const RAY_COS = Array.from({ length: 360 }, (_, i) => Math.cos((i / 360) * Math.PI * 2)), RAY_SIN = Array.from({ length: 360 }, (_, i) => Math.sin((i / 360) * Math.PI * 2)); // 視界のレイの向き
 const SKILL_FX_COLOR: Record<string, number> = { ring: 0xff7fbf, wall: 0xffa040, rect: 0x9fe8ff, dash: 0xff4040, arc: 0xc080ff, heal: 0x66ff99, ult: 0xff66ff, assist: 0x66ccff, beam: 0xff9ad5, pen_dmg: 0xff2020, pen_slow: 0x4080ff, pen_weak: 0xa040ff, snow: 0x9fe8ff, ...SKILL_COLORS }; // snow: 波音リツの吹雪（WhiteCUL の吹雪の色） // 技ごとの色は client/skills
 const views = (p: any) => Object.keys(STATUS_VIEW).filter((k) => p?.st?.[k]).map((k) => STATUS_VIEW[k]); // 有効な状態の描画（client/skills）
-const RAID_LOOK = (import.meta.env.DEV && new URLSearchParams(location.search).get('raid')) || C.RAID.look, RAID_GAP = 17; // 強襲の札の見た目の案（開発版は ?raid=）・手配と並べる時の中心からのずれ（ワールド px）
 const ULT_COLOR = SKILL_FX_COLOR.ult; // パワーアップの光の色（形態が無くなったので1色。tune8b 2章）
 
 type Unit = { s: Phaser.GameObjects.Sprite; char: string; tx: number; ty: number; blinkAt: number; hp?: number; flashUntil: number; shakeUntil?: number; aura?: Phaser.GameObjects.Sprite }; // aura: パワーアップ中の背後の拡大したドット、shakeUntil: 大ダメージの揺れの終わり
@@ -357,9 +356,6 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .fever{position:absolute;right:1.2%;top:18%;display:none;font:900 calc(var(--z) * 12px) sans-serif;color:#ffd700;-webkit-text-stroke:calc(var(--z) * .5px) #000;text-shadow:0 0 calc(var(--z) * 4px) #f60;white-space:nowrap;animation:pop .3s ease-out}
 #fx .lbl.introlbl{font:900 calc(var(--z) * 12px) sans-serif;color:#ffe066;-webkit-text-stroke:calc(var(--z) * .6px) #000}
 #fx .lbl.wanted{color:#ff4040;font-size:calc(var(--z) * 7px)}
-#fx .lbl.raid.a{color:#ff9a30;font-size:calc(var(--z) * 7px)}
-#fx .lbl.raid.b{color:#fff;font-size:calc(var(--z) * 6px);background:#e05a00;border:calc(var(--z) * .5px) solid #fff;border-radius:calc(var(--z) * 1.5px);padding:0 calc(var(--z) * 2px);text-shadow:none}
-#fx .lbl.raid.c{color:#ffe066;font:900 calc(var(--z) * 8px) sans-serif;-webkit-text-stroke:calc(var(--z) * .5px) #a00;text-shadow:0 0 calc(var(--z) * 2px) #000}
 #fx .lbl.pick{color:#ffe066;font-size:calc(var(--z) * 6px)}
 @keyframes fadein{0%{opacity:0}100%{opacity:1}}
 @keyframes slidein{0%{transform:translateX(-40%);opacity:0}100%{transform:none;opacity:1}}
@@ -1576,9 +1572,7 @@ export class GameScene extends Phaser.Scene {
       else sp.clearTint();
       if (!p || bare) return;
       // 指名手配: 頭上に手配マーク
-      const wanted = p.alive && s.teams[p.team]?.wanted === p.id, raid = p.alive && p.raid; // 強襲（tune8b 5章）: 手配と並べる（両方なら左が手配、右が強襲）
-      if (wanted) this.label(`wanted${id}`, '★手配★', cx - (raid ? RAID_GAP : 0), cy - h - 30, 'wanted', labelSeen);
-      if (raid) this.label(`raid${id}`, C.RAID.text, cx + (wanted ? RAID_GAP : 0), cy - h - 30, `raid ${RAID_LOOK}`, labelSeen);
+      if (p.alive && s.teams[p.team]?.wanted === p.id) this.label(`wanted${id}`, '★手配★', cx, cy - h - 30, 'wanted', labelSeen);
       if (p.boost && onScr) feet.lineStyle(2, SKILL_FX_COLOR.heal, 0.9).strokeEllipse(cx, cy, 30, 12); // 白上虎太郎の移動速度上昇
       if (p.slow && onScr) feet.lineStyle(2, SKILL_FX_COLOR.pen_slow, 0.9).strokeEllipse(cx, cy + 2, 24, 8); // 罰: 移動速度低下（足元の青い輪）
       if (p.weak && onScr) { feet.fillStyle(SKILL_FX_COLOR.pen_weak, 0.9).fillTriangle(cx + 9, cy - h + 2, cx + 15, cy - h + 2, cx + 12, cy - h + 8); feet.fillRect(cx + 11, cy - h - 4, 2, 6); } // 罰: 攻撃力低下（下向きの矢印）

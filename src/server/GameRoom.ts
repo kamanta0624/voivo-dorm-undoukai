@@ -85,7 +85,6 @@ export type Player = {
   ok: boolean; // 待機画面で出撃済み
   slowUntil: number; weakUntil: number; // スロットの罰: 移動速度低下・攻撃力低下
   koAt: number; // 撃破された時刻（撃破の演出 KO_FX）
-  raidUntil: number; // 強襲の終わる時刻（最後に敵の大将に当てた時刻 + RAID.sec。撃破で消す。tune8b 5章）
   hitAt: number; // 最後に被弾した時刻（Bot のリコール判断の「脅威あり」）
   lowFight: boolean; lowUntil: number; // Bot: 低HPで脅威ありのときの攻撃(true)／逃亡(false)と、その決定を維持する時刻
   wiped: boolean; // 全滅で反省時間を足された（復活まで。fb1128）
@@ -104,7 +103,7 @@ type Team = { toku: number; wanted: string | null; slot: Slot; m: ModernSlot | n
 type Warn = { id: number; team: number; owner: string; x: number; y: number; r: number; at: number; dmg: number; follow: string | null; boss?: boolean; push?: number; color?: string }; // アシストの範囲攻撃の予告（at に発動。follow があればその位置で発動）。boss: 大将の拠点移動前の広範囲攻撃（owner は使わない）。push: 発動で外向きにはじく距離、color: 発動の円の色（なければ赤い輪）
 type Material = { id: number; x: number; y: number; hi: boolean; big?: boolean }; // hi: 裏側に出た高ポイントの資材、big: コバコが置いた高性能の徳
 type Item = { id: number; kind: string; team: number; x: number; y: number; e2e?: boolean }; // kind: heal（回復アイテム）/ box_ult / box_assist（コバコの荷物）。team は常に -1。e2e: テスト用の仕掛けで置いたもの
-type Shot = { id: number; kind: 'bullet' | 'arrow' | 'cannon' | 'kunai'; team: number; owner: string; x: number; y: number; vx: number; vy: number; sp: number; left: number; dmg: number; boom?: number; onHit?: (t: Thing) => void; steer?: (s: Shot, dt: number) => void; aa?: boolean; courier?: boolean; up?: number }; // up: 足元からの高さ（撃つ側の体の中心。壁・視界は真下の床 y+up で見る） // steer: 毎tick 進む前に向き（vx・vy）を変える（誘導する技が渡す）。boom: 大将の弾（着弾地点で半径 boom の爆発。owner は使わない）、onHit: 命中時にダメージの代わりに起きること（発射した技が渡す）、aa: 通常攻撃の弾、courier: コバコに当たる（通常攻撃の弾はコバコを狙うときだけ）
+type Shot = { id: number; kind: 'bullet' | 'arrow' | 'cannon' | 'kunai'; team: number; owner: string; x: number; y: number; vx: number; vy: number; sp: number; left: number; dmg: number; boom?: number; onHit?: (t: Thing) => void; steer?: (s: Shot, dt: number) => void; aa?: boolean; courier?: boolean; up?: number ; pw?: number}; // up: 足元からの高さ（撃つ側の体の中心。壁・視界は真下の床 y+up で見る） // steer: 毎tick 進む前に向き（vx・vy）を変える（誘導する技が渡す）。boom: 大将の弾（着弾地点で半径 boom の爆発。owner は使わない）、onHit: 命中時にダメージの代わりに起きること（発射した技が渡す）、aa: 通常攻撃の弾、courier: コバコに当たる（通常攻撃の弾はコバコを狙うときだけ）
 // 状態: until まで有効。効果は共通処理が見る（値は付与した技が渡す）。speed: 移動倍率、cd: 通常攻撃の間隔の倍率（アシストには掛けない）、regen: 毎秒の回復、noSkill: 技不可、lock: 移動不可（still: その場で止まる lock。自キャラの見た目を補間に切り替えない）、atk: 与えるダメージの倍率、noAttack: 攻撃不可、invincible: 無敵（敵の状態も付かない）、noPush: はじき無効、cancel: KO・試合終了で消える、hidden: 敵の対象にならない、fragile: 被弾で即死、noAuto: オートアタックしない
 // at: 付与した時刻（技処理が使う）、view: スナップショットで送る描画用の値
 export type Status = { until: number; at?: number; speed?: number; cd?: number; regen?: number; noSkill?: boolean; lock?: boolean; still?: boolean; atk?: number; noAttack?: boolean; invincible?: boolean; noPush?: boolean; cancel?: boolean; hidden?: boolean; fragile?: boolean; noAuto?: boolean; noAaDmg?: boolean; view?: () => any };
@@ -278,8 +277,8 @@ export class GameRoom extends Room {
   spectators() { return Lobby.spectators(this); } // 中身は lobby.ts（refac2）
 
 
-  // 強襲が付いているか（tune8b 5章）
-  raiding(p: Player) { return this.now < p.raidUntil; }
+  // パワーアップの威力の倍率（パワーアップしていない時は1。tune8b 2章）
+  powerMult(p: Player) { return this.powered(p) ? lvMult(C.POWER_UP.atk, p.ult!.tier) : 1; }
 
   // パワーアップ中か（撤退中に選ばれて復活待ちのものは除く）
   powered(p: Player) { return !!p.ult && !p.ult.pending; }
@@ -304,7 +303,7 @@ export class GameRoom extends Room {
       skillReadyAt: 0, st: {}, sk: {},
       assist: false, tier: 1, ult: null,
       goal: '', stuckX: 0, stuckY: 0, stuckSince: 0, penalty: new Map(), qAt: null, recallAt: null, qSeq: -Infinity,
-      boostUntil: 0, inDx: 0, inDy: 0, slowUntil: 0, weakUntil: 0, eating: false, ok: false, koAt: 0, raidUntil: 0,
+      boostUntil: 0, inDx: 0, inDy: 0, slowUntil: 0, weakUntil: 0, eating: false, ok: false, koAt: 0,
       hitAt: -Infinity, lowFight: false, lowUntil: -Infinity, recallBreaks: 0, recallBanUntil: -Infinity, wiped: false, towerDmg: 0, towerHits: 0,
     };
     this.players.set(id, p);
@@ -1086,9 +1085,9 @@ export class GameRoom extends Room {
   }
 
   // 対象にダメージ。全体の倍率、attacker の大将へ×2（技にも掛かる）。aa: 通常攻撃（当たった側に汗のエフェクト。KOの表示の手段）
-  hitThing(p: Player, t: Thing, base: number, aa = false) {
+  hitThing(p: Player, t: Thing, base: number, aa = false, pw?: number) { // pw: パワーアップの倍率を決めておく時（弾は撃った時の値）
     if (this.phase !== 'playing') return; // 結果画面の技は見た目だけ
-    base *= this.atkMult(p);
+    base *= this.atkMult(p, pw);
     if (t.k === 'c' && this.courierGuard && p.bot) return; // e2e: Bot の攻撃ではコバコが倒れない
     if (aa && t.k === 'p' && this.effect(t.o, 'noAaDmg')) return; // 通常攻撃のダメージを受けない状態
     if (t.k === 'c') { this.addToku(p.team, p, 'courier'); this.cm.courier(p); this.rec.courier(this, p); return this.koCourier(t.o, p.team); } // コバコは1発でKO
@@ -1102,8 +1101,8 @@ export class GameRoom extends Room {
   }
 
   // 与える側の倍率: パワーアップ（通常攻撃・技。tune8b 2章）・スロットの罰の攻撃力低下・与えるダメージの倍率の状態（ずんだ餅など）。hitThing と倒せる相手のマーク（killmark.ts）が使う
-  atkMult(p: Player) {
-    let k = this.powered(p) ? lvMult(C.POWER_UP.atk, p.ult!.tier) : 1;
+  atkMult(p: Player, pw = this.powerMult(p)) {
+    let k = pw;
     if (this.now < p.weakUntil) k *= this.modern ? C.SLOT_MODERN.game.penalty.atk : C.SLOT.penalty.weak; // スロットの罰の攻撃力低下
     for (const s in p.st) if (this.now < p.st[s].until && p.st[s].atk !== undefined) k *= p.st[s].atk!; // 与えるダメージの倍率の状態（ずんだ餅など）
     return k;
@@ -1156,8 +1155,7 @@ export class GameRoom extends Room {
     this.cm.kill(v, killer, how, raw);
     if (killer) killer.rage += C.RAGE_KILL;
     // 徳: 相手をKOすると下がる。指名手配中の相手なら上がる（アシストを倒したときは数えない）
-    if (killer && !v.assist && (this.teams[v.team].wanted === v.id || !this.raiding(v))) this.addToku(killer.team, killer, this.teams[v.team].wanted === v.id ? 'wantedKo' : 'ko'); // 強襲のキャラを倒しても徳は減らない（指名手配犯なら +のまま。tune8b 5章）
-    v.raidUntil = 0; // 撃破で強襲は消える
+    if (killer && !v.assist) this.addToku(killer.team, killer, this.teams[v.team].wanted === v.id ? 'wantedKo' : 'ko');
     v.wantedHold = true; // 倒されると指名手配が外れ、復帰後に悪行が増えるまで手配しない（悪行ポイントは反省中に減る）
     if (this.teams[v.team].wanted === v.id) this.teams[v.team].wanted = null;
     for (const [aid, t] of v.lastHitBy) {
@@ -1189,7 +1187,6 @@ export class GameRoom extends Room {
     if (this.phase !== 'playing' || (this.bossGuard && p.bot) || boss.moving) return; // 移動の予告中は無敵
     this.bossDmg[1 - boss.team][p.assist ? 'assist' : 'player'] += Math.min(dmg, boss.hp);
     if (p.assist) p.towerDmg += Math.min(dmg, boss.hp); // 大将の反撃の対アシスト補正の元（TOWER_COUNTER。fb1128）
-    else p.raidUntil = this.now + C.RAID.sec; // 強襲（tune8b 5章）
     this.rec.boss(this, p, Math.min(dmg, boss.hp));
     if (this.counterMode[1 - boss.team] === 'attack' && !p.assist) this.counterBoss[1 - boss.team] += Math.min(dmg, boss.hp); // 記録用（counter の逆襲中の大将ダメージ）
     boss.hp = Math.max(this.practice ? 1 : 0, boss.hp - dmg); // 練習の大将は倒れない（HP1で止まる）
@@ -1319,7 +1316,7 @@ export class GameRoom extends Room {
   // ---- 弾 ----
 
   shoot(p: Player, kind: Shot['kind'], a: number, range: number, dmg: number, sp = C.BULLET_SPEED) {
-    const up = this.shotUp(p), s: Shot = { id: this.nextId++, kind, team: p.team, owner: p.id, x: p.x, y: p.y - up, up, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, left: range, dmg }; // 撃つ側の体の中心から（up: 足元からの高さ。壁との当たりは真下の床で）
+    const up = this.shotUp(p), s: Shot = { id: this.nextId++, kind, team: p.team, owner: p.id, x: p.x, y: p.y - up, up, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, left: range, dmg, pw: this.powerMult(p) }; // pw: 撃った時のパワーアップの倍率（弾の威力は撃った時点で決まる。tune8b R3） // 撃つ側の体の中心から（up: 足元からの高さ。壁との当たりは真下の床で）
     this.shots.push(s);
     return s;
   }
@@ -1340,7 +1337,7 @@ export class GameRoom extends Room {
           done = true; out = 'hit';
           if (s.boom) break;
           if (s.onHit) s.onHit(hit);
-          else this.hitThing(owner!, hit, s.dmg, s.aa);
+          else this.hitThing(owner!, hit, s.dmg, s.aa, s.pw);
           break;
         }
       }
