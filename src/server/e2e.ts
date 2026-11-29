@@ -88,15 +88,18 @@ export const E2E_HANDLERS = {
   // 両陣営のアシストをすべて消す（前の確認で出したアシストが後の確認に干渉しないように）
   e2eClearAssists: (room: GameRoom) => { for (const p of [...room.players.values()]) if (p.assist) room.players.delete(p.id); },
   // 自キャラを撤退させる
-  // 見た目の案の画面（fb1128）: 敵のプレイヤー・Bot を自キャラの上に横一列で置き、キャラ・HP を決めて止める（動かない・攻撃しない）。me: 自キャラの HP。wipe: 自陣を全員倒す（全滅の表示）
-  e2eStage: (room: GameRoom, c: Client, m: { me?: number; foes?: { char: string; hp: number }[]; wipe?: boolean | 'foe' }) => {
+  // 見た目の案の画面（fb1128）: 敵のプレイヤー・Bot を自キャラの上に横一列で置き、キャラ・HP を決めて止める（動かない・攻撃しない）。me: 自キャラの HP。wipe: 自陣を全員倒す（全滅の表示）。raid・safe: 自キャラに強襲・無敵（点滅）を付ける秒数（tune8b。foes が無ければ並べ直さない）。人間（Bot でない）は動かさない
+  e2eStage: (room: GameRoom, c: Client, m: { me?: number; foes?: { char: string; hp: number }[]; wipe?: boolean | 'foe'; raid?: number; safe?: number }) => {
     const p = room.players.get(room.owners.get(c.sessionId) ?? '');
     if (!p || room.phase !== 'playing') return;
     if (m.wipe) { const t = m.wipe === 'foe' ? 1 - p.team : p.team; for (const q of [...room.players.values()]) if (q.team === t && !q.assist && q.alive) room.damagePlayer(q, 1e9, m.wipe === 'foe' ? p.id : null); return; } // 'foe': 敵の陣営を自分が全滅させる
+    if (m.raid !== undefined) p.raidUntil = room.now + m.raid;
+    if (m.safe !== undefined) room.makeSafe(p, m.safe);
+    if ((m.raid !== undefined || m.safe !== undefined) && !m.foes) return;
     if (m.me !== undefined) p.hp = m.me;
-    const foes = [...room.players.values()].filter((q) => q.team !== p.team && !q.assist), n = m.foes?.length ?? 0;
+    const foes = [...room.players.values()].filter((q) => q.team !== p.team && !q.assist && q.bot), n = m.foes?.length ?? 0;
     const freeze = { until: Infinity, lock: true, noAttack: true, noSkill: true }; // 動かない・攻撃しない・技を使わない（HP が変わらないように）
-    for (const q of room.players.values()) if (q !== p && q.team === p.team) { room.relocate(`p:${q.id}`, q, { x: -999, y: -999 }); q.st.stage = { ...freeze }; } // 味方は画面の外へ
+    for (const q of room.players.values()) if (q !== p && q.team === p.team && q.bot) { room.relocate(`p:${q.id}`, q, { x: -999, y: -999 }); q.st.stage = { ...freeze }; } // 味方は画面の外へ
     foes.forEach((q, i) => {
       const f = m.foes?.[i];
       if (!f) { room.relocate(`p:${q.id}`, q, { x: -999, y: -999 }); q.st.stage = { ...freeze }; return; }

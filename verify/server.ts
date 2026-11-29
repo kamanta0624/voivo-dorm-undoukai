@@ -185,12 +185,12 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
   const top = (ch: string, useSkill: boolean) => {
     const z = mk(ch, 'metan'); delete z.A.st.test; z.A.sk = z.A.sk ?? {};
     if (useSkill) { z.r.skill('a'); }
-    z.A.boostUntil = z.r.now + 10; z.A.ult = { form: 'melee', tier: 0, left: 20 };
+    z.A.boostUntil = z.r.now + 10; z.A.st.safe = { until: z.r.now + 10, invincible: true }; // 速度の倍率: 白上の加速と、復帰・リコールの後の無敵（SAFE.speed。tune8b 3章。パワーアップは速度を変えない）
     return z.r.speedOf(z.A);
   };
   const w = top('whitecul', false), a = top('aru', false), sy = top('sayo', true), bi = top('bii', true);
-  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約226）、小夜の技中 ${sy.toFixed(1)}・ビィの技中 ${bi.toFixed(1)}px/秒（約329）`,
-    Math.abs(w - 187 * 1.1 * 1.1) < 1e-9 && Math.round(w) === 226 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.1) < 1e-9 && Math.round(sy) === 329 && Math.abs(bi - sy) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.ULT_FORMS.melee.speed === 1.1, { w, a, sy, bi });
+  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約247）、小夜の技中 ${sy.toFixed(1)}・ビィの技中 ${bi.toFixed(1)}px/秒（約359）`,
+    Math.abs(w - 187 * 1.1 * 1.2) < 1e-9 && Math.round(w) === 247 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2) < 1e-9 && Math.round(sy) === 359 && Math.abs(bi - sy) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
 }
 {
   const a = mk('sayo', 'hanamaru'); a.r.attack('a');
@@ -256,9 +256,8 @@ console.log('--- 抽選（各1万回）');
   const N = 10000;
   const near = (cnt: number[], w: number[]) => { const tot = w.reduce((a, b) => a + b, 0); return cnt.every((c, i) => Math.abs(c / N - w[i] / tot) < 0.02); };
   const fmt = (cnt: number[]) => cnt.map((c) => `${(c / N * 100).toFixed(1)}%`).join('/');
-  const u = mk('sayo'); const form = Object.keys(C.ULT_FORMS), fc = form.map(() => 0), tc = [0, 0, 0, 0];
-  for (let i = 0; i < N; i++) { u.A.ult = null; u.r.takeItem(u.A, { id: i, kind: 'box_ult', team: -1, x: 0, y: 0 }); fc[form.indexOf(u.A.ult.form)]++; tc[u.A.ult.tier]++; }
-  ok(`ウルトの変身先 ${form.join('/')} = ${fmt(fc)}（均等）`, near(fc, form.map(() => 1)));
+  const u = mk('sayo'); const tc = [0, 0, 0, 0];
+  for (let i = 0; i < N; i++) { u.A.ult = null; u.r.takeItem(u.A, { id: i, kind: 'box_ult', team: -1, x: 0, y: 0 }); tc[u.A.ult.tier]++; }
   ok(`ウルト箱の強さ = ${fmt(tc)}（期待 ${C.POWER_WEIGHTS.join('/')}）。バランスブレーカーは出ない`, near(tc, C.POWER_WEIGHTS) && tc[3] === 0);
   const as = mk('sayo'); const ac = [0, 0, 0, 0], ch: Record<string, number> = {};
   for (let i = 0; i < N; i++) { as.r.takeItem(as.A, { id: i, kind: 'box_assist', team: -1, x: 0, y: 0 }); const a = [...as.r.players.values()].find((p: any) => p.assist); ac[a.tier]++; ch[a.char] = (ch[a.char] ?? 0) + 1; as.r.players.delete(a.id); }
@@ -273,7 +272,7 @@ console.log('--- ウルト・アシスト・回復アイテム');
 {
   // ウルト: 撤退中なら復活後に始まる。撃破で元のキャラがHP100%で戻る
   const u = mk('sayo');
-  u.A.ult = { form: 'melee', tier: 1, until: u.r.now + 20, pending: false }; u.A.hp = u.r.maxHp(u.A); u.A.skillReadyAt = 0; u.r.skill('a');
+  u.A.ult = { tier: 1, until: u.r.now + 20, pending: false }; u.A.hp = u.r.maxHp(u.A); u.A.skillReadyAt = 0; u.r.skill('a');
   ok('パワーアップ中もキャラ技を使える', u.A.skillReadyAt > 0);
   u.r.damagePlayer(u.A, 9999, null);
   ok('ウルト中に撃破されると、元のキャラがその場にHP100%で戻る', u.A.alive && !u.A.ult && u.A.hp === u.r.maxHp(u.A));
@@ -305,14 +304,14 @@ console.log('--- 技の変更（ierutan のアップグレード）・きりた�
   // 味方の近接・遠距離・パワーアップ中の通常攻撃の間隔が 0.8 倍。アシストは変わらない。実際の攻撃の間隔（cooldownUntil）でも確認
   const z = mk('ierutan', 'metan'); delete z.A.st.test;
   const add = (id: string, char: string) => { z.r.addPlayer(id, 0, false); const q = z.r.players.get(id); Object.assign(q, { char, alive: true, x: 1552 + 20, y: 900 }); q.st.test = NOAUTO(); return q; };
-  const mel = add('m1', 'hanamaru'), rng = add('r1', 'kiritan'), ult = add('u1', 'sayo'); ult.ult = { form: 'melee', tier: 0, left: 20 }; rng.tgt = null;
+  const mel = add('m1', 'hanamaru'), rng = add('r1', 'kiritan'), ult = add('u1', 'sayo'); ult.ult = { tier: 0, left: 20 }; rng.tgt = null;
   const as = z.r.summonAssist(0, 1, 'kurono'); Object.assign(as, { x: 1552 + 20, y: 900 });
   const cds = () => [mel, rng, ult, as].map((q: any) => z.r.atkCooldown(q));
   const b0 = cds(); z.r.skill('a'); const b1 = cds();
   z.r.now += 0.01; const gap = (q: any) => { q.cooldownUntil = 0; z.r.attack(q.id, 0); return q.cooldownUntil - z.r.now; };
   const g = [mel, rng, ult, as].map(gap);
-  const want = [C.ATTACK_COOLDOWN_MELEE * S.cd, C.ATTACK_COOLDOWN_RANGED * S.cd, C.ATTACK_COOLDOWN_MELEE * S.cd, C.ATTACK_COOLDOWN_MELEE];
-  ok(`アップグレード中: 味方の近接 ${want[0]}秒・遠距離 ${want[1]}秒・パワーアップ中 ${want[2]}秒（各0.8倍）、アシストは ${want[3]}秒のまま（効果は付く: ${!!as.st.upgrade}）`,
+  const want = [C.ATTACK_COOLDOWN_MELEE * S.cd, C.ATTACK_COOLDOWN_RANGED * S.cd, aaMode('sayo', null).cd * C.POWER_UP.cd * S.cd, C.ATTACK_COOLDOWN_MELEE]; // パワーアップ中は自分のキャラの間隔 × POWER_UP.cd（tune8b 2章）
+  ok(`アップグレード中: 味方の近接 ${want[0]}秒・遠距離 ${want[1]}秒・パワーアップ中 ${want[2]}秒（パワーアップの ${C.POWER_UP.cd} 倍と掛け合わせ。各0.8倍）、アシストは ${want[3]}秒のまま（効果は付く: ${!!as.st.upgrade}）`,
     [mel, rng, ult, as].every((q: any) => !!q.st.upgrade) && b1.every((v, i) => Math.abs(v - want[i]) < 1e-9) && g.every((v, i) => Math.abs(v - want[i]) < 1e-9) && b0[3] === b1[3], { b0, b1, g });
   { // 範囲は体の中心から半径 r の円（ierutan3 で長方形から戻した）: 半径190（横・斜め）の味方は入り、210は外
     const y = mk('ierutan', 'metan'), A = y.A; delete A.st.test;
@@ -374,11 +373,11 @@ console.log('--- バランス調整（回復アイテム間隔・近接補正・
   ok('回復量は旧の2倍（30→60）', C.HEAL_ITEM_AMOUNT === 60);
   const z = mk('zunko'), k = mk('kiritan'), s = mk('sayo');
   ok('近接補正・ロールの倍率は廃止（数値は各キャラの stat に焼き込み済み）', z.r.maxHp(z.A) === 70 && k.r.maxHp(k.A) === 100 && s.r.maxHp(s.A) === 84 && !('MELEE_BONUS' in C) && !('ROLES' in C));
-  const u = mk('sayo'); u.A.ult = { form: 'melee', tier: 1, until: u.r.now + 20, pending: false };
-  ok(`ウルト変身中の最大HPは旧倍率の0.8倍×強さ（近接 1.8→1.44、レベル2は×${C.ULT_HP_MULT[1]}）`, Math.abs(u.r.maxHp(u.A) - 84 * 1.8 * 0.8 * C.ULT_HP_MULT[1]) < 1e-9);
-  ok(`パワーアップのシールド（ULT_HP_MULT）: Lv4=旧Lv3 0.98、Lv2・3は旧×0.7、Lv1据え置き、攻撃の倍率 POWER_MULT は不変 ${JSON.stringify(C.ULT_HP_MULT)}`, [0.49, 0.7 * 0.7, 0.98 * 0.7, 0.98].every((v, i) => Math.abs(C.ULT_HP_MULT[i] - v) < 1e-9) && JSON.stringify(C.POWER_MULT) === JSON.stringify([0.49, 0.7, 0.98, 1.4]));
+  const u = mk('sayo'); u.A.ult = { tier: 1, until: u.r.now + 20, pending: false };
+  ok(`パワーアップ中の最大HPは元の HP × POWER_UP.hp（レベル2は×${C.POWER_UP.hp[1]}。tune8b 2章）`, Math.abs(u.r.maxHp(u.A) - 84 * C.POWER_UP.hp[1]) < 1e-9);
+  ok(`パワーアップの倍率（tune8b 2章）: 最大HP ${JSON.stringify(C.POWER_UP.hp)}・威力 ${JSON.stringify(C.POWER_UP.atk)}、アシストの攻撃の倍率 POWER_MULT は不変`, JSON.stringify(C.POWER_UP.hp) === JSON.stringify([1.1, 1.3, 1.5, 1.75]) && JSON.stringify(C.POWER_UP.atk) === JSON.stringify([1.3, 1.55, 1.85, 2.3]) && JSON.stringify(C.POWER_MULT) === JSON.stringify([0.49, 0.7, 0.98, 1.4]));
   u.r.now = 5; u.A.hp = 10; u.r.giveUlt(u.A, 3);
-  ok('変身中に重ねてウルトが付いたら効果時間だけリセット（変身先・強さ・HPはそのまま）', u.A.ult.form === 'melee' && u.A.ult.tier === 1 && u.A.hp === 10 && Math.abs(u.A.ult.until - (5 + C.ULT_DURATION)) < 1e-9);
+  ok('パワーアップ中に重ねて付いたら効果時間だけリセット（強さ・HPはそのまま）', u.A.ult.tier === 1 && u.A.hp === 10 && Math.abs(u.A.ult.until - (5 + C.ULT_DURATION)) < 1e-9);
 }
 
 console.log('--- 旧開幕（INTRO_MODE を old に切り替え）');
@@ -681,7 +680,7 @@ console.log('--- 資材（マップのあちこち・再出現・部屋ごとの
 {
   const { r } = mk('sayo'); const kinds = new Set<string>();
   for (let i = 0; i < 300; i++) { r.materials = []; r.spawnMaterial(); const m = r.materials[0]; kinds.add(roomKindAt(Math.floor(m.x / T), Math.floor(m.y / T)) ?? 'none'); if (tileAt(r, m.x, m.y) !== '.') kinds.add('wall!'); }
-  ok(`中央3部屋を除く全部屋・廊下に出る（${kinds.size}種類の場所）`, kinds.size >= 9 && kinds.has('path') && !kinds.has('none') && !kinds.has('wall!') && !['smoking', 'hall', 'entrance'].some((k) => kinds.has(k)), [...kinds]);
+  ok(`表側（FRONT_ROOMS）を除く全部屋・廊下に出る（${kinds.size}種類の場所。黄色の箱の廃止: tune8b 4章）`, kinds.size >= 8 && kinds.has('path') && !kinds.has('none') && !kinds.has('wall!') && !C.FRONT_ROOMS.some((k) => kinds.has(k)), [...kinds]);
   r.materials = []; r.materialTimer = 0; r.updateMaterials(C.MATERIAL_SPAWN_INTERVAL - 0.01); const n0 = r.materials.length; r.updateMaterials(0.02);
   ok(`拾われて減ったら${C.MATERIAL_SPAWN_INTERVAL}秒ごとに1個ずつ再出現（上限${C.MATERIAL_MAX * C.MATERIAL_MAX_MULT}）`, n0 === 0 && r.materials.length === 1);
   const s2 = mk('sayo'); s2.r.startMatch(); ok(`試合開始時に${C.MATERIAL_MAX * C.MATERIAL_MAX_MULT}個置く（基準${C.MATERIAL_MAX}の${C.MATERIAL_MAX_MULT}倍）`, s2.r.materials.length === C.MATERIAL_MAX * C.MATERIAL_MAX_MULT && C.MATERIAL_MAX_MULT === 3);
@@ -2343,7 +2342,7 @@ console.log('--- モダンのスロット（handoff_slot3）');
     for (const [group, add] of [['even', 0], ['odd', 1], ['seven', 2]] as const) for (const k of [0, 1, 2, 3, 4]) for (const full of [false, true]) {
       const q = room(); pay(q, 'even', true); const p = q.team0[0], a = assistOf(q);
       for (const o of q.team0) o.ult.tier = k; a.tier = k; q.teams[0].powerTier = k;
-      const mxU = (t: number) => CHARS[p.char].stat.hp * C.ULT_FORMS[p.ult.form].hp * ext(C.ULT_HP_MULT, t), mxA = (t: number) => C.PLAYER_HP * C.ASSIST.hp * ext(C.ASSIST_HP_MULT, t) * (C.ASSIST.units[a.char].hpMult ?? 1);
+      const mxU = (t: number) => CHARS[p.char].stat.hp * ext(C.POWER_UP.hp, t), mxA = (t: number) => C.PLAYER_HP * C.ASSIST.hp * ext(C.ASSIST_HP_MULT, t) * (C.ASSIST.units[a.char].hpMult ?? 1);
       const step = (mx: (t: number) => number, j: number) => (j < 3 ? mx(j + 1) - mx(j) : mx(3) - mx(2)); // Lv4 以降の段は Lv3→Lv4 の差
       const inc = (mx: (t: number) => number) => Array.from({ length: Math.max(1, add) }, (_, i) => step(mx, k + i)).reduce((x, y) => x + y, 0);
       p.hp = full ? mxU(k) : mxU(k) * 0.3; a.hp = full ? mxA(k) : mxA(k) * 0.3;
@@ -2357,7 +2356,7 @@ console.log('--- モダンのスロット（handoff_slot3）');
     ok('フィーバータイム中: 偶数＝レベルそのまま、奇数＝+1、7＝+2（両方に同じ）。時間+10秒。耐久＝上がった先と今の最大値の差（偶数は次の1段分、Lv4以降は Lv3→Lv4 の差、7 は2段分）。上限を超えず、減っていた分は持ち越す', good, rows);
     const q = room(); pay(q, 'even', true); for (const o of q.team0) o.ult.tier = 3; q.teams[0].powerTier = 3; const p = q.team0[0];
     const mx4 = q.maxHp(p); pay(q, 'odd', false); const mx5 = q.maxHp(p);
-    const w = mk('sayo', 'metan'); w.r.payModern(0, { group: 'even', add: 1 }, true, 1); Object.assign(w.A.ult, { tier: 3, form: 'melee' }); w.B.hp = 1e6; w.r.attack('a'); const d4 = 1e6 - w.B.hp; w.A.ult.tier = 4; w.A.cooldownUntil = 0; w.r.now += 1; w.B.hp = 1e6; w.r.attack('a'); const d5 = 1e6 - w.B.hp;
+    const w = mk('sayo', 'metan'); w.r.payModern(0, { group: 'even', add: 1 }, true, 1); Object.assign(w.A.ult, { tier: 3 }); w.B.hp = 1e6; w.r.attack('a'); const d4 = 1e6 - w.B.hp; w.A.ult.tier = 4; w.A.cooldownUntil = 0; w.r.now += 1; w.B.hp = 1e6; w.r.attack('a'); const d5 = 1e6 - w.B.hp;
     ok(`Lv4+N: 1段ごとにシールド（最大値）・攻撃を Lv4 の値から +${G.lvStep * 100}%`, Math.abs(mx5 / mx4 - (1 + G.lvStep)) < 1e-9 && Math.abs(d5 / d4 - (1 + G.lvStep)) < 0.02, { mx4, mx5, d4, d5 });
   }
   {
@@ -2694,9 +2693,9 @@ console.log('--- 通常攻撃の弾の飛ぶ距離（shot1）');
   const z = mk('zunko'); z.A.tgt = null; z.r.attack('a', 0);
   const aa = last(z.r), want = aaMode('zunko', null).range * C.AA_SHOT_REACH;
   z.r.skill('a'); const arrow = last(z.r), S = CHARS.zunko.skill as any;
-  const u = mk('zunko'); u.A.ult = { form: 'ranged', tier: 0, until: 1e9 }; u.r.attack('a', 0); const ul = last(u.r), F = C.ULT_FORMS.ranged;
+  const u = mk('zunko'); u.A.ult = { tier: 0, until: 1e9 }; u.r.attack('a', 0); const ul = last(u.r), F = { range: aaMode('zunko', null).range * C.POWER_UP.range }; // パワーアップ中は自分の弾のまま、射程 × POWER_UP.range（tune8b 2章）
   const as = u.r.summonAssist(0, 1); Object.assign(as, { char: 'zunko', x: 1552, y: 900, face: 0, tgt: null }); u.r.attack(as.id, 0); const sa = last(u.r);
-  ok(`通常攻撃の弾は射程×${C.AA_SHOT_REACH}飛ぶ（パワーアップの遠距離も）。技の弾・アシストの弾は変わらない`,
+  ok(`通常攻撃の弾は射程×${C.AA_SHOT_REACH}飛ぶ（パワーアップ中も。射程は×${C.POWER_UP.range}）。技の弾・アシストの弾は変わらない`,
     aa?.aa && Math.abs(aa.left - want) < 1e-9 && arrow !== aa && !arrow.aa && Math.abs(arrow.left - S.arrowSpeed * S.life) < 1e-9 && ul?.aa && Math.abs(ul.left - F.range * C.AA_SHOT_REACH) < 1e-9 && sa?.aa && sa !== ul && Math.abs(sa.left - aaMode('zunko', null).range) < 1e-9,
     { aa: aa?.left, want, arrow: arrow?.left, ult: ul?.left, assist: sa?.left });
 }

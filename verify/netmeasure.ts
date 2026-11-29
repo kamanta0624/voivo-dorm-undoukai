@@ -160,7 +160,7 @@ for (const scenario of ['normal', 'stacked', 'chase', 'crossing'] as const) {
   const { r, a, b } = room();
   if (scenario === 'stacked') {
     b.boostUntil = Infinity;
-    b.ult = { form: 'melee', tier: 0, until: Infinity, pending: false };
+    b.ult = { tier: 0, until: Infinity, pending: false };
   }
   const speed = r.speedOf(b), direction = scenario === 'crossing' ? -1 : 1;
   a.x = 1450; b.x = 1470; const start = b.x;
@@ -181,7 +181,7 @@ for (const scenario of ['normal', 'stacked', 'chase', 'crossing'] as const) {
 // ビィの接触: 双方の通常速度・重複加速、tick 50/100/150ms で交差を走査。すべて接触を取得。
 for (const dt of [.05, .1, .15]) {
   const { r, a, b } = room(); a.char = b.char = 'bii';
-  for (const p of [a, b]) { p.boostUntil = Infinity; p.ult = { form: 'melee', tier: 0, until: Infinity, pending: false }; r.skill(p.id); }
+  for (const p of [a, b]) { p.boostUntil = Infinity; p.ult = { tier: 0, until: Infinity, pending: false }; r.skill(p.id); }
   const step = r.speedOf(a) * dt, reach = C.PLAYER_RADIUS + CHARS.bii.skill.touch;
   a.x = 1500 - step / 2; b.x = 1500 + step / 2;
   r.updateEnts(0);
@@ -197,7 +197,7 @@ for (const dt of [.05, .1, .15]) {
   const { r, a, b } = room(); a.char = b.char = 'bii';
   for (const p of [a, b]) {
     p.boostUntil = Infinity;
-    p.ult = { form: 'melee', tier: 0, until: Infinity, pending: false }; r.skill(p.id);
+    p.ult = { tier: 0, until: Infinity, pending: false }; r.skill(p.id);
     p.inputs = Array.from({ length: C.NET_CATCHUP + 1 }, (_, seq) => ({ seq, dx: p === a ? 1 : -1, dy: 0 }));
   }
   const step = r.speedOf(a) * C.NET_STEP * 2; a.x = 1500 - step / 2; b.x = 1500 + step / 2;

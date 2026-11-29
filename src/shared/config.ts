@@ -190,7 +190,7 @@ export const CONFIG = {
   PICKUP_BOX: { w: 24, up: 36, down: 8 }, // アイテム（回復・荷物）の取得判定: 全キャラ共通の縦長長方形。足元（キャラの位置）から左右 w/2、上へ up、下へ down(px)。触れると拾う（持ち運ばない）
   MATERIAL_PICKUP_BOX: { w: 48, up: 56, down: 20 }, // 徳（資材）の取得判定: PICKUP_BOX と同じ形で広い（隣を通れば拾える）
   MATERIAL_GAP: 32, // 資材どうしを離す距離(px)
-  MATERIAL_BACK: 0.7, // 資材が裏側（FRONT_ROOMS 以外の部屋・廊下）に出る比率。裏側の資材は高ポイント（TOKU.materialBack）
+  MATERIAL_BACK: 1, // 資材が裏側（FRONT_ROOMS 以外の部屋・廊下）に出る比率。裏側の資材は高ポイント（TOKU.materialBack）。1＝黄色の箱（TOKU.material）は出ない（tune8b 4章）
   FRONT_ROOMS: ['dining', 'smoking', 'hall', 'entrance'], // 表側: 食堂（11/12）と中央（25/26/27）
 
   // 徳（陣営ごとの共有値）。小数で管理し、上限・下限は無い（fb1128）。スロットの確率には TOKU_MIN〜TOKU_MAX に収めた値を使う（slotRate など）
@@ -199,6 +199,7 @@ export const CONFIG = {
   TOKU_INIT: 5,
   TOKU: { material: 0.2, materialBack: 0.4, materialBig: 0.4, wantedKo: 1.5, hit: -0.06, ko: -1.5, wall: -0.9, eat: -0.9, courier: -1.5 } as Record<string, number>,
   TOKU_TEXT: { hit: '攻撃した', ko: 'KOした', wantedKo: '手配犯を倒した', wall: '壁を壊した', eat: '盗み食い', courier: 'コバコを攻撃した' } as Record<string, string>,
+  RAID: { sec: 10, text: '強襲！', look: 'a' }, // 強襲（tune8b 5章）: 敵の大将に攻撃を当てたプレイヤー・Bot（アシストは除く）に付く。最後に当ててから sec 秒か撃破で消える。付いている間に倒されても、倒した側の徳は減らない。look: 頭上の札の見た目の案（仮。開発版は ?raid= で切り替え）
   WANTED_MIN: 3, // 悪行ポイント（徳を下げた量 × BAD_MULT の累計）がこれ以上で一番多い人に指名手配が付く（陣営ごとに1人）
   WALL_HITS: 3, // 壊せる壁は何段階で壊れるか（無傷→小破→中破→破壊）。1回の発動で1マス1段階。即破壊（花丸のパッシブ・そらのチャージ4分30秒超）はこの数だけ一度に進み（壊れきる）、徳・悪行は残っていた段階の分（無傷3・小破2・中破1回分。複数のマスなら一番多いマスの分）
   BAD_MULT: { courier: 3, wall: 2 } as Record<string, number>, // 悪行ポイントの倍率（TOKU の key ごと。ないものは1）。徳の増減は変えない
@@ -288,15 +289,11 @@ export const CONFIG = {
   POWER_TAGS: ['1', '2', '3', 'MAX'], // パワーアップ（ウルト）の強さの表記（「パワーアップ1」〜「パワーアップMAX」。fb1124）
   ASSIST_TAGS: ['★', '★★', '★★★', '★★★★'], // アシストの強さの表記（星の数）。段の数は POWER_TAGS と同じ
   POWER_MULT: [0.49, 0.7, 0.98, 1.4], // 強さの倍率（見た目のレベル表現 POWERUP_AURA などは別）
-  ULT_HP_MULT: [0.49, 0.49, 0.686, 0.98], // パワーアップ中の最大HP（0になると変身が解ける＝シールド）の倍率。2026-11-18 POWER_MULT から分離: Lv4=旧Lv3、Lv2・3は旧値×(旧Lv3÷旧Lv4=0.7)、Lv1据え置き
+  // パワーアップ（tune8b 2章。本人決定）: 形態は無く、通常攻撃は自分のキャラのまま。hp: 最大HP（0になると解ける＝シールド）、atk: 通常攻撃・技の威力（強さ 1・2・3・MAX。Lv4+N は lvStep で伸ばす）
+  // range: 通常攻撃の射程、vision: 視界、cd: 通常攻撃のクールタイム（ほかの倍率と掛け合わせる）
+  POWER_UP: { hp: [1.1, 1.3, 1.5, 1.75], atk: [1.3, 1.55, 1.85, 2.3], range: 1.2, vision: 1.2, cd: 0.8 },
   POWER_WEIGHTS: [30, 40, 0, 0], // コバコの荷物の強さの抽選（レベル3・4はスロットの連チャン限定）
   ULT_DURATION: 20, // ウルトの効果時間(秒)
-  // 変身先: hp=最大HP倍率 def=被ダメ倍率 speed=移動倍率 atk=攻撃倍率 range=射程 arc=攻撃の角度 ranged=弾を撃つ
-  ULT_FORMS: {
-    melee: { name: '近接', hp: 1.44, def: 0.7, speed: 1.1, atk: 1.2, range: 45, arc: Math.PI / 3 },
-    ranged: { name: '遠距離', hp: 0.88, def: 1, speed: 1, atk: 1.5, range: 280, arc: Math.PI / 2, ranged: true },
-    area: { name: '近接範囲', hp: 1.6, def: 0.6, speed: 0.8, atk: 1.1, range: 80, arc: Math.PI * 2 },
-  } as Record<string, { name: string; hp: number; def: number; speed: number; atk: number; range: number; arc: number; ranged?: boolean }>,
   COURIER: { speed: 0.6, respawn: 5, reach: 24, box: { ult: 50, assist: 50 } as Record<string, number> }, // ブイブイ・コバコ（中立、1発でKO）: 移動（プレイヤーの基本速度に対する倍率）、KOから復活までの秒数、巡回の地点に着いたとみなす距離(px)、荷物の抽選
   // アシスト（選べないキャラの専用ユニット）。hp・speed はプレイヤーの基本値に対する倍率（units の hpMult・speedMult があれば、さらに掛ける）。強さ（POWER_MULT）はHP・攻撃・技の効果に掛ける
   ASSIST_HP_MULT: [0.49, 0.7, 0.98, 0.98], // アシストの最大HPの倍率（強さ ★〜★★★★。攻撃・技は POWER_MULT のまま。tune8b 1章）
@@ -310,6 +307,9 @@ export const CONFIG = {
     } as Record<string, any>,
   },
   RECALL_HOLD: 3, // Q をこの秒数押し続けるとリコール（自陣の給湯室へワープ）。溜め中に移動・攻撃（通常攻撃・技）・被弾で中断（溜めは0に戻る）
+  RECALL_HOLD_ULT: 1, // パワーアップ中のリコールの溜め（秒。Bot も。tune8b 3章）
+  // リコールが成功した時・撃破から復帰した時の無敵（状態 safe: invincible。攻撃・技は使える）と移動速度の倍率（ほかの倍率と掛け合わせる）。秒: recall（パワーアップ中は recallUlt）・respawn（tune8b 3章）
+  SAFE: { speed: 1.2, recall: 3, recallUlt: 6, respawn: 3, blink: { ms: 100, alpha: 0.3 } }, // blink: 点滅（ms ごとに不透明度を alpha と 1 で切り替える。仮）
   RECALL_HEAL: 0.5, // リコール完了時の回復量（最大HPに対する割合。最大HPで頭打ち）
   BOT_RECALL_HP: 0.3, // Bot: HP割合がこれ未満でリコール（脅威ありの間は始めず、溜め中に脅威ありになったら中断）
   BOT_RECALL_SAFE: 1.5, // Bot: 直近この秒数以内に被弾していたら脅威あり（射程外・視界外からの攻撃）

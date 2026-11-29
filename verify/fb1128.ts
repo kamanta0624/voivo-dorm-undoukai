@@ -81,9 +81,9 @@ const mk = (chars: string[][] = [['sayo'], ['sayo']]) => {
   B.hp = 1e4; B.st.cloak = { until: Infinity, fragile: true };
   ok('被弾で即死の相手（ひまりの透明化）は倒せる', canKill(r, A, B)); delete B.st.cloak;
   A.hp = 84; B.hp = k + 20; const before = canKill(r, A, B);
-  r.giveUlt(A, 3); Object.assign(A.ult, { pending: false, form: 'melee' }); const after = canKill(r, A, B);
+  r.giveUlt(A, 3); Object.assign(A.ult, { pending: false }); const after = canKill(r, A, B);
   ok('パワーアップすると倒せるようになる（今の強化で毎回計算）', !before && after, { before, after });
-  const bHp = B.hp; B.hp = 1e4; r.giveUlt(B, 0); Object.assign(B.ult, { pending: false, form: 'ranged' }); B.hp = Math.min(bHp, 10);
+  const bHp = B.hp; B.hp = 1e4; r.giveUlt(B, 0); Object.assign(B.ult, { pending: false }); B.hp = Math.min(bHp, 10);
   ok('パワーアップ中の相手は今の HP（シールド）だけで判定', canKill(r, A, B));
 }
 

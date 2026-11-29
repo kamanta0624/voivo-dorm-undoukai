@@ -42,7 +42,7 @@ for (const lateJump of [false, true]) {
   const { r, a, b, has } = setup(); r.skill('b');
   for (const p of [a, b]) {
     p.boostUntil = Infinity;
-    p.ult = { form: 'melee', tier: 0, until: Infinity, pending: false };
+    p.ult = { tier: 0, until: Infinity, pending: false };
     p.inputs = Array.from({ length: C.NET_CATCHUP + 1 }, (_, seq) => ({ seq, dx: p === a ? 1 : -1, dy: 0 }));
   }
   const d = r.speedOf(a) * C.NET_STEP * 2; a.x = 1500 - d / 2; b.x = 1500 + d / 2;

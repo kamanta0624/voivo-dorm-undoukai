@@ -49,8 +49,9 @@ export function sendSnapshots(room: GameRoom) {
         respawnIn: p.alive ? 0 : p.respawnAt - room.now, ko: p.alive ? null : room.now - p.koAt, // ko: 撃破からの秒数（演出用）
         ack: p.ack, cage: room.cageOf(p), maxHp: room.maxHp(p), spd: room.speedOf(p), aim: p.aim, tgt: p.tgt ? thingId(p.tgt) : null, skillCd: Math.max(0, p.skillReadyAt - room.now), ...(p === me ? arrowView(room, p) : {}),
         st: statusView(room, p), lock: room.effect(p, 'lock'), still: room.stillLock(p),
-        recall: p.recallAt === null ? null : (room.now - p.recallAt) / C.RECALL_HOLD,
-        assist: p.assist, tier: p.tier, ult: p.ult ? { form: p.ult.form, tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
+        recall: p.recallAt === null ? null : (room.now - p.recallAt) / room.recallHold(p),
+        assist: p.assist, tier: p.tier, ult: p.ult ? { tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
+        ...(p.alive && room.raiding(p) ? { raid: true } : {}), // 強襲（tune8b 5章）
         boost: room.now < p.boostUntil, slow: room.now < p.slowUntil, weak: room.now < p.weakUntil, cdMax: room.atkCooldown(p),
         ...(C.KILL_MARK.show && me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値。出さない間は送らない）
       })),

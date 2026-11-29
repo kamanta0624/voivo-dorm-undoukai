@@ -130,7 +130,8 @@ let wallVer = 0; // 壁が変わるたびに増やす（視界の使い回しの
 const RAY_COS = Array.from({ length: 360 }, (_, i) => Math.cos((i / 360) * Math.PI * 2)), RAY_SIN = Array.from({ length: 360 }, (_, i) => Math.sin((i / 360) * Math.PI * 2)); // 視界のレイの向き
 const SKILL_FX_COLOR: Record<string, number> = { ring: 0xff7fbf, wall: 0xffa040, rect: 0x9fe8ff, dash: 0xff4040, arc: 0xc080ff, heal: 0x66ff99, ult: 0xff66ff, assist: 0x66ccff, beam: 0xff9ad5, pen_dmg: 0xff2020, pen_slow: 0x4080ff, pen_weak: 0xa040ff, snow: 0x9fe8ff, ...SKILL_COLORS }; // snow: 波音リツの吹雪（WhiteCUL の吹雪の色） // 技ごとの色は client/skills
 const views = (p: any) => Object.keys(STATUS_VIEW).filter((k) => p?.st?.[k]).map((k) => STATUS_VIEW[k]); // 有効な状態の描画（client/skills）
-const ULT_COLOR: Record<string, number> = { melee: 0xff5050, ranged: 0xffd040, area: 0xb070ff }; // 変身先ごとのエフェクトの色
+const RAID_LOOK = (import.meta.env.DEV && new URLSearchParams(location.search).get('raid')) || C.RAID.look, RAID_GAP = 17; // 強襲の札の見た目の案（開発版は ?raid=）・手配と並べる時の中心からのずれ（ワールド px）
+const ULT_COLOR = SKILL_FX_COLOR.ult; // パワーアップの光の色（形態が無くなったので1色。tune8b 2章）
 
 type Unit = { s: Phaser.GameObjects.Sprite; char: string; tx: number; ty: number; blinkAt: number; hp?: number; flashUntil: number; shakeUntil?: number; aura?: Phaser.GameObjects.Sprite }; // aura: パワーアップ中の背後の拡大したドット、shakeUntil: 大ダメージの揺れの終わり
 type SkillFx = { kind: string; t0: number; [k: string]: any };
@@ -356,6 +357,9 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .fever{position:absolute;right:1.2%;top:18%;display:none;font:900 calc(var(--z) * 12px) sans-serif;color:#ffd700;-webkit-text-stroke:calc(var(--z) * .5px) #000;text-shadow:0 0 calc(var(--z) * 4px) #f60;white-space:nowrap;animation:pop .3s ease-out}
 #fx .lbl.introlbl{font:900 calc(var(--z) * 12px) sans-serif;color:#ffe066;-webkit-text-stroke:calc(var(--z) * .6px) #000}
 #fx .lbl.wanted{color:#ff4040;font-size:calc(var(--z) * 7px)}
+#fx .lbl.raid.a{color:#ff9a30;font-size:calc(var(--z) * 7px)}
+#fx .lbl.raid.b{color:#fff;font-size:calc(var(--z) * 6px);background:#e05a00;border:calc(var(--z) * .5px) solid #fff;border-radius:calc(var(--z) * 1.5px);padding:0 calc(var(--z) * 2px);text-shadow:none}
+#fx .lbl.raid.c{color:#ffe066;font:900 calc(var(--z) * 8px) sans-serif;-webkit-text-stroke:calc(var(--z) * .5px) #a00;text-shadow:0 0 calc(var(--z) * 2px) #000}
 #fx .lbl.pick{color:#ffe066;font-size:calc(var(--z) * 6px)}
 @keyframes fadein{0%{opacity:0}100%{opacity:1}}
 @keyframes slidein{0%{transform:translateX(-40%);opacity:0}100%{transform:none;opacity:1}}
@@ -958,7 +962,7 @@ export class GameScene extends Phaser.Scene {
 
   // 自陣営の視界（位置と半径）: 味方（自キャラは予測位置）と大将。倒された味方は大爆発の後に縮む（eyeRadius、サーバーの visibleTo と同じ）
   eyes(s: any, myTeam: number, sinceSnap: number) {
-    const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
+    const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist, p.alive && !!p.ult && p.ult.left !== null) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
     for (const b of s.bosses) if (b.team === myTeam) out.push({ x: b.x, y: b.y, r: visionRadius() });
     return out;
   }
@@ -1541,7 +1545,8 @@ export class GameScene extends Phaser.Scene {
       else if (sp.anims.isPlaying && sp.anims.currentAnim?.key === `${char}_walk`) sp.stop().setTexture(`${char}_idle`);
       else if (time >= e.blinkAt) { sp.play(`${char}_blink`); e.blinkAt = time + 2000 + Math.random() * 4000; } // ときどき瞬き
       const f = isMe ? this.face : face;
-      sp.setPosition(Math.round(cx), Math.round(cy)).setFlipX(Math.cos(f) > 0.01).setAlpha(alpha).setDepth(10 + cy / 10000);
+      const blink = p?.st?.safe && Math.floor(time / C.SAFE.blink.ms) % 2 ? C.SAFE.blink.alpha : 1; // 復帰・リコールの後の無敵の間は点滅（全員の画面。tune8b 3章）
+      sp.setPosition(Math.round(cx), Math.round(cy)).setFlipX(Math.cos(f) > 0.01).setAlpha(alpha * blink).setDepth(10 + cy / 10000);
       // パワーアップ中: 背後に自身のドットを拡大して半透明で重ねる（大きさはレベルごと）
       if (p?.alive && p.ult && p.ult.left !== null) {
         e.aura ??= this.add.sprite(cx, cy, sp.texture.key).setOrigin(0.5, 0.85);
@@ -1571,17 +1576,19 @@ export class GameScene extends Phaser.Scene {
       else sp.clearTint();
       if (!p || bare) return;
       // 指名手配: 頭上に手配マーク
-      if (p.alive && s.teams[p.team]?.wanted === p.id) this.label(`wanted${id}`, '★手配★', cx, cy - h - 30, 'wanted', labelSeen);
+      const wanted = p.alive && s.teams[p.team]?.wanted === p.id, raid = p.alive && p.raid; // 強襲（tune8b 5章）: 手配と並べる（両方なら左が手配、右が強襲）
+      if (wanted) this.label(`wanted${id}`, '★手配★', cx - (raid ? RAID_GAP : 0), cy - h - 30, 'wanted', labelSeen);
+      if (raid) this.label(`raid${id}`, C.RAID.text, cx + (wanted ? RAID_GAP : 0), cy - h - 30, `raid ${RAID_LOOK}`, labelSeen);
       if (p.boost && onScr) feet.lineStyle(2, SKILL_FX_COLOR.heal, 0.9).strokeEllipse(cx, cy, 30, 12); // 白上虎太郎の移動速度上昇
       if (p.slow && onScr) feet.lineStyle(2, SKILL_FX_COLOR.pen_slow, 0.9).strokeEllipse(cx, cy + 2, 24, 8); // 罰: 移動速度低下（足元の青い輪）
       if (p.weak && onScr) { feet.fillStyle(SKILL_FX_COLOR.pen_weak, 0.9).fillTriangle(cx + 9, cy - h + 2, cx + 15, cy - h + 2, cx + 12, cy - h + 8); feet.fillRect(cx + 11, cy - h - 4, 2, 6); } // 罰: 攻撃力低下（下向きの矢印）
       // 状態の目印（client/skills）
       sp.setVisible(true);
       for (const k in STATUS_VIEW) if (p.st?.[k]) STATUS_VIEW[k].mark?.(feet, { x: cx, y: cy, sp, time, v: p.st[k] });
-      // ウルト中: 見た目は変えず、変身先の色の光をまとう
+      // パワーアップ中: 見た目は変えず、光をまとう
       if (p.ult && p.ult.left !== null) {
         const pulse = 0.5 + 0.3 * Math.sin(time / 120);
-        if (onScr) feet.lineStyle(3, ULT_COLOR[p.ult.form], pulse).strokeCircle(cx, cy - h / 2, 20).lineStyle(1, 0xffffff, pulse).strokeCircle(cx, cy - h / 2, 23);
+        if (onScr) feet.lineStyle(3, ULT_COLOR, pulse).strokeCircle(cx, cy - h / 2, 20).lineStyle(1, 0xffffff, pulse).strokeCircle(cx, cy - h / 2, 23);
       }
       // アシスト: 半透明の縁取りと頭上の「ASSIST」
       if (p.assist) {
@@ -1666,7 +1673,7 @@ export class GameScene extends Phaser.Scene {
 
     // 自キャラ: 射程の円と、硬直中のクールタイムバー
     if (mine?.alive && s.phase !== 'finale') {
-      feet.lineStyle(1, 0xffffff, C.RANGE_ALPHA).strokeCircle(this.me.x, this.me.y, aaRange(mine.char)); // 通常攻撃の最長射程（近接と遠距離を持つキャラは遠距離）
+      feet.lineStyle(1, 0xffffff, C.RANGE_ALPHA).strokeCircle(this.me.x, this.me.y, aaRange(mine.char) * (mine.ult && mine.ult.left !== null ? C.POWER_UP.range : 1)); // 通常攻撃の最長射程（近接と遠距離を持つキャラは遠距離。パワーアップ中は POWER_UP.range 倍）
       // 今狙っている対象の足元に輪
       const tp = thingPos(mine.tgt);
       if (tp) feet.lineStyle(2, 0xff3030, C.TARGET_RING_ALPHA).strokeEllipse(tp.x, tp.y, 28, 11);

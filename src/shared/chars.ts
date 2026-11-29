@@ -89,9 +89,9 @@ export const BOSS_CHAR = [0, 1].map((t) => Object.keys(JSON_CHARS).find((k) => J
 export const roleOf = (char?: string) => { const r = CHARS[char ?? '']?.role; return r ? { name: r } : null; };
 // キャラの視界半径。char なし（大将）・定義のないキャラ（アシスト）は基本値
 export const visionRadius = (char?: string) => (CHARS[char ?? '']?.stat.vision ?? C.VISION_RADIUS) * C.VISION_SCALE; // 視界の率（VISION_SCALE）を掛けた半径
-// 撃破後の視界半径（サーバー・クライアント共通）。ko: 撃破からの秒数（null＝生存）。大爆発までは visionRadius、その後 RESPAWN_BASE までに (1−t)^2 で0へ縮む。アシストは大爆発で0
-export const eyeRadius = (char: string, ko: number | null, assist = false) => {
-  const r = visionRadius(char), K = C.KO_FX, end = K.shake + K.boom;
+// 撃破後の視界半径（サーバー・クライアント共通）。ko: 撃破からの秒数（null＝生存）。大爆発までは visionRadius、その後 RESPAWN_BASE までに (1−t)^2 で0へ縮む。アシストは大爆発で0。ult: パワーアップ中（POWER_UP.vision 倍。tune8b 2章）
+export const eyeRadius = (char: string, ko: number | null, assist = false, ult = false) => {
+  const r = visionRadius(char) * (ult ? C.POWER_UP.vision : 1), K = C.KO_FX, end = K.shake + K.boom;
   if (ko === null || ko < end) return r;
   const t = (ko - end) / (C.RESPAWN_BASE - end);
   return assist || t >= 1 ? 0 : r * (1 - t) ** 2;
