@@ -16,7 +16,7 @@ const STATE_LABEL: Record<string, string> = { waiting: '待機中', full: '満�
 const ver = document.createElement('div');
 ver.id = 'ver';
 ver.textContent = __BUILD__;
-if (__TEST_LABEL__) { const t = document.createElement('b'); t.textContent = ` ${__TEST_LABEL__} テスト用`; t.style.cssText = 'color:#ffe066;font-size:12px'; ver.append(t); } // 確認用の版だけ（testlabel1）
+if (__TEST_LABEL__) { const t = document.createElement('b'); t.textContent = `${__TEST_LABEL__} テスト用`; t.style.cssText = 'display:block;color:#ffe066;font-size:12px'; ver.prepend(t); } // 確認用の版だけ（testlabel1）。ビルドの上の行に（横に並べるとスマホでルール説明のボタンに重なる）
 ver.style.cssText = 'position:fixed;left:2px;bottom:1px;z-index:9999;font:10px monospace;color:#fff8;pointer-events:none';
 document.body.appendChild(ver);
 
