@@ -103,7 +103,7 @@ type Team = { toku: number; wanted: string | null; slot: Slot; m: ModernSlot | n
 type Warn = { id: number; team: number; owner: string; x: number; y: number; r: number; at: number; dmg: number; follow: string | null; boss?: boolean; push?: number; color?: string }; // アシストの範囲攻撃の予告（at に発動。follow があればその位置で発動）。boss: 大将の拠点移動前の広範囲攻撃（owner は使わない）。push: 発動で外向きにはじく距離、color: 発動の円の色（なければ赤い輪）
 type Material = { id: number; x: number; y: number; hi: boolean; big?: boolean }; // hi: 裏側に出た高ポイントの資材、big: コバコが置いた高性能の徳
 type Item = { id: number; kind: string; team: number; x: number; y: number; e2e?: boolean }; // kind: heal（回復アイテム）/ box_ult / box_assist（コバコの荷物）。team は常に -1。e2e: テスト用の仕掛けで置いたもの
-type Shot = { id: number; kind: 'bullet' | 'arrow' | 'cannon' | 'kunai'; team: number; owner: string; x: number; y: number; vx: number; vy: number; sp: number; left: number; dmg: number; boom?: number; onHit?: (t: Thing) => void; steer?: (s: Shot, dt: number) => void; aa?: boolean; courier?: boolean; up?: number ; pw?: number}; // up: 足元からの高さ（撃つ側の体の中心。壁・視界は真下の床 y+up で見る） // steer: 毎tick 進む前に向き（vx・vy）を変える（誘導する技が渡す）。boom: 大将の弾（着弾地点で半径 boom の爆発。owner は使わない）、onHit: 命中時にダメージの代わりに起きること（発射した技が渡す）、aa: 通常攻撃の弾、courier: コバコに当たる（通常攻撃の弾はコバコを狙うときだけ）
+type Shot = { id: number; kind: 'bullet' | 'arrow' | 'cannon' | 'kunai'; team: number; owner: string; x: number; y: number; vx: number; vy: number; sp: number; left: number; dmg: number; boom?: number; onHit?: (t: Thing) => void; steer?: (s: Shot, dt: number) => void; aa?: boolean; courier?: boolean; up?: number ; pw?: number; def?: boolean}; // up: 足元からの高さ（撃つ側の体の中心。壁・視界は真下の床 y+up で見る） // steer: 毎tick 進む前に向き（vx・vy）を変える（誘導する技が渡す）。boom: 大将の弾（着弾地点で半径 boom の爆発。owner は使わない）、onHit: 命中時にダメージの代わりに起きること（発射した技が渡す）、aa: 通常攻撃の弾、courier: コバコに当たる（通常攻撃の弾はコバコを狙うときだけ）
 // 状態: until まで有効。効果は共通処理が見る（値は付与した技が渡す）。speed: 移動倍率、cd: 通常攻撃の間隔の倍率（アシストには掛けない）、regen: 毎秒の回復、noSkill: 技不可、lock: 移動不可（still: その場で止まる lock。自キャラの見た目を補間に切り替えない）、atk: 与えるダメージの倍率、noAttack: 攻撃不可、invincible: 無敵（敵の状態も付かない）、noPush: はじき無効、cancel: KO・試合終了で消える、hidden: 敵の対象にならない、fragile: 被弾で即死、noAuto: オートアタックしない
 // at: 付与した時刻（技処理が使う）、view: スナップショットで送る描画用の値
 export type Status = { until: number; at?: number; speed?: number; cd?: number; regen?: number; noSkill?: boolean; lock?: boolean; still?: boolean; atk?: number; noAttack?: boolean; invincible?: boolean; noPush?: boolean; cancel?: boolean; hidden?: boolean; fragile?: boolean; noAuto?: boolean; noAaDmg?: boolean; view?: () => any };
@@ -154,6 +154,8 @@ export class GameRoom extends Room {
   items: Item[] = [];
   ents: Ent[] = []; // 場の物（技が出す物）
   shots: Shot[] = [];
+  src: { pw: number; def: boolean } | null = null; // 今処理している弾・場の物の、撃った時・置いた時のパワーアップの倍率と防衛（tune8b R3・R6）
+  killDef: boolean | null = null; // 今の当たりで倒した時に防衛が付いていたか（hitThing が入れる）
   couriers: Courier[] = []; // ブイブイ・コバコ（1体。KO中は空）
   courierAt = 0; // コバコの復活時刻
   warns: Warn[] = [];
@@ -516,9 +518,21 @@ export class GameRoom extends Room {
     this.updateEnts(dt);
   }
 
-  // 場の物: 種類ごとに（ENTS の順）更新
+  // 場の物: 種類ごとに（ENTS の順）更新。当たりの威力・防衛は置いた時の値（src。tune8b R6）
   updateEnts(dt: number) {
-    for (const kind in ENTS) for (const e of this.ents.filter((x) => x.kind === kind)) ENTS[kind].update(this, e, dt);
+    this.stampEnts();
+    for (const kind in ENTS) for (const e of this.ents.filter((x) => x.kind === kind)) { this.src = e.src; try { ENTS[kind].update(this, e, dt); } finally { this.src = null; } }
+  }
+  // 置いたばかりの場の物に、置いた時の持ち主のパワーアップの倍率と防衛を記録する（技の発動の直後と、毎tickの場の物の更新の前）
+  stampEnts() {
+    for (const e of this.ents) if (!e.src) { const o = this.players.get(e.owner); e.src = { pw: o ? this.powerMult(o) : 1, def: o ? this.defending(o) : false }; }
+  }
+
+  // 防衛（tune8b R4〜R6）: 自陣の大将から DEFENSE.r 以内（直線）か、大将が今居る部屋の内側に居る。プレイヤー・Bot だけ
+  defending(p: Player) {
+    const b = this.bosses[p.team];
+    if (p.assist || !p.alive || !b) return false;
+    return Math.hypot(p.x - b.x, p.y - b.y) <= C.DEFENSE.r || inRect(p.x, p.y, this.homes[p.team][b.base]);
   }
 
   removeEnt(e: Ent) {
@@ -1085,9 +1099,9 @@ export class GameRoom extends Room {
   }
 
   // 対象にダメージ。全体の倍率、attacker の大将へ×2（技にも掛かる）。aa: 通常攻撃（当たった側に汗のエフェクト。KOの表示の手段）
-  hitThing(p: Player, t: Thing, base: number, aa = false, pw?: number) { // pw: パワーアップの倍率を決めておく時（弾は撃った時の値）
+  hitThing(p: Player, t: Thing, base: number, aa = false) {
     if (this.phase !== 'playing') return; // 結果画面の技は見た目だけ
-    base *= this.atkMult(p, pw);
+    base *= this.atkMult(p, this.src?.pw); // 弾・技で置く物は撃った時・置いた時のパワーアップ（src）
     if (t.k === 'c' && this.courierGuard && p.bot) return; // e2e: Bot の攻撃ではコバコが倒れない
     if (aa && t.k === 'p' && this.effect(t.o, 'noAaDmg')) return; // 通常攻撃のダメージを受けない状態
     if (t.k === 'c') { this.addToku(p.team, p, 'courier'); this.cm.courier(p); this.rec.courier(this, p); return this.koCourier(t.o, p.team); } // コバコは1発でKO
@@ -1095,13 +1109,13 @@ export class GameRoom extends Room {
     let dmg = base * C.DAMAGE_MULT;
     if (t.k === 'boss' && roleOf(p.char)?.name === 'attacker') dmg *= C.ATTACKER_BOSS_MULT;
     if (aa) this.addFx({ x: t.x, y: t.y, team: t.o.team }, 'sweat', { target: thingId(t) });
-    if (t.k === 'p') this.damagePlayer(t.o, dmg, p.id, false, aa ? '通常攻撃' : p.assist ? '技' : CHARS[p.char]?.skill.name ?? '技');
+    if (t.k === 'p') { this.killDef = this.src ? this.src.def : this.defending(p); try { this.damagePlayer(t.o, dmg, p.id, false, aa ? '通常攻撃' : p.assist ? '技' : CHARS[p.char]?.skill.name ?? '技'); } finally { this.killDef = null; } } // killDef: この当たりで倒した時の防衛
     else if (t.k === 'boss') this.damageBoss(t.o, dmg, p);
     else if (t.k === 'e') { t.o.hp! -= dmg; if (t.o.hp! <= 0) { this.removeEnt(t.o); this.cm.entDown(p, t.o, aa); } }
   }
 
   // 与える側の倍率: パワーアップ（通常攻撃・技。tune8b 2章）・スロットの罰の攻撃力低下・与えるダメージの倍率の状態（ずんだ餅など）。hitThing と倒せる相手のマーク（killmark.ts）が使う
-  atkMult(p: Player, pw = this.powerMult(p)) {
+  atkMult(p: Player, pw: number = this.powerMult(p)) {
     let k = pw;
     if (this.now < p.weakUntil) k *= this.modern ? C.SLOT_MODERN.game.penalty.atk : C.SLOT.penalty.weak; // スロットの罰の攻撃力低下
     for (const s in p.st) if (this.now < p.st[s].until && p.st[s].atk !== undefined) k *= p.st[s].atk!; // 与えるダメージの倍率の状態（ずんだ餅など）
@@ -1155,7 +1169,7 @@ export class GameRoom extends Room {
     this.cm.kill(v, killer, how, raw);
     if (killer) killer.rage += C.RAGE_KILL;
     // 徳: 相手をKOすると下がる。指名手配中の相手なら上がる（アシストを倒したときは数えない）
-    if (killer && !v.assist) this.addToku(killer.team, killer, this.teams[v.team].wanted === v.id ? 'wantedKo' : 'ko');
+    if (killer && !v.assist) { const wanted = this.teams[v.team].wanted === v.id; if (wanted || !(this.killDef ?? this.defending(killer))) this.addToku(killer.team, killer, wanted ? 'wantedKo' : 'ko'); } // 防衛が付いていた撃破は徳の減少・悪行の増加なし（指名手配犯の + はそのまま。tune8b R4）
     v.wantedHold = true; // 倒されると指名手配が外れ、復帰後に悪行が増えるまで手配しない（悪行ポイントは反省中に減る）
     if (this.teams[v.team].wanted === v.id) this.teams[v.team].wanted = null;
     for (const [aid, t] of v.lastHitBy) {
@@ -1316,7 +1330,7 @@ export class GameRoom extends Room {
   // ---- 弾 ----
 
   shoot(p: Player, kind: Shot['kind'], a: number, range: number, dmg: number, sp = C.BULLET_SPEED) {
-    const up = this.shotUp(p), s: Shot = { id: this.nextId++, kind, team: p.team, owner: p.id, x: p.x, y: p.y - up, up, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, left: range, dmg, pw: this.powerMult(p) }; // pw: 撃った時のパワーアップの倍率（弾の威力は撃った時点で決まる。tune8b R3） // 撃つ側の体の中心から（up: 足元からの高さ。壁との当たりは真下の床で）
+    const up = this.shotUp(p), s: Shot = { id: this.nextId++, kind, team: p.team, owner: p.id, x: p.x, y: p.y - up, up, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, left: range, dmg, pw: this.powerMult(p), def: this.defending(p) }; // pw・def: 撃った時のパワーアップの倍率・防衛（弾の威力と防衛は撃った時点で決まる。tune8b R3・R6） // 撃つ側の体の中心から（up: 足元からの高さ。壁との当たりは真下の床で）
     this.shots.push(s);
     return s;
   }
@@ -1337,7 +1351,7 @@ export class GameRoom extends Room {
           done = true; out = 'hit';
           if (s.boom) break;
           if (s.onHit) s.onHit(hit);
-          else this.hitThing(owner!, hit, s.dmg, s.aa, s.pw);
+          else { this.src = { pw: s.pw ?? 1, def: !!s.def }; try { this.hitThing(owner!, hit, s.dmg, s.aa); } finally { this.src = null; } }
           break;
         }
       }
@@ -1430,6 +1444,7 @@ export class GameRoom extends Room {
     p.skillA = Number.isFinite(a) ? a : undefined;
     let used;
     try { used = h.use(this, p, this.aimOf(p)); } finally { p.skillA = undefined; }
+    this.stampEnts(); // 技で置いた物に、置いた時の状態を記録
     if (used !== false) p.skillReadyAt = this.now + sk.ct; // false: CT は技処理が始める
     this.cancelRecall(p); // 技でリコール中断
     if (this.phase === 'playing') { this.cm.skill(p); this.rec.skill(p); } // 実況: 回避の判定

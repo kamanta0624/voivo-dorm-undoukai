@@ -51,6 +51,7 @@ export function sendSnapshots(room: GameRoom) {
         st: statusView(room, p), lock: room.effect(p, 'lock'), still: room.stillLock(p),
         recall: p.recallAt === null ? null : (room.now - p.recallAt) / room.recallHold(p),
         assist: p.assist, tier: p.tier, ult: p.ult ? { tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
+        ...(p === me && room.defending(p) ? { def: true } : {}), // 防衛（本人だけ。tune8b R4）
         boost: room.now < p.boostUntil, slow: room.now < p.slowUntil, weak: room.now < p.weakUntil, cdMax: room.atkCooldown(p),
         ...(C.KILL_MARK.show && me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値。出さない間は送らない）
       })),

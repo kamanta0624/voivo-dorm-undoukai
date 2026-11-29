@@ -29,12 +29,13 @@ export function buffHud(sc: GameScene, s: any, mine: any, myTeam: number, sinceS
       if (b && left > 0) items.push([b[0], `${Math.ceil(left)}`, b[1]]);
     }
     if (mine.ult && mine.ult.left !== null && mine.ult.left - sinceSnap > 0) items.push([`パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, `${Math.ceil(mine.ult.left - sinceSnap)}`, true]);
+    if (mine.def) items.push(['防衛', '', true]); // 防衛（時間では消えないので秒は出さない。tune8b R4）
     if (s.teams?.[myTeam]?.wanted === s.me) items.push(['指名手配', `悪行${(mine.bad ?? 0).toFixed(1)}`, false]);
   }
   const html = items.map(([n, , good]) => `<span class="${good ? 'good' : 'bad'}"></span>`).join(''); // 骨組みは項目が変わった時だけ作り、文字（名前と秒）は項目ごとに変わった時だけ書く（欄ごと作り直さない。dom1）
   const el = $('.buffs');
   if (html !== sc.buffHtml) { sc.buffHtml = html; el.innerHTML = html; }
-  el.querySelectorAll<HTMLElement>('span').forEach((e, i) => setText(e, items[i] ? `${items[i][0]} ${items[i][1]}` : ''));
+  el.querySelectorAll<HTMLElement>('span').forEach((e, i) => setText(e, items[i] ? `${items[i][0]} ${items[i][1]}`.trim() : ''));
   // 位置: 左上の一覧（.r0）の下に自分の情報パネル（上に WANTED の分を空ける）、その下にバフ欄。一覧の中身・パネルの表示が変わった時と、ResizeObserver が測り直した時だけ置き直す（位置は boxes。ここでは読まない。dom1）
   const meP = $('.me'), meOn = !!mine && s.phase !== 'waiting', key = `${sc.rosterHtml[0]}|${meOn}|${boxes.ver}`;
   if (key !== sc.buffTopOf || sc.fxFit > 0) {

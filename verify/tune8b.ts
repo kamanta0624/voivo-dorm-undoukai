@@ -1,5 +1,5 @@
 // tune8b の確認（サーバー）: npx tsx verify/tune8b.ts（test:server に入れてある）
-// 2 パワーアップの作り直し、3 リコールと復帰の無敵、4 徳の箱はピンクだけ（1章のアシストの HP は verify/fb1128.ts）
+// 2 パワーアップの作り直し、3 リコールと復帰の無敵、4 徳の箱はピンクだけ、防衛（R4〜R6）（1章のアシストの HP は verify/fb1128.ts）
 import { GameRoom } from '../src/server/GameRoom';
 import { CONFIG as C } from '../src/shared/config';
 import { aaMode, aaRange, eyeRadius, visionRadius, CHARS } from '../src/shared/chars';
@@ -95,6 +95,64 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
   for (let i = 0; i < 300; i++) { r.spawnMaterial(); if (r.materials.length > 40) r.materials = []; }
   const all: any[] = []; r.materials = []; for (let i = 0; i < 40; i++) { r.spawnMaterial(); all.push(r.materials[r.materials.length - 1]); }
   ok(`資材はすべて裏側のピンク（${C.TOKU.materialBack}）。黄色（手前の部屋）は出ない`, all.every((m) => m?.hi) && C.MATERIAL_BACK === 1, { n: all.length, hi: all.filter((m) => m?.hi).length });
+}
+
+// 技で置く物の威力も置いた時の状態（R6）: ユーレイちゃんの光弾を MAX で置き、当たる前に解けても MAX の威力
+{
+  const entDmg = (endBefore: boolean) => {
+    const r = mk([['yurei'], ['metan']]), A = r.players.get('00'), B = r.players.get('10');
+    Object.assign(A, { x: 500, y: 150, face: 0 }); Object.assign(B, { x: 640, y: 150, hp: 1e6 }); B.st.stage = { until: Infinity, lock: true, noAttack: true, noSkill: true };
+    r.noAuto.add('00'); power(r, A, 3); A.skillReadyAt = 0; r.skill('00', 0);
+    if (endBefore) A.ult = null;
+    for (let i = 0; i < 40 && B.hp === 1e6; i++) { r.now += 0.05; r.updateEnts(0.05); }
+    return 1e6 - B.hp;
+  };
+  const keep = entDmg(false), ended = entDmg(true);
+  ok(`技で置く物の威力は置いた時の状態（ユーレイちゃんの光弾: MAX で置いて当たる前に解けても ${ended}、解けない時 ${keep}）`, keep > 0 && ended === keep, { keep, ended });
+}
+
+// 防衛（R4〜R6）
+{
+  const at = (r: any, base: number) => { const b = r.bosses[0]; b.base = base; Object.assign(b, r.bases[0][base]); return b; };
+  const r = mk([['sayo'], ['metan']]); r.setBossRooms(['bath', 'library', 'svcC']);
+  const A = r.players.get('00'), put = (x: number, y: number) => { Object.assign(A, { x, y }); return r.defending(A); };
+  let b = at(r, 0); // bath（前室）
+  const bath = r.homes[0][0];
+  const d = { in119: put(b.x + 119, b.y), out121: put(b.x, b.y + 121) /* bath の下（廊下） */, bathEdge: put(bath.x + 4, bath.y + 4), study: put(b.x, b.y - 121) };
+  ok(`大将が bath（前室）: 距離120の内は付く・外は付かない、bath の内側は付く、上の広い部屋（道場）は距離120の外なら付かない`, d.in119 && !d.out121 && Math.hypot(bath.x + 4 - b.x, bath.y + 4 - b.y) > 120 && d.bathEdge && !d.study, { ...d, bath });
+  b = at(r, 1); const lib = r.homes[0][1];
+  const e = { corner: put(lib.x + 8, lib.y + 8), outside: put(lib.x - 40, lib.y + 8) };
+  ok('大将が library: 部屋の内側なら距離120の外でも付く、部屋の外（距離120の外）は付かない', e.corner && Math.hypot(lib.x + 8 - b.x, lib.y + 8 - b.y) > 120 && !e.outside && Math.hypot(lib.x - 40 - b.x, lib.y + 8 - b.y) > 120, e);
+  A.bot = true; const bot = put(b.x, b.y + 10); A.bot = false;
+  const as = r.summonAssist(0, 1, 'kurono'); Object.assign(as, { x: b.x, y: b.y + 10 });
+  ok('Bot にも付く。アシストには付かない', bot && !r.defending(as));
+  // 倒した時の徳・悪行
+  const ko = (def: boolean, wanted: boolean) => {
+    const r = mk([['sayo'], ['metan']]); r.setBossRooms(['bath', 'library', 'svcC']);
+    const A = r.players.get('00'), B = r.players.get('10'), b = at(r, 1);
+    Object.assign(A, def ? { x: b.x, y: b.y } : { x: 1552, y: 900 }); Object.assign(B, { x: A.x + 20, y: A.y, hp: 1 });
+    if (wanted) r.teams[1].wanted = B.id;
+    const k0 = r.teams[0].toku, bad0 = A.bad;
+    r.hitThing(A, { k: 'p', o: B, x: B.x, y: B.y, r: C.PLAYER_RADIUS }, 50);
+    return { dead: !B.alive, toku: Math.round((r.teams[0].toku - k0) * 100) / 100, bad: Math.round((A.bad - bad0) * 100) / 100 };
+  };
+  const k = { none: ko(false, false), def: ko(true, false), defWanted: ko(true, true) };
+  const h = C.TOKU.hit, eq = (a: number, b: number) => Math.abs(a - b) < 1e-6; // 当てた分（hit）の徳・悪行は防衛と関係なく今のまま
+  ok(`防衛ありで倒すと徳 ${C.TOKU.ko} と悪行 +${-C.TOKU.ko} が無い（当てた分 ${h} は今のまま）。指名手配犯なら +${C.TOKU.wantedKo} は入る`, k.none.dead && eq(k.none.toku, C.TOKU.ko + h) && eq(k.none.bad, -C.TOKU.ko - h) && k.def.dead && eq(k.def.toku, h) && eq(k.def.bad, -h) && eq(k.defWanted.toku, C.TOKU.wantedKo + h), k);
+  // 弾・技で置く物: 撃った時（置いた時）の居場所で決まる。大将の部屋を入れ替えて「撃った時は防衛あり→当たる時は無し」とその逆を作る
+  const shotKo = (char: string, defAtFire: boolean) => {
+    const r = mk([[char], ['metan']]); r.setBossRooms(['bath', 'library', 'svcC']);
+    const A = r.players.get('00'), B = r.players.get('10');
+    Object.assign(A, { x: 500, y: 150, face: 0 }); Object.assign(B, { x: char === 'yurei' ? 640 : 680, y: 150, hp: 1 }); B.st.stage = { until: Infinity, lock: true, noAttack: true, noSkill: true };
+    r.noAuto.add('00'); at(r, defAtFire ? 1 : 0);
+    const was = r.defending(A), k0 = r.teams[0].toku;
+    if (char === 'yurei') { A.skillReadyAt = 0; r.skill('00', 0); } else { A.tgt = { k: 'p', o: B, x: B.x, y: B.y, r: C.PLAYER_RADIUS }; r.attack('00', 0); }
+    at(r, defAtFire ? 0 : 1); const now = r.defending(A); // 当たる前に防衛の有無が入れ替わる
+    for (let i = 0; i < 60 && B.alive; i++) { r.now += 0.05; r.updateShots(0.05); r.updateEnts(0.05); }
+    return { was, now, dead: !B.alive, toku: Math.round((r.teams[0].toku - k0) * 100) / 100 };
+  };
+  const sh = { shotIn: shotKo('kiritan', true), shotOut: shotKo('kiritan', false), entIn: shotKo('yurei', true), entOut: shotKo('yurei', false) };
+  ok('弾・技で置く物で倒した時の防衛は撃った時（置いた時）の居場所: 部屋から撃って当たる前に外れても有効、外から撃って当たる前に入っても無効', Object.values(sh).every((x) => x.dead && x.was !== x.now) && Math.abs(sh.shotIn.toku - C.TOKU.hit) < 1e-6 && Math.abs(sh.entIn.toku - C.TOKU.hit) < 1e-6 && Math.abs(sh.shotOut.toku - C.TOKU.ko - C.TOKU.hit) < 1e-6 && Math.abs(sh.entOut.toku - C.TOKU.ko - C.TOKU.hit) < 1e-6, sh);
 }
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
