@@ -1,5 +1,5 @@
 // tune8b の確認（サーバー）: npx tsx verify/tune8b.ts（test:server に入れてある）
-// 2 パワーアップの作り直し、3 リコールと復帰の無敵、4 徳の箱はピンクだけ、防衛（R4〜R6）（1章のアシストの HP は verify/fb1128.ts）
+// 2 パワーアップの作り直し、3 リコールと復帰の無敵、防衛（R4〜R6）（1章のアシストの HP は verify/fb1128.ts）
 import { GameRoom } from '../src/server/GameRoom';
 import { CONFIG as C } from '../src/shared/config';
 import { aaMode, aaRange, eyeRadius, visionRadius, CHARS } from '../src/shared/chars';
@@ -87,14 +87,6 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
   ok('時間切れで元に戻る（被弾で減る・速度は元）', A.hp < hp0 && near(r.speedOf(A), sp0), { hp: A.hp });
   const B = r.players.get('10'); r.damagePlayer(B, 1e9, null); r.now = B.respawnAt; r.respawn(B);
   ok(`撃破から復帰した後の無敵: ${C.SAFE.respawn}秒（被弾しても減らない）`, near(B.st.safe.until - r.now, C.SAFE.respawn) && (r.damagePlayer(B, 50, null), B.hp === r.maxHp(B)));
-}
-
-// 4. 徳の箱
-{
-  const r = mk(); r.materials = [];
-  for (let i = 0; i < 300; i++) { r.spawnMaterial(); if (r.materials.length > 40) r.materials = []; }
-  const all: any[] = []; r.materials = []; for (let i = 0; i < 40; i++) { r.spawnMaterial(); all.push(r.materials[r.materials.length - 1]); }
-  ok(`資材はすべて裏側のピンク（${C.TOKU.materialBack}）。黄色（手前の部屋）は出ない`, all.every((m) => m?.hi) && C.MATERIAL_BACK === 1, { n: all.length, hi: all.filter((m) => m?.hi).length });
 }
 
 // 技で置く物の威力も置いた時の状態（R6）: ユーレイちゃんの光弾を MAX で置き、当たる前に解けても MAX の威力

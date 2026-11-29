@@ -680,7 +680,7 @@ console.log('--- 資材（マップのあちこち・再出現・部屋ごとの
 {
   const { r } = mk('sayo'); const kinds = new Set<string>();
   for (let i = 0; i < 300; i++) { r.materials = []; r.spawnMaterial(); const m = r.materials[0]; kinds.add(roomKindAt(Math.floor(m.x / T), Math.floor(m.y / T)) ?? 'none'); if (tileAt(r, m.x, m.y) !== '.') kinds.add('wall!'); }
-  ok(`表側（FRONT_ROOMS）を除く全部屋・廊下に出る（${kinds.size}種類の場所。黄色の箱の廃止: tune8b 4章）`, kinds.size >= 8 && kinds.has('path') && !kinds.has('none') && !kinds.has('wall!') && !C.FRONT_ROOMS.some((k) => kinds.has(k)), [...kinds]);
+  ok(`中央3部屋を除く全部屋・廊下に出る（${kinds.size}種類の場所）`, kinds.size >= 9 && kinds.has('path') && !kinds.has('none') && !kinds.has('wall!') && !['smoking', 'hall', 'entrance'].some((k) => kinds.has(k)), [...kinds]);
   r.materials = []; r.materialTimer = 0; r.updateMaterials(C.MATERIAL_SPAWN_INTERVAL - 0.01); const n0 = r.materials.length; r.updateMaterials(0.02);
   ok(`拾われて減ったら${C.MATERIAL_SPAWN_INTERVAL}秒ごとに1個ずつ再出現（上限${C.MATERIAL_MAX * C.MATERIAL_MAX_MULT}）`, n0 === 0 && r.materials.length === 1);
   const s2 = mk('sayo'); s2.r.startMatch(); ok(`試合開始時に${C.MATERIAL_MAX * C.MATERIAL_MAX_MULT}個置く（基準${C.MATERIAL_MAX}の${C.MATERIAL_MAX_MULT}倍）`, s2.r.materials.length === C.MATERIAL_MAX * C.MATERIAL_MAX_MULT && C.MATERIAL_MAX_MULT === 3);

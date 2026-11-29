@@ -95,7 +95,7 @@ export const CONFIG = {
   // 試合の記録部（src/server/matchlog.ts、handoff_botsim1）。bossBig: 大将への単発の大ダメージの印（大将の最大HPに対する割合、仮置き）。maxBytes: logs/ の合計の上限（超えたら書かずに警告、仮置き2GB）
   MATCHLOG: { bossBig: 0.05, maxBytes: 2 * 2 ** 30 },
   // 誰もいない時の Bot 戦（tools/botsim.ts）。intervalSec: 前回の開始からこの秒数が経つまで始めない（launchd は短い間隔で起こすだけ）。matches: 1回の本数。maxMin: 1回の上限（分）。値は仮置き
-  RESULT: { bucketSec: 60 }, // 試合結果画面（src/client/result.ts）の下半分の時間帯の幅（秒、仮置き）。割り切れない最後の列は端数
+  RESULT: { bucketSec: 60, toku: 20 }, // 試合結果画面（src/client/result.ts）の下半分の時間帯の幅（秒、仮置き）。割り切れない最後の列は端数。toku: 徳のグラフの縦軸 -toku〜+toku（超えた分は枠の端で横ばい。右の数字は本当の値。fb1130 N1）
   BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30 },
   // 開始と終了の演出
   INTRO_SPEED,
@@ -190,7 +190,7 @@ export const CONFIG = {
   PICKUP_BOX: { w: 24, up: 36, down: 8 }, // アイテム（回復・荷物）の取得判定: 全キャラ共通の縦長長方形。足元（キャラの位置）から左右 w/2、上へ up、下へ down(px)。触れると拾う（持ち運ばない）
   MATERIAL_PICKUP_BOX: { w: 48, up: 56, down: 20 }, // 徳（資材）の取得判定: PICKUP_BOX と同じ形で広い（隣を通れば拾える）
   MATERIAL_GAP: 32, // 資材どうしを離す距離(px)
-  MATERIAL_BACK: 1, // 資材が裏側（FRONT_ROOMS 以外の部屋・廊下）に出る比率。裏側の資材は高ポイント（TOKU.materialBack）。1＝黄色の箱（TOKU.material）は出ない（tune8b 4章）
+  MATERIAL_BACK: 0.7, // 資材が裏側（FRONT_ROOMS 以外の部屋・廊下）に出る比率。裏側の資材は高ポイント（TOKU.materialBack）
   FRONT_ROOMS: ['dining', 'smoking', 'hall', 'entrance'], // 表側: 食堂（11/12）と中央（25/26/27）
 
   // 徳（陣営ごとの共有値）。小数で管理し、上限・下限は無い（fb1128）。スロットの確率には TOKU_MIN〜TOKU_MAX に収めた値を使う（slotRate など）

@@ -64,12 +64,12 @@ function render() {
   const pts = (s: number[][], k: number, y: (v: number) => number) => s.map((v, i) => `${x(i === s.length - 1 ? sec : i).toFixed(1)},${y(v[k]).toFixed(1)}`).join(' ');
   // 推移グラフ（上段＝徳、下段＝大将HP%）。h: 1段の高さ（画面の高さに収まるように render が決める）
   const graph = (h: number) => {
-  const panel = (top: number, label: string, s: number[][], max: number, last: (v: number) => string) => {
-    const y = (v: number) => top + h * (1 - v / max);
+  const panel = (top: number, label: string, s: number[][], min: number, max: number, last: (v: number) => string) => {
+    const y = (v: number) => top + h * (1 - (Math.max(min, Math.min(max, v)) - min) / (max - min)); // 枠を超えた値は枠の端（横ばい）
     let g = `<text x="4" y="${top + tx}" font-size="${tx}">${label}</text>`;
     g += `<rect x="${L}" y="${top}" width="${P}" height="${h}" fill="#ffffff08" stroke="#666"/>`;
     for (let t = 60; t < sec; t += 60) g += `<line x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${top + h}" stroke="#555" stroke-dasharray="2 3"/>`;
-    for (const v of [0, max / 2, max]) g += `<text x="${L - 4}" y="${y(v) + tx / 3}" font-size="${tx}" text-anchor="end">${v}</text>`;
+    for (const v of [min, (min + max) / 2, max]) g += `<text x="${L - 4}" y="${y(v) + tx / 3}" font-size="${tx}" text-anchor="end">${v}</text>`;
     const lv = [0, 1].map((t) => s[s.length - 1][t]), ly = lv.map((v) => Math.min(top + h, Math.max(top + tx, y(v) + tx / 3))); // 終端の値のラベル（枠の中。近い時は1行ぶん離す）
     const lo = lv[0] <= lv[1] ? 0 : 1; // 値の小さい方を下に
     if (Math.abs(ly[0] - ly[1]) < tx) { ly[1 - lo] = ly[lo] - tx; if (ly[1 - lo] < top + tx) { ly[1 - lo] = top + tx; ly[lo] = top + 2 * tx; } }
@@ -80,7 +80,7 @@ function render() {
     return { g, y };
   };
   const top1 = 4, top2 = top1 + h + tx * 1.5, axis = top2 + h + tx + 6;
-  const p1 = panel(top1, '徳', d.series.toku, C.TOKU_MAX, (v) => v.toFixed(1)), p2 = panel(top2, '大将HP%', d.series.bossPct, 100, (v) => `${Math.round(v)}%`);
+  const p1 = panel(top1, '徳', d.series.toku, -C.RESULT.toku, C.RESULT.toku, (v) => v.toFixed(1)), p2 = panel(top2, '大将HP%', d.series.bossPct, 0, 100, (v) => `${Math.round(v)}%`);
   let svg = p1.g + p2.g;
   const lastMin = Math.floor(sec / 60) * 60, endFar = sec % 60 && x(sec) - x(lastMin) > tx * 3.2; // 終了の時刻は、直前の分の目盛りと重ならない時だけ出す（重なるなら分の目盛りの方を消す）
   for (let t = 0; t <= sec; t += 60) if (!(sec % 60 && !endFar && t === lastMin && t > 0)) svg += `<text x="${x(t)}" y="${axis}" font-size="${tx}" text-anchor="middle">${fmt(t)}</text>`;
