@@ -43,14 +43,12 @@ export const CSS = `
 .mfx-fx{position:absolute;inset:0;pointer-events:none;overflow:hidden;-webkit-mask-size:100% 100%;mask-size:100% 100%}
 .mfx-fx img{position:absolute;image-rendering:pixelated}.mfx-fx .mfx-w{position:absolute}.mfx-fx .mfx-w img{left:0;top:0;width:100%;height:100%}.mfx-fx .mfx-w img+img{animation:mfxwalk ${2000 / 6}ms steps(1,end) infinite}.mfx-fx .mfx-w.ph img+img{animation-delay:-${1000 / 6}ms}@keyframes mfxwalk{50%{opacity:0}}
 .mfx-bang{position:absolute;font:900 16px sans-serif;color:#fff;-webkit-text-stroke:.6px #000;animation:mfxpop .3s ease-out}
-.mfx-rainbow{position:absolute;inset:0;overflow:hidden}
-.mfx-rainbow::before{content:'';position:absolute;left:50%;top:50%;width:${Math.ceil(Math.hypot(W, H))}px;height:${Math.ceil(Math.hypot(W, H))}px;margin:-${Math.ceil(Math.hypot(W, H)) / 2}px;background:conic-gradient(#f336,#fd36,#3f66,#3cf6,#a3f6,#f336);animation:mfxspin 1.2s linear infinite} /* 回すのは transform だけ（角度の変数を毎フレーム変えると再計算・描き直しになる。perf6）。正方形は画面の対角線の大きさ */
+.mfx-bang.rb{color:transparent;background:linear-gradient(90deg,#f33,#fd3,#3f6,#3cf,#a3f);-webkit-background-clip:text;background-clip:text} /* 全回転（7）のちびキャラの「!!」は虹色（fb1130 N3・N9） */
 @keyframes mfxblink{50%{opacity:0}}
 @keyframes mfxflo0{0%{opacity:1}100%{opacity:0}}@keyframes mfxflo1{0%{opacity:1}100%{opacity:0}}
 @keyframes mfxfade{0%,80%{opacity:1}100%{opacity:0}}
 @keyframes mfxin{0%{transform:translateX(-120%)}100%{transform:none}}
 @keyframes mfxpop{0%{transform:scale(2.5);opacity:0}100%{transform:none;opacity:1}}
-@keyframes mfxspin{to{transform:rotate(360deg)}}
 `;
 
 // 視界の円（画面中央・半径 VISION_RADIUS×VISION_SCALE）とキルログ域。試合は setArea で実際の視界・キルログ域に差し替える
@@ -155,14 +153,15 @@ export class ModernFx {
   }
 
   // リーチ演出（sec 秒）。char: リーチの絵柄のキャラ。win: 当否（見た目の差に使う）
-  reach(act: string, char: string, sec: number, win: boolean) {
+  reach(act: string, char: string, sec: number, win: boolean, rb = false) { // rb: 全回転（7）の代わりのちびキャラ（「!!」を虹色に）
     const el = (html: string, layer = this.normal) => { const d = document.createElement('div'); d.innerHTML = html; const n = d.firstElementChild as HTMLElement; layer.append(n); setTimeout(() => n.remove(), sec * 1000); return n; };
     // 歩くドット: walk2 の上に walk1 を重ね、上の絵の opacity を CSS の動きで 1/6 秒ごとに切り替える（絵の src を毎回書き換えない。ph: 半コマずらす。dom1）
     const walker = (k: string, style: string, ph: boolean, layer = this.normal) => el(`<span class="mfx-w${ph ? ' ph' : ''}" style="${style}"><img src="${DOT(k, 'walk2')}"><img src="${DOT(k, 'walk1')}"></span>`, layer);
     if (act === 'chibi') { // ちびキャラ: 左下の隅をトコトコ歩いて、止まって何かを見つける
       const im = walker(char, `left:-34px;top:${H - 44}px;width:32px;height:42px`, false);
+      if (rb) im.classList.add('rb'); // 全回転の代わり（verify/perfgate の場面の目印）
       const walk = sec * 0.6, t0 = performance.now();
-      const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang" style="left:30px;top:${H - 64}px;color:${win ? '#ffd700' : '#bbb'}">${win ? '!!' : '?'}</span>`); } };
+      const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang${rb ? ' rb' : ''}" style="left:30px;top:${H - 64}px${rb ? '' : `;color:${win ? '#ffd700' : '#bbb'}`}">${win ? '!!' : '?'}</span>`); } };
       requestAnimationFrame(tick);
     } else if (act === 'fish') { // 魚群: 陣営のキャラの群れが下の端を横切る
       const F = M.fish, t0 = performance.now(), ims = Array.from({ length: F.n }, (_, i) => walker(this.chars[i % this.chars.length], `top:${H - 42 - (i % 2) * 10}px;left:${W + i * F.gap}px;width:32px;height:42px`, i % 2 === 1));
@@ -177,12 +176,8 @@ export class ModernFx {
     // plain（リーチのみ）は HUD の「リーチ！」だけ
   }
 
-  // 全回転（特別な演出）: 画面全体の視界外に虹の光と、そろう絵柄の大きなドット
-  allSpinFx(char: string, sec: number) {
-    const d = document.createElement('div');
-    d.innerHTML = `<div class="mfx-rainbow"></div>` + [[4, 4], [W - 68, 4], [4, H - 88], [W - 68, H - 88]].map(([x, y]) => `<img src="${DOT(char, 'banzai')}" style="left:${x}px;top:${y}px;width:64px;height:84px">`).join('');
-    const box = document.createElement('div'); box.style.cssText = 'position:absolute;inset:0'; box.append(...d.childNodes); this.special.append(box); setTimeout(() => box.remove(), sec * 1000);
-  }
+  // 全回転（7 の当たり）: 虹の光の回転はやめ、ちびキャラが歩いて「!!」を虹色で出す（fb1130 N3・N9）
+  allSpinFx(char: string, sec: number) { this.reach('chibi', char, sec, true, true); }
 
   clearFx() { this.normal.replaceChildren(); this.special.replaceChildren(); }
 }
