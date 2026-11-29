@@ -27,7 +27,8 @@ const mk = (chars: string[][] = [['sayo'], ['sayo']]) => {
 
 // 3. 全滅
 {
-  const r = mk([['sayo', 'metan'], ['sayo', 'metan']]);
+  const r = mk([['sayo', 'metan'], ['sayo', 'metan']]), sent: any[] = [];
+  r.clients.push({ sessionId: 'x', send: (t: string, m: any) => { if (t === 'wipe') sent.push(m); } });
   const [a, b] = ['00', '01'].map((id) => r.players.get(id)), bots = [...r.players.values()].filter((p: any) => p.team === 0 && p.bot && !p.assist);
   for (const p of bots) r.damagePlayer(p, 1e9, null);
   r.damagePlayer(a, 1e9, null);
@@ -44,6 +45,7 @@ const mk = (chars: string[][] = [['sayo'], ['sayo']]) => {
   r.now = w.until + 0.01; k0 = r.teams[0].toku; r.addToku(0, null, 'material'); const after = r.teams[0].toku - k0;
   ok(`足した時間の間だけ、徳の増える量が ${C.WIPE.gain} 倍（減る量はそのまま）`, Math.abs(half - C.TOKU.material * C.WIPE.gain) < 1e-9 && Math.abs(before1 - C.TOKU.material) < 1e-9 && Math.abs(after - C.TOKU.material) < 1e-9 && Math.abs(minus - C.TOKU.wall) < 1e-9, { before1, half, after, minus });
   ok('相手の陣営は今のまま', !r.teams[1].wipe);
+  ok('全滅の時に全員へ wipe（全滅した陣営）を1回送る（F8 の表示用）', sent.length === 1 && sent[0].team === 0, sent);
   const r2 = mk([['sayo'], ['sayo']]), x = r2.players.get('00'), as = r2.summonAssist(0, 1, 'kurono');
   for (const p of [...r2.players.values()].filter((q: any) => q.team === 0 && !q.assist)) r2.damagePlayer(p, 1e9, null);
   ok('アシストが生きていても、プレイヤーと Bot が全員倒れたら全滅', as.alive && x.wiped && !!r2.teams[0].wipe);

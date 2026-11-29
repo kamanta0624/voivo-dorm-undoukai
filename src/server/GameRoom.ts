@@ -1170,6 +1170,7 @@ export class GameRoom extends Room {
     for (const q of ps) { q.respawnAt += C.WIPE.sec; q.respawnTotal += C.WIPE.sec; q.wiped = true; }
     this.teams[team].wipe = { from, until: Math.max(...ps.map((q) => q.respawnAt)) };
     this.rec.wipe(this, team);
+    for (const c of this.clients) c.send('wipe', { team, at: this.elapsed }); // 全滅させた側の表示（F8。出す相手はクライアントで決める）
   }
 
   // 陣営の徳の増える量の倍率（全滅の足した時間の間だけ WIPE.gain。fb1128）

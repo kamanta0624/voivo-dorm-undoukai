@@ -320,6 +320,15 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .ic.dead{filter:grayscale(1) brightness(.35)}
 #fx .kills{position:absolute;top:27%;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:1px}
 #fx .kills div{display:flex;align-items:center;gap:calc(var(--z) * 3px);background:#0008;padding:1px 4px;color:#fff;font:bold calc(var(--z) * 7px) sans-serif}
+#fx .kills .wb{display:block;background:none;padding:0;margin:calc(var(--z) * 2px) 0;text-align:center;white-space:nowrap;pointer-events:none}
+#fx .kills .wb.over{position:absolute;top:0;left:50%;margin:0;translate:-50% 0;z-index:1}
+#fx .kills .wb p{margin:0;animation:wbin var(--t) linear both}
+#fx .kills .wb b,#fx .kills .wb small{display:block;line-height:1.15}
+#fx .kills .wb b{font-size:calc(var(--z) * 15px)}#fx .kills .wb small{font-size:calc(var(--z) * 8px)}
+#fx .kills .wb.a{font-family:"Hiragino Mincho ProN","Yu Mincho",YuMincho,"Noto Serif JP",serif;font-weight:900;color:#ffe066;-webkit-text-stroke:calc(var(--z) * .5px) #7a0000;text-shadow:0 0 calc(var(--z) * 3px) #f00,0 0 calc(var(--z) * 1px) #000}
+#fx .kills .wb.b{font-family:DotGothic16,monospace;color:#fff;text-shadow:0 0 calc(var(--z) * 1px) #000}#fx .kills .wb.b p{background:#c00e;padding:calc(var(--z) * 1px) calc(var(--z) * 8px);border:calc(var(--z) * .7px) solid #fff}
+#fx .kills .wb.c{font-family:"M PLUS Rounded 1c",sans-serif;font-weight:800;color:var(--c);-webkit-text-stroke:calc(var(--z) * .6px) #fff;paint-order:stroke fill;text-shadow:0 calc(var(--z) * 1px) calc(var(--z) * 2px) #000}
+@keyframes wbin{0%{opacity:0;transform:scale(1.8)}8%{opacity:1;transform:scale(1)}85%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(1)}} /* 全滅させた側の表示（F8）: 出す・消すだけ（transform・opacity） */
 #fx .kills .ic{width:calc(var(--z) * 14px);height:calc(var(--z) * 14px);background-position:calc(var(--z) * -9px) calc(var(--z) * -4px)}
 #fx .intro{position:absolute;inset:0;display:none;overflow:hidden}
 #fx .intro .line{position:absolute;left:0;right:0;top:18%;display:flex;justify-content:center;gap:5%;animation:fadein .4s}
@@ -1179,6 +1188,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   killLog(kc: string, kt: number, vc: string, vt: number) { return Hud.killLog(this, kc, kt, vc, vt); } // 中身は hud.ts（refac3）
+  wipeBanner(team: number) { return Hud.wipeBanner(this, team); }
 
   banner(key: string, text = '', sub = '', color = '#fff') { return Hud.banner(this, key, text, sub, color); } // 中身は hud.ts（refac3）
 

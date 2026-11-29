@@ -89,10 +89,10 @@ export const E2E_HANDLERS = {
   e2eClearAssists: (room: GameRoom) => { for (const p of [...room.players.values()]) if (p.assist) room.players.delete(p.id); },
   // 自キャラを撤退させる
   // 見た目の案の画面（fb1128）: 敵のプレイヤー・Bot を自キャラの上に横一列で置き、キャラ・HP を決めて止める（動かない・攻撃しない）。me: 自キャラの HP。wipe: 自陣を全員倒す（全滅の表示）
-  e2eStage: (room: GameRoom, c: Client, m: { me?: number; foes?: { char: string; hp: number }[]; wipe?: boolean }) => {
+  e2eStage: (room: GameRoom, c: Client, m: { me?: number; foes?: { char: string; hp: number }[]; wipe?: boolean | 'foe' }) => {
     const p = room.players.get(room.owners.get(c.sessionId) ?? '');
     if (!p || room.phase !== 'playing') return;
-    if (m.wipe) { for (const q of [...room.players.values()]) if (q.team === p.team && !q.assist && q.alive) room.damagePlayer(q, 1e9, null); return; }
+    if (m.wipe) { const t = m.wipe === 'foe' ? 1 - p.team : p.team; for (const q of [...room.players.values()]) if (q.team === t && !q.assist && q.alive) room.damagePlayer(q, 1e9, m.wipe === 'foe' ? p.id : null); return; } // 'foe': 敵の陣営を自分が全滅させる
     if (m.me !== undefined) p.hp = m.me;
     const foes = [...room.players.values()].filter((q) => q.team !== p.team && !q.assist), n = m.foes?.length ?? 0;
     const freeze = { until: Infinity, lock: true, noAttack: true, noSkill: true }; // 動かない・攻撃しない・技を使わない（HP が変わらないように）
