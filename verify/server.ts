@@ -167,8 +167,9 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
 {
   // アシストの HP・攻撃・移動は変更前（speed1 の前に測った値）と同じ。[最大HP, 1発, 移動]（強さ 0〜3）
   const BEFORE: Record<string, [number, number, number][]> = {
-    kurono: [[245, 10, 85], [350, 15, 85], [490, 20, 85], [700, 29, 85]], shirakami: [[245, 10, 85], [350, 15, 85], [490, 20, 85], [700, 29, 85]],
-    aoyama: [[245, 10, 85], [350, 15, 85], [490, 20, 85], [700, 29, 85]], ritsu: [[490, 10, 42.5], [700, 15, 42.5], [980, 20, 42.5], [1400, 29, 42.5]],
+    // tune8b 1章（2026-11-29）: 最大HPは ★★★★ を 0.98（★★★ と同じ）、波音リツの hpMult 2→1.6。攻撃・移動は前のまま
+    kurono: [[245, 10, 85], [350, 15, 85], [490, 20, 85], [490, 29, 85]], shirakami: [[245, 10, 85], [350, 15, 85], [490, 20, 85], [490, 29, 85]],
+    aoyama: [[245, 10, 85], [350, 15, 85], [490, 20, 85], [490, 29, 85]], ritsu: [[392, 10, 42.5], [560, 15, 42.5], [784, 20, 42.5], [784, 29, 42.5]],
   };
   const got: any = {};
   const same = Object.entries(BEFORE).every(([u, rows]) => rows.every(([hp, hit, sp], tier) => {
@@ -177,7 +178,7 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     got[u + tier] = [z.r.maxHp(a), 9999 - z.B.hp, z.r.speedOf(a)];
     return z.r.maxHp(a) === hp && 9999 - z.B.hp === hit && z.r.speedOf(a) === sp;
   }));
-  ok('アシストの最大HP・攻撃・移動は変更前と同じ（全アシスト・強さ4段階）', same && Object.keys(got).length === 16, got);
+  ok('アシストの最大HP（tune8b の表）・攻撃・移動（全アシスト・強さ4段階）', same && Object.keys(got).length === 16, got);
 }
 {
   // 加速の重なり（白上 ×1.1・パワーアップ近接 ×1.1）での最高速度: スピード役の通常移動 約226px/秒、小夜・ビィの技中 約329px/秒
@@ -885,7 +886,7 @@ console.log('--- アシスト3人（技の発動条件・効果・予告と回�
   const setup = (char: string, tier = 1) => { const z = mk('sayo', 'metan'); const a = z.r.summonAssist(0, tier, char); Object.assign(a, { x: 1552, y: 900, skillReadyAt: 0 }); Object.assign(z.A, { x: 3000, y: 300 }); z.B.hp = 9999; return { ...z, a }; };
   const run = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updateAssists(); z.r.updateWarns(); } };
   const U = C.ASSIST.units;
-  ok(`共通: HPはプレイヤーの${C.ASSIST.hp}倍、移動は${C.ASSIST.speed}倍、強さはHPに掛かる`, (() => { const z = setup('kurono', 3); return z.r.maxHp(z.a) === C.PLAYER_HP * C.ASSIST.hp * C.POWER_MULT[3] && z.r.speedOf(z.a) === C.PLAYER_SPEED * C.ASSIST.speed; })());
+  ok(`共通: HPはプレイヤーの${C.ASSIST.hp}倍、移動は${C.ASSIST.speed}倍、強さはHPに掛かる`, (() => { const z = setup('kurono', 3); return z.r.maxHp(z.a) === C.PLAYER_HP * C.ASSIST.hp * C.ASSIST_HP_MULT[3] && z.r.speedOf(z.a) === C.PLAYER_SPEED * C.ASSIST.speed; })());
   // 玄野武宏
   let z = setup('kurono'); Object.assign(z.B, { x: 1552 + U.kurono.sense + 20, y: 900 }); run(z, 0.05);
   ok(`玄野武宏: 周囲${U.kurono.sense}pxに敵がいなければ発動しない`, z.r.warns.length === 0);
@@ -914,7 +915,7 @@ console.log('--- アシスト3人（技の発動条件・効果・予告と回�
   const R = U.ritsu, base = (ch: string, tier = 1) => { const q = setup(ch, tier); return { hp: q.r.maxHp(q.a), sp: q.r.speedOf(q.a) }; };
   const rt = base('ritsu', 2), others = ['kurono', 'shirakami', 'aoyama'].map((c) => base(c, 2));
   ok(`波音リツ: HPは他のアシストの${R.hpMult}倍、移動は${R.speedMult}倍（他のアシストは HP ${C.PLAYER_HP}×${C.ASSIST.hp}×強さ・移動 ${C.PLAYER_SPEED}×${C.ASSIST.speed} のまま）`,
-    others.every((o) => o.hp === C.PLAYER_HP * C.ASSIST.hp * C.POWER_MULT[2] && o.sp === C.PLAYER_SPEED * C.ASSIST.speed) && rt.hp === others[0].hp * R.hpMult && rt.sp === others[0].sp * R.speedMult, { rt, others });
+    others.every((o) => o.hp === C.PLAYER_HP * C.ASSIST.hp * C.ASSIST_HP_MULT[2] && o.sp === C.PLAYER_SPEED * C.ASSIST.speed) && rt.hp === others[0].hp * R.hpMult && rt.sp === others[0].sp * R.speedMult, { rt, others });
   z = setup('ritsu'); Object.assign(z.B, { x: 1552 + R.sense + 20, y: 900 }); run(z, 0.05);
   ok(`波音リツ: 周囲${R.sense}pxに敵がいなければ吹雪を出さない`, z.r.warns.length === 0);
   z = setup('ritsu'); Object.assign(z.B, { x: 1552 + 100, y: 900 }); Object.assign(z.r.bosses[1], { x: 1552, y: 900 - 110 }); run(z, 0.05); const wr = z.r.warns[0], bossAt = { ...z.r.bosses[1] };
@@ -2333,7 +2334,7 @@ console.log('--- モダンのスロット（handoff_slot3）');
   {
     const q = room(); q.summonAssist(0, 2); const a = assistOf(q); a.hp = 50; const mx0 = q.maxHp(a);
     pay(q, 'odd', true);
-    ok('初当たりでアシストが今いれば、そのアシストに当たりのレベル分（奇数は+2）のレベルアップと耐久の追加（全回復しない）', a.tier === 4 && assistOf(q) === a && a.hp < q.maxHp(a) && a.hp > 50, { tier: a.tier, hp: a.hp, mx0, mx: q.maxHp(a) });
+    ok('初当たりでアシストが今いれば、そのアシストに当たりのレベル分（奇数は+2）のレベルアップと耐久の追加（全回復しない）', a.tier === 4 && assistOf(q) === a && a.hp < q.maxHp(a) && a.hp >= 50, { tier: a.tier, hp: a.hp, mx0, mx: q.maxHp(a) }); // tune8b 1章: ★★★ と ★★★★ の最大HPが同じなので、この段の耐久の追加は 0 になりうる（全回復はしない）
   }
 
   // フィーバータイム中: そろい目ごとのレベル・時間・耐久
@@ -2342,7 +2343,7 @@ console.log('--- モダンのスロット（handoff_slot3）');
     for (const [group, add] of [['even', 0], ['odd', 1], ['seven', 2]] as const) for (const k of [0, 1, 2, 3, 4]) for (const full of [false, true]) {
       const q = room(); pay(q, 'even', true); const p = q.team0[0], a = assistOf(q);
       for (const o of q.team0) o.ult.tier = k; a.tier = k; q.teams[0].powerTier = k;
-      const mxU = (t: number) => CHARS[p.char].stat.hp * C.ULT_FORMS[p.ult.form].hp * ext(C.ULT_HP_MULT, t), mxA = (t: number) => C.PLAYER_HP * C.ASSIST.hp * ext(C.POWER_MULT, t) * (C.ASSIST.units[a.char].hpMult ?? 1);
+      const mxU = (t: number) => CHARS[p.char].stat.hp * C.ULT_FORMS[p.ult.form].hp * ext(C.ULT_HP_MULT, t), mxA = (t: number) => C.PLAYER_HP * C.ASSIST.hp * ext(C.ASSIST_HP_MULT, t) * (C.ASSIST.units[a.char].hpMult ?? 1);
       const step = (mx: (t: number) => number, j: number) => (j < 3 ? mx(j + 1) - mx(j) : mx(3) - mx(2)); // Lv4 以降の段は Lv3→Lv4 の差
       const inc = (mx: (t: number) => number) => Array.from({ length: Math.max(1, add) }, (_, i) => step(mx, k + i)).reduce((x, y) => x + y, 0);
       p.hp = full ? mxU(k) : mxU(k) * 0.3; a.hp = full ? mxA(k) : mxA(k) * 0.3;

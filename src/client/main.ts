@@ -342,7 +342,7 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .tk .tg i{position:absolute;left:50%;top:0;bottom:0;width:50%;background:#7fd4ff;transform-origin:0 50%} /* 中央から振れる（scaleX が負なら左へ）。善の色 */
 #fx .tk .tg i.evil{background:#ff5a5a} /* 悪の色 */
 #fx .tk .tg b{position:absolute;left:calc(50% - 1px);top:-2px;bottom:-2px;width:2px;background:#fff} /* 中央（徳 5）の印 */
-#fx .tk .ov{margin-right:.4em;color:#ffe066} /* 端を超えた分（案 C） */
+
 #fx .tk .tv{color:#fff;font:bold calc(var(--z) * 5.5px) sans-serif;text-shadow:0 0 2px #000,0 0 2px #000}
 #fx .scut{position:absolute;left:0;right:0;top:40%;padding:.4em 0;text-align:center;background:linear-gradient(90deg,transparent,var(--c) 30%,var(--c) 70%,transparent);animation:cutfade var(--d) linear forwards}
 #fx .scut b{display:block;font:900 calc(var(--z) * 22px) sans-serif;color:#ffd700;-webkit-text-stroke:calc(var(--z) * 1px) #000;text-shadow:0 0 8px #000;animation:pop .3s ease-out}
@@ -444,7 +444,7 @@ rotate.textContent = '横にして遊んでね';
 document.body.appendChild(rotate);
 
 // 倒せる相手のマーク（fb1128）: 0＝お互いに倒せない（黄色い横棒）、1＝一方的に倒せる（青い丸）、2＝一方的に倒される（赤いバツ）、3＝お互いに倒せる（クロスした剣）。黒い縁取りの上に色の線
-const KM = C.KILL_MARK.views[(import.meta.env.DEV && new URLSearchParams(location.search).get('km')) || C.KILL_MARK.view] ?? C.KILL_MARK.views[C.KILL_MARK.view]; // 開発版は ?km= で見た目の案を切り替え
+const KM = C.KILL_MARK.view; // 出すかは CONFIG の show（サーバーが km を送る時だけ描く）
 function killMark(g: Phaser.GameObjects.Graphics, k: number, x: number, y: number, r: number, w: number) {
   const line = (pts: number[][], color: number, lw: number) => { g.lineStyle(lw, color, 1); for (const [x0, y0, x1, y1] of pts) g.lineBetween(x + x0, y + y0, x + x1, y + y1); };
   const both = (pts: number[][], color: number) => { line(pts, 0x000000, w + 1.5); line(pts, color, w); };

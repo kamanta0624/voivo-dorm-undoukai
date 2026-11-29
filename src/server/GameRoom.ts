@@ -279,7 +279,7 @@ export class GameRoom extends Room {
 
   // 最大HP（ロール、ウルト中は変身先、アシストは強さの倍率）
   maxHp(p: Player) {
-    if (p.assist) return C.PLAYER_HP * C.ASSIST.hp * lvMult(C.POWER_MULT, p.tier) * (C.ASSIST.units[p.char]?.hpMult ?? 1);
+    if (p.assist) return C.PLAYER_HP * C.ASSIST.hp * lvMult(C.ASSIST_HP_MULT, p.tier) * (C.ASSIST.units[p.char]?.hpMult ?? 1); // HP は別の倍率（tune8b 1章）
     let hp = charHp(p.char);
     if (p.ult && !p.ult.pending) hp *= C.ULT_FORMS[p.ult.form].hp * lvMult(C.ULT_HP_MULT, p.ult.tier);
     return hp;

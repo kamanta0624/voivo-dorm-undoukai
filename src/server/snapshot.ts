@@ -41,7 +41,7 @@ export function sendSnapshots(room: GameRoom) {
       ...(process.env.E2E_HOOKS && me ? { e2eFists: room.e2eFists.get(me.id) ?? 0 } : {}),
       ...(me ? {} : { spec: { view: sv, focus: room.cm.focus, abandon: room.abandonLeft === null ? null : Math.ceil(room.abandonLeft) } }), // 観戦者: 視点・実況のフォーカス・打ち切りまでの秒数
       netMeasure: room.measure ? room.measureId : 0, me: me?.id ?? null, t: room.elapsed, roster, buffs: me ? buffView(room, me) : null, ...(room.phase === 'intro' ? { introMess: room.introMess } : {}), back: room.phase === 'ended' ? room.backCount() : null, finale: room.finale, lobbyLeft: room.lobbyLeft, sortie: room.sortieLeft, phase: room.phase, phaseLeft: room.phaseLeft, timeLeft: room.timeLeft, winner: room.winner,
-      teams: room.teams.map((t, i) => ({ toku: t.toku, wanted: t.wanted, reflect: room.reflecting(i), bossHpRatio: room.bosses[i].hp / C.BOSS_HP, m: t.m ? modernView(room, t.m) : classicView(room, t.slot, me?.id) })),
+      teams: room.teams.map((t, i) => ({ toku: t.toku, wanted: t.wanted, reflect: room.reflecting(i), ...(room.tokuGain(i) < 1 ? { half: true } : {}), bossHpRatio: room.bosses[i].hp / C.BOSS_HP, m: t.m ? modernView(room, t.m) : classicView(room, t.slot, me?.id) })),
       wanted: wanted, // 指名手配中のキャラの位置（敵の視界外でもミニマップに出す）
       players: v.players.map((p) => ({
         id: p.id, team: p.team, char: p.char, bot: p.bot, x: p.x, y: p.y, hp: p.hp, alive: p.alive, rage: p.rage, bad: p.bad,
@@ -52,7 +52,7 @@ export function sendSnapshots(room: GameRoom) {
         recall: p.recallAt === null ? null : (room.now - p.recallAt) / C.RECALL_HOLD,
         assist: p.assist, tier: p.tier, ult: p.ult ? { form: p.ult.form, tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
         boost: room.now < p.boostUntil, slow: room.now < p.slowUntil, weak: room.now < p.weakUntil, cdMax: room.atkCooldown(p),
-        ...(me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値）
+        ...(C.KILL_MARK.show && me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値。出さない間は送らない）
         ...(!p.alive && p.wiped ? { wipe: true } : {}), // 全滅で反省時間を足された（fb1128）
       })),
       bosses: v.bosses.map((b) => ({ team: b.team, x: b.x, y: b.y, hp: b.hp, base: b.base })),

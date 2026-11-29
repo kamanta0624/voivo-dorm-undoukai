@@ -47,6 +47,7 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 | `ended(room, p, dt)` | 結果画面の毎tick（ダメージ・壁の破壊は起きない） | |
 | `botMove(room, p, to, obs)` | Bot の見回りの移動中（true なら移動しない） | |
 | `attack(room, p, a)` | 通常攻撃（Space・オートアタック）の上書き。true を返すと通常の攻撃をしない（CT は通常どおり入る） | |
+| `oneShot(room, p, t)` | 倒せる相手のマーク（fb1128。killmark.ts）で使う「技1発」の元のダメージ（倍率・軽減の前）。多段は `markHits` 回分、きりたんは `markSplit` 人で割るなど技ごとに決める。無ければ技は数えない（通常攻撃3回だけで判定） | ダメージのある技 |
 | `statuses` | この技が付ける状態の key の一覧（移動倍率を掛ける順になる） | 状態を付けるとき |
 | `ents` | この技が出す場の物の種類: `{ update(room, e, dt), fog }` | 場の物を出すとき |
 

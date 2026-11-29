@@ -384,7 +384,7 @@ async function slotCheck(A: Tab, B: Tab) {
   if (C.SLOT_MODE === 'modern') return slotCheckModern(A, B);
   await A.shot('t0_slot_spin');
   const look = await A.page.evaluate(() => ({ reels: document.querySelectorAll('#fx .tk .s0 .mfx-ic').length, holds: [...document.querySelectorAll<HTMLElement>('#fx .tk .s0 .mfx-h:not(.cur)')].map((e) => e.style.background) }));
-  const gauge = await A.page.evaluate(() => [...document.querySelectorAll('#fx .tk .tv')].map((e) => e.textContent));
+  const gauge = await A.page.evaluate(() => [...document.querySelectorAll('#fx .tk .tgr')].map((e) => ({ label: [...e.querySelectorAll('span')].map((x) => x.textContent).join('|'), tf: (e.querySelector('.tg i') as HTMLElement | null)?.style.transform ?? '', mid: !!e.querySelector('.tg b') }))); // 善悪ゲージ（fb1128）
   await send(A, 'e2eSlot', { team: 0, reach: true, chain: 0 });
   const r = await A.page.waitForFunction(() => !!document.querySelector('#fx .tk .s0 .mfx-sl.reach'), null, { timeout: (C.SLOT.spin + 2) * 1000 }).then(() => true, () => false);
   await A.shot('t1_slot_reach');
@@ -405,7 +405,7 @@ async function slotCheck(A: Tab, B: Tab) {
   await B.page.waitForTimeout(300);
   const se = await Promise.all([A, B].map((T) => T.page.evaluate(() => (window as any).sePlayed.filter((r: any) => /nc356453/.test(r.src)))));
   const xs = ea?.xs ?? 0, pa = ea?.t ?? null, pb = eb?.t ?? null;
-  check('徳: 時計の下に陣営別のゲージ（左＝自陣、右＝敵陣）', gauge.length === 2 && gauge.every((t) => /^徳 \d+\.\d/.test(t ?? '')), gauge);
+  check('徳: 時計の下に陣営別の善悪ゲージ（左＝自陣、右＝敵陣。左が悪・右が善、中央の印、振れは scaleX）', gauge.length === 2 && gauge.every((g) => g.label === '悪|善' && g.mid && /^scaleX\(-?[\d.]+\)$/.test(g.tf)), gauge);
   check(`スロット: 3リール・保留${C.SLOT_MODERN.holds}つ（色つき）、リーチ演出、当選は両陣営にカットイン`, look.reels === 3 && look.holds.length === C.SLOT_MODERN.holds && look.holds.every(Boolean) && r && !!ca && !!cb, { look, reach: r, ca, cb });
   check('スロットの罰: ×××の出目、両陣営に通知（陣営と罰の内容）', xs === 3 && !!pa && !!pb, { xs, pa, pb });
   check('当選音: 当てた陣営の端末だけで鳴る（素材の mp3 が再生できる）', se[0].length === 0 && se[1].length === 1 && se[1][0].ok === true, se);
@@ -415,7 +415,7 @@ async function slotCheck(A: Tab, B: Tab) {
 async function slotCheckModern(A: Tab, B: Tab) {
   await A.shot('t0_slot_spin');
   const reels = await A.page.evaluate(() => document.querySelectorAll('#fx .tk .s0 .mfx-ic').length);
-  const gauge = await A.page.evaluate(() => [...document.querySelectorAll('#fx .tk .tv')].map((e) => e.textContent));
+  const gauge = await A.page.evaluate(() => [...document.querySelectorAll('#fx .tk .tgr')].map((e) => ({ label: [...e.querySelectorAll('span')].map((x) => x.textContent).join('|'), tf: (e.querySelector('.tg i') as HTMLElement | null)?.style.transform ?? '', mid: !!e.querySelector('.tg b') }))); // 善悪ゲージ（fb1128）
   await send(A, 'e2eSlot', { team: 0, reach: true });
   const r = await A.page.waitForFunction(() => !!document.querySelector('#fx .tk .s0 .mfx-sl.reach'), null, { timeout: 6000 }).then(() => true, () => false);
   await A.shot('t1_slot_reach');
@@ -425,7 +425,7 @@ async function slotCheckModern(A: Tab, B: Tab) {
   const cut = [waitText(A, '#fx .mfx-toast', 'みどり組.*大当たり', 8000), waitText(B, '#fx .mfx-toast', '^大当たり', 8000)];
   await send(A, 'e2eSlot', { team: 1, win: true });
   const [ca, cb] = await Promise.all(cut); await Promise.all([A.shot('t2_slot_win_A'), B.shot('t2_slot_win_B')]);
-  check('徳: 時計の下に陣営別のゲージ（左＝自陣、右＝敵陣）', gauge.length === 2 && gauge.every((t) => /^徳 \d+\.\d/.test(t ?? '')), gauge);
+  check('徳: 時計の下に陣営別の善悪ゲージ（左＝自陣、右＝敵陣。左が悪・右が善、中央の印、振れは scaleX）', gauge.length === 2 && gauge.every((g) => g.label === '悪|善' && g.mid && /^scaleX\(-?[\d.]+\)$/.test(g.tf)), gauge);
   check('スロット（モダン）: 3リール、リーチ演出、当選は両陣営にカットイン、転落でペナルティのお知らせ', reels === 3 && r && !!ca && !!cb && !!pa, { reels, reach: r, ca, cb, pa });
 }
 

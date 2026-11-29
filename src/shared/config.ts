@@ -278,8 +278,8 @@ export const CONFIG = {
   },
   WIPE: { sec: 10, gain: 0.5, text: '全滅 反省時間 +10秒' }, // 全滅（fb1128）: 陣営の最後の1人が倒れて全員が倒れていたら、全員の復活に sec 秒足す（Bot も。アシストは数えない）。足した時間の間は陣営の徳の増える量を gain 倍（減る量はそのまま）。text: 復活待ちの表示（仮。本人に聞く）
   TOWER_COUNTER: { from: 0.1, step: 0.2 }, // 大将の反撃の対アシスト補正（fb1128）: アシスト1体が大将に与えたダメージが大将の最大HP（全体）の from に届いたら、以後の反撃ごとに攻撃力を 1+step×回数（足し算。上限なし）。アシストが消えたら0から
-  TOKU_GAUGE: { end: 'A', dir: 'r', span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128）: 中央が徳 TOKU_INIT（5）、span で端。dir: r＝右が善・l＝左が善。end: 端の扱い A＝端で止める・B＝端に近づくほど縮める（届かない）・C＝端で止め、超えた分を数字で出す（本人が選ぶ。開発版は ?tg=A|B|C・?tgd=r|l）
-  KILL_MARK: { aaHits: 3, view: 'a', views: { a: { r: 4, w: 1.5, x: 0, y: -9 }, b: { r: 6, w: 2, x: 0, y: -11 }, c: { r: 4, w: 1.5, x: -16, y: -3.5 } } as Record<string, { r: number; w: number; x: number; y: number }> }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか。views: 見た目の案（r: 大きさ、w: 線の太さ、x・y: 頭上の HP バーの中央からの位置。ワールド px）。view: 使う案（本人が選ぶ。開発版は ?km=a|b|c で切り替え）
+  TOKU_GAUGE: { span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128。本人 F7）: 中央が徳 TOKU_INIT（5）、右が善。TOKU_INIT ± span で端に止まる
+  KILL_MARK: { show: false, aaHits: 3, view: { r: 4, w: 1.5, x: 0, y: -9 } }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか。show: 出すか（本人が見た目を考える間は出さない。F7。false の間はサーバーも送らない）。view: 見た目（r: 大きさ、w: 線の太さ、x・y: 頭上の HP バーの中央からの位置。ワールド px。仮）
   REFLECT_TOKU: 0.05, // 反省中（KOされて復活待ち）の人数 n に対し、陣営の徳が毎秒 REFLECT_TOKU × n² 上がる
   POWER_TAGS: ['1', '2', '3', 'MAX'], // パワーアップ（ウルト）の強さの表記（「パワーアップ1」〜「パワーアップMAX」。fb1124）
   ASSIST_TAGS: ['★', '★★', '★★★', '★★★★'], // アシストの強さの表記（星の数）。段の数は POWER_TAGS と同じ
@@ -295,13 +295,14 @@ export const CONFIG = {
   } as Record<string, { name: string; hp: number; def: number; speed: number; atk: number; range: number; arc: number; ranged?: boolean }>,
   COURIER: { speed: 0.6, respawn: 5, reach: 24, box: { ult: 50, assist: 50 } as Record<string, number> }, // ブイブイ・コバコ（中立、1発でKO）: 移動（プレイヤーの基本速度に対する倍率）、KOから復活までの秒数、巡回の地点に着いたとみなす距離(px)、荷物の抽選
   // アシスト（選べないキャラの専用ユニット）。hp・speed はプレイヤーの基本値に対する倍率（units の hpMult・speedMult があれば、さらに掛ける）。強さ（POWER_MULT）はHP・攻撃・技の効果に掛ける
+  ASSIST_HP_MULT: [0.49, 0.7, 0.98, 0.98], // アシストの最大HPの倍率（強さ ★〜★★★★。攻撃・技は POWER_MULT のまま。tune8b 1章）
   ASSIST: {
     hp: 5, speed: 0.5, scale: 2, max: 1, // scale: 表示倍率（DOT_SCALE に対する倍率。大将と同じ）、max: 各陣営で同時に出せる数（超える召喚は今のアシストの強化になる）
     units: {
       kurono: { name: '玄野武宏', sense: 200, every: 6, r: 128, warn: 1, dmg: 40 }, // 周囲に敵がいるとき、自分中心の範囲攻撃（warn 秒の予告のあと）
       shirakami: { name: '白上虎太郎', sense: 200, every: 6, heal: 30, boost: 1.1, dur: 4 }, // 周囲に味方がいるとき、周囲の味方と自分を回復＋移動速度上昇
       aoyama: { name: '青山龍星', sense: 250, every: 6, r: 64, warn: 1, dmg: 50 }, // 周囲に敵がいるとき、一番近い敵の位置に範囲攻撃（予告の位置は発動時点で固定）
-      ritsu: { name: '波音リツ', sense: 200, every: 6, r: 128, warn: 1, dmg: 30, push: 60, hpMult: 2, speedMult: 0.5, heavy: true }, // 周囲に敵がいるとき、自分中心の吹雪（warn 秒の予告のあと。ダメージ＋外向きに push はじく。はじく距離は強さを掛けない）。hpMult・speedMult: HP・移動速度の倍率（他のアシストに対する）。heavy: はじかれない（めたんのドリルは逆にめたんをはじく）
+      ritsu: { name: '波音リツ', sense: 200, every: 6, r: 128, warn: 1, dmg: 30, push: 60, hpMult: 1.6, speedMult: 0.5, heavy: true }, // 周囲に敵がいるとき、自分中心の吹雪（warn 秒の予告のあと。ダメージ＋外向きに push はじく。はじく距離は強さを掛けない）。hpMult・speedMult: HP・移動速度の倍率（他のアシストに対する）。heavy: はじかれない（めたんのドリルは逆にめたんをはじく）
     } as Record<string, any>,
   },
   RECALL_HOLD: 3, // Q をこの秒数押し続けるとリコール（自陣の給湯室へワープ）。溜め中に移動・攻撃（通常攻撃・技）・被弾で中断（溜めは0に戻る）

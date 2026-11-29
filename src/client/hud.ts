@@ -5,11 +5,6 @@ import { powerText, assistText } from '../shared/slot_modern';
 import { ModernFx } from './slot_modern_fx';
 import { type GameScene, $, css16, TEAM_COLOR, TEAM_NAME, setCss, setCls, fx, TACHIE, setText, mapEl, BUFF, CHARS, charName, boxes } from './main';
 
-// 善悪ゲージ（fb1128）の見た目の案: 開発版は ?tg=A|B|C（端の扱い）・?tgd=r|l（善の向き）で切り替え
-const TGQ = import.meta.env.DEV ? new URLSearchParams(location.search) : null, TG = { ...C.TOKU_GAUGE, end: TGQ?.get('tg') || C.TOKU_GAUGE.end, dir: TGQ?.get('tgd') || C.TOKU_GAUGE.dir };
-// 徳 → ゲージの振れ（-1〜1。善の向きが +）と、端を超えた分（案 C の数字）
-const gaugeOf = (toku: number) => { const d = (toku - C.TOKU_INIT) / TG.span; return { k: TG.end === 'B' ? Math.tanh(d) : Math.max(-1, Math.min(1, d)), over: Math.abs(d) > 1 ? (Math.abs(d) - 1) * TG.span * Math.sign(d) : 0 }; };
-
 export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: number) {
   const c = css16(TEAM_COLOR[myTeam]), hp: number[] = [], bar = (p: any) => (hp.push(p ? Math.min(1, p.hp / p.maxHp) : 1), '<span class="hp"><i></i></span>'); // HP バーの長さは骨組みと分けて transform で（HP が変わるたびに HTML を作り直さない）
   const rs: string[] = []; // 復活までの秒（数字の要素の文字だけ書く。一覧ごと作り直さない。dom1）
@@ -84,16 +79,14 @@ export function modernHud(sc: GameScene, s: any, t: number, k: number, tm: any, 
   const f = sc.mfx[t]!, m = tm.m, now = performance.now(), fresh = tm !== sc.mfxTm[k]; // fresh: この陣営の値が新しいスナップショットで届いた
   sc.mfxTm[k] = tm;
   if (fresh) {
-    const rf = tm.reflect ? `<span class="rf">反省中×${tm.reflect} +${(C.REFLECT_TOKU * tm.reflect * tm.reflect).toFixed(2)}/秒</span>` : '';
+    const rf = tm.reflect ? `<span class="rf">反省中×${tm.reflect} +${(C.REFLECT_TOKU * tm.reflect * tm.reflect * (tm.half ? C.WIPE.gain : 1)).toFixed(2)}/秒</span>` : ''; // half: 全滅で足した時間の間は半分（fb1128）
     // 善悪ゲージ（fb1128）: 中央（徳 5）から善・悪の向きへ振れる。振れは transform だけ、善・悪の色はクラスを変わる時だけ、文字は変わった時だけ書く
-    const [L, R] = TG.dir === 'r' ? ['悪', '善'] : ['善', '悪'];
-    const html = `<div class="tgr"><span>${L}</span><div class="tg" style="--c:${css16(TEAM_COLOR[t])}"><i></i><b></b></div><span>${R}</span></div><div class="tv"></div>`, g = $(`.tk .s${k} .tkg`); // 骨組みは陣営が変わった時だけ作る
+    const html = `<div class="tgr"><span>悪</span><div class="tg" style="--c:${css16(TEAM_COLOR[t])}"><i></i><b></b></div><span>善</span></div><div class="tv"></div>`, g = $(`.tk .s${k} .tkg`); // 骨組みは陣営が変わった時だけ作る
     if (html !== sc.slotHtml[k]) { sc.slotHtml[k] = html; g.innerHTML = html; }
-    const gv = gaugeOf(tm.toku), fi = g.querySelector<HTMLElement>('.tg i')!;
-    sc.setTf(fi, `scaleX(${(TG.dir === 'r' ? 1 : -1) * gv.k})`);
-    setCls(fi, 'evil', gv.k < 0);
-    const ov = TG.end === 'C' && gv.over ? `<span class="ov">${gv.over > 0 ? '善' : '悪'}+${Math.abs(gv.over).toFixed(1)}</span>` : '';
-    const tv = g.querySelector<HTMLElement>('.tv')!, tvh = `${ov}${rf}`;
+    const gk = Math.max(-1, Math.min(1, (tm.toku - C.TOKU_INIT) / C.TOKU_GAUGE.span)), fi = g.querySelector<HTMLElement>('.tg i')!; // 右が善。端で止める（本人 F7）
+    sc.setTf(fi, `scaleX(${gk})`);
+    setCls(fi, 'evil', gk < 0);
+    const tv = g.querySelector<HTMLElement>('.tv')!, tvh = rf;
     if ((tv as any)._h !== tvh) { (tv as any)._h = tvh; tv.innerHTML = tvh; }
   }
   if (sc.mfxIdleAt[t] && now >= sc.mfxIdleAt[t]) { sc.mfxIdleAt[t] = 0; f.idle(now); }

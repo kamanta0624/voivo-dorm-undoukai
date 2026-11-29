@@ -85,5 +85,13 @@ const mk = (chars: string[][] = [['sayo'], ['sayo']]) => {
   ok('パワーアップ中の相手は今の HP（シールド）だけで判定', canKill(r, A, B));
 }
 
+// tune8b 1章: アシストの最大HP（fb1128 の4と同じタグで出す）
+{
+  const r = mk(), hp = [0, 1, 2, 3].map((tier) => { const a = r.summonAssist(0, tier, 'kurono'); const v = r.maxHp(a); r.players.delete(a.id); return v; });
+  const base = C.PLAYER_HP * C.ASSIST.hp, want = [0.49, 0.7, 0.98, 0.98].map((k) => base * k);
+  const ri = r.summonAssist(1, 3, 'ritsu'), riHp = r.maxHp(ri);
+  ok('tune8b: アシストの最大HPは ★〜★★★★ で 0.49・0.7・0.98・0.98 倍、波音リツはさらに 1.6 倍', hp.every((v, i) => Math.abs(v - want[i]) < 1e-9) && Math.abs(riHp - base * 0.98 * 1.6) < 1e-9, { hp, riHp });
+}
+
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
