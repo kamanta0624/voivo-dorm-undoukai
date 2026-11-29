@@ -79,7 +79,7 @@ function render() {
     });
     return { g, y };
   };
-  const top1 = 4, top2 = top1 + h + tx * 1.5, axis = top2 + h + tx + 6;
+  const top1 = 4 + tx / 2, top2 = top1 + h + tx * 1.5, axis = top2 + h + tx + 6; // tx / 2: 一番上の目盛りの数字（枠の上の端に中心がある）が切れないように（fb1130 N10）
   const p1 = panel(top1, '徳', d.series.toku, -C.RESULT.toku, C.RESULT.toku, (v) => v.toFixed(1)), p2 = panel(top2, '大将HP%', d.series.bossPct, 0, 100, (v) => `${Math.round(v)}%`);
   let svg = p1.g + p2.g;
   const lastMin = Math.floor(sec / 60) * 60, endFar = sec % 60 && x(sec) - x(lastMin) > tx * 3.2; // 終了の時刻は、直前の分の目盛りと重ならない時だけ出す（重なるなら分の目盛りの方を消す）
