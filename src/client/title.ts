@@ -8,6 +8,7 @@ import NAMES from '../shared/player_names.json';
 
 declare const __BUILD__: string;
 declare const __GAME_PORT__: number;
+declare const __TEST_LABEL__: string; // 確認用の版の名前（testlabel1。vite.config.ts の TEST_LABEL。公開版は空）
 const TITLE = 'ブイブイブレイカーズ';
 const STATE_LABEL: Record<string, string> = { waiting: '待機中', full: '満員', playing: '対戦中' };
 
@@ -15,6 +16,7 @@ const STATE_LABEL: Record<string, string> = { waiting: '待機中', full: '満�
 const ver = document.createElement('div');
 ver.id = 'ver';
 ver.textContent = __BUILD__;
+if (__TEST_LABEL__) { const t = document.createElement('b'); t.textContent = ` ${__TEST_LABEL__} テスト用`; t.style.cssText = 'color:#ffe066;font-size:12px'; ver.append(t); } // 確認用の版だけ（testlabel1）
 ver.style.cssText = 'position:fixed;left:2px;bottom:1px;z-index:9999;font:10px monospace;color:#fff8;pointer-events:none';
 document.body.appendChild(ver);
 

@@ -14,7 +14,7 @@ const BUILD = `${hash} ${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate()
 const GAME_PORT = Number(process.env.GAME_PORT) || 2567;
 
 export default defineConfig({
-  define: { __BUILD__: JSON.stringify(BUILD), __GAME_PORT__: GAME_PORT },
+  define: { __BUILD__: JSON.stringify(BUILD), __GAME_PORT__: GAME_PORT, __TEST_LABEL__: JSON.stringify(process.env.TEST_LABEL ?? '') }, // TEST_LABEL: 確認用の版の名前（testlabel1。渡した時だけ左下に「名前 テスト用」。deploy.sh は付いていたら止める）
   plugins: [{ name: 'build-txt', generateBundle() { this.emitFile({ type: 'asset', fileName: 'build.txt', source: BUILD }); } }], // dist/build.txt: 配信中のビルド（サーバーの /status が返し、旧版のクライアントを再読み込みさせる）
   server: {
     watch: { ignored: [`${process.cwd()}/.claude/worktrees/**`, `${process.cwd()}/verify/evidence/**`] }, // この下の worktree と証拠フォルダ（数GB。e2e・録画のたびに増える）を見張らない（worktree のビルド・録画のたびに、main の開発版につないだ端末が読み直されていた。QUEUE 進め方 13）。worktree の中で立てた時は自分のファイルを見張る（**/.claude/worktrees/** だと自分も外れる）

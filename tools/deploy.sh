@@ -27,6 +27,9 @@ git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null || { echo "タグがな�
 # マップチップの元の PNG を公開しない（mapcrypt1。素材は開発側の public/assets/ を写すので、開発側に残っていれば止める）
 [ ! -e "${DEV}/public/assets/mapchip" ] || { echo "中止: ${DEV}/public/assets/mapchip/（マップチップの元の PNG）がある。公開版から取れてしまうので消し、npm run mapchip で包み（public/assets/mapchip.bin）を作る"; exit 1; }
 
+# 確認用の名前（testlabel1。vite が TEST_LABEL を画面の左下に出す）を公開版に入れない
+[ -z "${TEST_LABEL:-}" ] || { echo "中止: TEST_LABEL（確認用の名前）が付いている。公開版に「テスト用」が出るので、外してからもう一度"; exit 1; }
+
 # 0. 負荷の関門（公開側にはまだ何も触らない）
 if [ "${PERFGATE_SKIP:-}" = 1 ]; then echo "関門を飛ばした（PERFGATE_SKIP=1）"
 else
