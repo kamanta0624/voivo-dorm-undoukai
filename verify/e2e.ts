@@ -5,7 +5,7 @@ import { CONFIG as C, wallRects, roomLayout } from '../src/shared/config';
 import { CHARS as DEFS, visionRadius } from '../src/shared/chars';
 import { lineOfSight } from '../src/shared/geom';
 import MAP from '../src/shared/map.json';
-import { OUT, launch, Tab, log, check, failures, sleep } from './lib';
+import { OUT, launch, Tab, log, check, failures, sleep, CLIENT_PORT, RUN } from './lib';
 import CHARS from '../src/shared/chars.json';
 
 
@@ -864,11 +864,55 @@ async function match2() {
   await b.close();
 }
 
+// 試合3（touch1）: スマホ相当（Chromium・タッチ）で、touchmove の取り消しの有無を見る。iPhone は指が 0px でも touchmove を出し、取り消すとその指の click が出ない（Chromium では再現しないので、取り消すかどうかそのものを見る）
+// 押して動く物（button・キャラのカード・組の切り替え・結果画面）の上では取り消さない。ゲームの画面と技のボタンでは今のまま取り消す
+async function match3() {
+  log('=== 試合3: スマホ相当で、押して動く物の上の touchmove を取り消さない（touch1）');
+  const b = await launch();
+  const page = await (await b.newContext({ viewport: { width: 852, height: 393 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true })).newPage();
+  page.on('pageerror', (e) => log('pageerror', 'T', e.message));
+  await page.goto(`http://localhost:${CLIENT_PORT}/?e2e=${RUN}t`); await page.waitForFunction(() => (window as any).snap);
+  // 合成した touchmove（cancelable）を要素に送り、取り消されたか（defaultPrevented）を返す
+  const prevented = (sels: string[]) => page.evaluate((qs) => Object.fromEntries(qs.map((q) => {
+    const el = document.querySelector(q) as HTMLElement | null; if (!el) return [q, null];
+    const r = el.getBoundingClientRect(), t = new Touch({ identifier: 7, target: el, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 });
+    const e = new TouchEvent('touchmove', { cancelable: true, bubbles: true, touches: [t], targetTouches: [t], changedTouches: [t] }); el.dispatchEvent(e); return [q, e.defaultPrevented];
+  })), sels);
+  const want = (r: Record<string, boolean | null>, v: boolean) => Object.entries(r).every(([, x]) => x === v);
+  const coarse = await page.evaluate(() => document.documentElement.classList.contains('touch'));
+  const lobby = await prevented(['#lobby .card', '#okbtn', '#backsel', '#totitle', '#cmbtn', '#sidebtn', '#cvbtn', '#roster']);
+  check('タッチ: キャラ選択のカード・OK?・↩️・タイトルへ・実況・立ち絵・実況者・組の切り替えの上では touchmove を取り消さない', coarse && want(lobby, false), { coarse, lobby });
+  await page.click('.card[data-k="sayo"]'); await page.click('#okbtn'); await page.click('#okbtn');
+  await page.waitForFunction(() => (window as any).snap?.phase !== 'waiting', null, { timeout: 15000 });
+  await page.evaluate(() => (window as any).room.send('e2eSkipIntro')); await page.waitForFunction(() => (window as any).snap?.phase === 'playing', null, { timeout: 15000 });
+  const field = await prevented(['canvas', '#fx .skill', '#fx .mm']), btns = await prevented(['#fx .prbtn', '#fx .rsbtn', '#fx .back', '#fx .totitle']);
+  check('タッチ: ゲームの画面・技のボタン・ミニマップの上では今のまま取り消す', want(field, true), field);
+  check('タッチ: 練習の引き出し・リザルト・戻る・タイトルへ（button）の上では取り消さない', want(btns, false), btns);
+  await page.evaluate(() => (window as any).room.send('e2eTimeLeft', { sec: 0.5 }));
+  await page.waitForFunction(() => (window as any).snap?.phase === 'ended' && getComputedStyle(document.querySelector('#fx .rsbtn')!).display === 'block', null, { timeout: 30000 });
+  await page.tap('#fx .rsbtn'); await page.waitForFunction(() => document.querySelector('#result')?.getAttribute('style')?.includes('block'), null, { timeout: 5000 });
+  const res = await prevented(['#result', '#result .tabs button[data-m="toku"]', '#result .tabs button[data-team]', '#result .x', '#result .tb']);
+  check('タッチ: 結果画面（タブ・閉じる・表）の上では取り消さない', want(res, false), res);
+  await page.tap('#result .tabs button[data-m="toku"]'); await sleep(200);
+  check('タッチ: 結果画面のタブをタップで切り替え', await page.evaluate(() => document.querySelector('#result .tabs button[data-m="toku"]')!.classList.contains('on')));
+  // 結果画面が画面より長い時に指で縦に動かせる（画面を低くして長くする）
+  await page.setViewportSize({ width: 852, height: 140 }); await sleep(500);
+  const sc0 = await page.evaluate(() => { const e = document.querySelector('#result') as HTMLElement; return { h: e.scrollHeight, ch: e.clientHeight, top: e.scrollTop }; });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.synthesizeScrollGesture', { x: 300, y: 30, yDistance: -15, gestureSourceType: 'touch', speed: 300 }); await sleep(600); // 指で下から上へ少しなぞる（y は画面の上の方。下の方は Chromium が範囲外として受け付けない）
+  const top = await page.evaluate(() => (document.querySelector('#result') as HTMLElement).scrollTop);
+  check(`タッチ: 結果画面が画面より長い時は指で縦に動かせる（高さ ${sc0.h}／見える ${sc0.ch}、${sc0.top}→${top}px）`, sc0.h > sc0.ch && top > sc0.top, { sc0, top });
+  await page.evaluate(() => (window as any).room.leave());
+  await b.close();
+}
+
 const which = process.argv[2];
 if (!which || which === '1') await match1();
 mark('試合1 合計');
 if (!which || which === '2') await match2();
 mark('試合2 合計');
+if (!which || which === '3') await match3();
+mark('試合3 合計');
 log(`  [時間] 全体 ${((Date.now() - T0) / 1000).toFixed(0)}秒`);
 log(failures() ? `FAILED ${failures()}` : 'ALL PASS');
 process.exit(failures() ? 1 : 0);

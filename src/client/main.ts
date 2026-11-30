@@ -434,7 +434,8 @@ const AIM_SHORT: Record<string, string> = { nearest: '近い', lowhp: 'HP', boss
 if (TOUCH) {
   document.documentElement.classList.add('touch');
   for (const t of ['gesturestart', 'dblclick', 'contextmenu']) document.addEventListener(t, (e) => e.preventDefault());
-  document.addEventListener('touchmove', (e) => { if (!(e.target as Element).closest?.('#fx .prp, #title')) e.preventDefault(); }, { passive: false }); // キャラ選択も画面内に収めるのでスクロールさせない。練習パネルの中と、タイトル画面（クレジット・更新情報のポップアップを含む）は縦にスクロールできる
+  document.addEventListener('touchmove', (e) => { if (!(e.target as Element).closest?.('#fx .prp, #title, button, #lobby .card, #roster, #result')) e.preventDefault(); }, { passive: false }); // キャラ選択も画面内に収めるのでスクロールさせない。練習パネルの中と、タイトル画面（クレジット・更新情報のポップアップを含む）は縦にスクロールできる
+  // 押して動く物（button・キャラのカード・組の切り替え・結果画面）の上で始まった指は取り消さない: iPhone は指が 0px でも touchmove を出す事があり、取り消すとその指の click が出ない（touch1。touchmove の宛先は指を置いた所の要素）
 }
 // 結果画面の放置の警告（resultidle1）: 結果の画面（#result）を開いていても見えるよう、その上に出す
 const idleWarn = document.createElement('div');
