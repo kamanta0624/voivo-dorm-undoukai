@@ -43,7 +43,8 @@ export const CSS = `
 .mfx-fx{position:absolute;inset:0;pointer-events:none;overflow:hidden;-webkit-mask-size:100% 100%;mask-size:100% 100%}
 .mfx-fx img{position:absolute;image-rendering:pixelated}.mfx-fx .mfx-w{position:absolute}.mfx-fx .mfx-w img{left:0;top:0;width:100%;height:100%}.mfx-fx .mfx-w img+img{animation:mfxwalk ${2000 / 6}ms steps(1,end) infinite}.mfx-fx .mfx-w.ph img+img{animation-delay:-${1000 / 6}ms}@keyframes mfxwalk{50%{opacity:0}}
 .mfx-bang{position:absolute;font:900 16px sans-serif;color:#fff;-webkit-text-stroke:.6px #000;animation:mfxpop .3s ease-out}
-.mfx-bang.rb{color:transparent;background:linear-gradient(90deg,#f33,#fd3,#3f6,#3cf,#a3f);-webkit-background-clip:text;background-clip:text} /* 全回転（7）のちびキャラの「!!」は虹色（fb1130 N3・N9） */
+.mfx-bang.rb{color:transparent;background:linear-gradient(90deg,#f33,#fd3,#3f6,#3cf,#a3f,#f33) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;animation:mfxpop .3s ease-out,mfxrb .8s linear infinite} /* 全回転（7）のちびキャラの「!!」は虹色。色が左から右へ流れる（0.8秒で1周。fb1130 N3・N9・N10） */
+@keyframes mfxrb{from{background-position:200% 0}}
 @keyframes mfxblink{50%{opacity:0}}
 @keyframes mfxflo0{0%{opacity:1}100%{opacity:0}}@keyframes mfxflo1{0%{opacity:1}100%{opacity:0}}
 @keyframes mfxfade{0%,80%{opacity:1}100%{opacity:0}}
