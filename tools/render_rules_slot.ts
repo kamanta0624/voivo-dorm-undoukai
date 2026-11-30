@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { CONFIG as C, slotRate, chanceRate, sevenRate, penaltyRate } from '../src/shared/config';
 
 const FILE = 'public/rules.html', START = '<!-- slot-spec:start -->', END = '<!-- slot-spec:end -->';
-const TOKU = [0, 2.5, 5, 7.5, 9, 10]; // 表に出す徳の代表値
+const TOKU = [0, 2.5, 5, 7.5, 9, 10, 15, 20]; // 表に出す徳の代表値（15・20: 10 を超えると連チャンだけ上がる。fb1130 N15）
 const pct = (x: number) => `${+(x * 100).toFixed(x > 0 && x < 0.01 ? 2 : 1)}%`; // 1%未満は小数2桁、ほかは1桁（末尾の0は付けない）
 
 export function slotSpecHtml() {
@@ -18,8 +18,8 @@ export function slotSpecHtml() {
     </table>
     <p class="note">当たり＝1回転で当たる確率／7＝当たりのうち7（大将の絵柄）になる割合／連チャン＝チャンスアップの抽選が当たる確率（1回ごと）／罰＝1回転で罰の出目が出る確率</p>
     <ul>
-      <li>当たると徳が${-S.winToku}下がる（チャンスアップでは変わらない）</li>
-      <li>チャンスアップ: 当たりのあと最大${S.chance.n}回の抽選。当たるたびに強さが1段上がり、外れたら終わり（確率は当たった時の徳で決まる）</li>
+      <li>当たると徳が${-S.winToku}下がる。徳が${S.chance.cost.from}を超えていると、チャンスアップに通るたびにさらに徳を使う（最大${S.chance.cost.max}）</li>
+      <li>チャンスアップ: 当たりのあと最大${S.chance.n}回の抽選。当たるたびに強さが1段上がり、外れたら終わり（1回目の確率は当たった時の徳で決まる。2回目・3回目は、使った後の徳で決まる）</li>
       <li>当たりの絵柄: 7以外は、${pct(S.assistShare)}でアシスト、残りは組のプレイヤーで等分（アシストが出ていれば、アシストの絵柄はそのアシスト）</li>
       <li>7（大将の絵柄）: 徳${S.seven[0][0]}以上でだけ出る。全員のパワーアップが上がる</li>
       <li>罰（3種から1つ）: 全員に最大HPの${pct(P.dmg)}のダメージ／全員の足が${P.dur}秒 ×${P.slow}／全員の攻撃力が${P.dur}秒 ×${P.weak}</li>
