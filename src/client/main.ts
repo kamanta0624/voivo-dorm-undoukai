@@ -25,6 +25,7 @@ import { sendC2S, type C2S } from '../shared/protocol';
 import { connect, sendInputs } from './net';
 import * as Hud from './hud';
 import { badText } from './badtext';
+import type { BuffSecSt } from './buffsec';
 
 type React = { diffs: string[]; kill: string | null; sad: string | null; relief: string | null; surprise: string | null; angry: string | null; joy: string | null; tap: (string | string[] | null)[]; parts: number[] }; // tap の配列は同じ部位を触るたびに順番に替わる // 余白の立ち絵の反応（react1。chars.json の react）
 type Tachie = { fit?: 'full' | 'knee'; cm?: number; top?: number; foot?: number; base?: number; knee?: number; crate?: number[] }; // 選択画面・余白の立ち絵の出し方（chars.json の tachie。tachie2）
@@ -1254,6 +1255,7 @@ export class GameScene extends Phaser.Scene {
   // 画面上部の一覧（左＝陣営0、右＝陣営1）。どちらもアイコン4つを横並び、反省中はグレー
   // 味方: アイコンの下部に体力バー、反省中は復活までの残り秒数を重ねる。アシストは一番左のアイコンの下に（アイコン＋体力バー）。敵: アイコンだけ
   buffHtml = '';
+  buffSecs: BuffSecSt = new Map(); // バフ欄の項目ごとに最後に出した秒と残り（buff1）
   buffTopOf: string | null = null; // バフ欄の位置を測った時の .r0 の中身
 
 

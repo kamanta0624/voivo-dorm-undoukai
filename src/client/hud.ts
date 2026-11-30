@@ -3,6 +3,7 @@ import { CONFIG as C } from '../shared/config';
 import { BOSS_CHAR } from '../shared/chars';
 import { powerText, assistText } from '../shared/slot_modern';
 import { ModernFx } from './slot_modern_fx';
+import { buffSec, buffSecPrune } from './buffsec';
 import { type GameScene, $, css16, TEAM_COLOR, TEAM_NAME, setCss, setCls, fx, TACHIE, setText, mapEl, BUFF, CHARS, charName, boxes } from './main';
 
 export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: number) {
@@ -23,15 +24,17 @@ export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: numb
 // バフ／デバフ欄（自キャラだけ。常に左上の組のアイコン列の下）: 時間制限つきの状態を名前＋残り秒数で。良い効果は緑、悪い効果は赤。指名手配中は悪行ポイント
 export function buffHud(sc: GameScene, s: any, mine: any, myTeam: number, sinceSnap: number) {
   const items: [string, string, boolean][] = []; // 名前, 値, 良い効果か
+  const seen = new Set<string>(), sec = (key: string, left: number) => (seen.add(key), buffSec(sc.buffSecs, key, left)); // 秒は一度下がったら掛け直し以外で上げない（buff1）
   if (mine?.alive && s.phase === 'playing') {
     for (const [k, v] of Object.entries((s.buffs ?? {}) as Record<string, number>)) {
       const b = BUFF[k], left = v - sinceSnap;
-      if (b && left > 0) items.push([b[0], `${Math.ceil(left)}`, b[1]]);
+      if (b && left > 0) items.push([b[0], `${sec(k, left)}`, b[1]]);
     }
-    if (mine.ult && mine.ult.left !== null && mine.ult.left - sinceSnap > 0) items.push([`パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, `${Math.ceil(mine.ult.left - sinceSnap)}`, true]);
+    if (mine.ult && mine.ult.left !== null && mine.ult.left - sinceSnap > 0) { const n = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`; items.push([n, `${sec(n, mine.ult.left - sinceSnap)}`, true]); }
     if (mine.def) items.push(['防衛', '', true]); // 防衛（時間では消えないので秒は出さない。tune8b R4）
     if (s.teams?.[myTeam]?.wanted === s.me) items.push(['指名手配', `悪行${(mine.bad ?? 0).toFixed(1)}`, false]);
   }
+  buffSecPrune(sc.buffSecs, seen);
   const html = items.map(([n, , good]) => `<span class="${good ? 'good' : 'bad'}"></span>`).join(''); // 骨組みは項目が変わった時だけ作り、文字（名前と秒）は項目ごとに変わった時だけ書く（欄ごと作り直さない。dom1）
   const el = $('.buffs');
   if (html !== sc.buffHtml) { sc.buffHtml = html; el.innerHTML = html; }
