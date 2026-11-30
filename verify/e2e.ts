@@ -592,13 +592,15 @@ async function hanamaruCheck(A: Tab) {
     return false;
   };
   const key = intact(-1) ? 'w' : 's';
-  const cracks = () => A.page.evaluate(() => (window as any).game.scene.scenes[0].cracks.size as number), c0 = await cracks(); // 拳が当たった壁は割れ目の数・壊れた壁の数で見る（拳の芯が触れない壁にも外側が触れれば段階が進む）
+  // 拳が当たった壁は、壁の段階の合計で見る（割れ目のマスごとの段階 1〜2 ＋ 壊れた壁 × WALL_HITS）。無傷→小破・小破→中破・中破→破壊のどれでも 1 増える（拳の芯が触れない壁にも外側が触れれば段階が進む）
+  // 割れ目のマスの数だけで見ると、もう小破の壁が中破に進んだ時に数が増えず落ちていた（testfix1）
+  const cracks = () => A.page.evaluate((h) => { const sc = (window as any).game.scene.scenes[0]; let n = 0; for (const b of sc.cracks.values()) n += Number(b.frame.name); return n + h * (sc.snap?.broken?.length ?? 0); }, C.WALL_HITS), c0 = await cracks();
   await A.page.keyboard.down(key); await sleep(120); await A.page.keyboard.up(key); await A.press('r');
   const f0 = (await A.snap()).e2eFists ?? 0; // 拳はサーバーで出した回数で数える（近い壁に当たると1回の更新の間に消え、スナップショットに載らないことがある）
   const flying = await A.until((x) => (x.e2eFists ?? 0) > f0, 1500), drawn = ((await A.snap()).e2eFists ?? 0) - f0; await A.shot('h1_fist');
   await A.until((x) => !x.ents.some((e: any) => e.kind === 'fist'), 3000); await sleep(200);
   const b1 = (await A.snap()).broken.length, c1 = await cracks(); await A.shot('h2_fist_after');
-  check('花丸パンチ（タメなし）: 拳が前方へ飛び、当たった壁が段階を進める（割れ目が付く。中破だった壁なら壊れてマップに反映）', flying && drawn > 0 && (c1 > c0 || b1 > b0), { drawn, broken: [b0, b1], cracks: [c0, c1] });
+  check('花丸パンチ（タメなし）: 拳が前方へ飛び、当たった壁が段階を進める（割れ目が付く・小破が中破になる。中破だった壁なら壊れてマップに反映）', flying && drawn > 0 && c1 > c0, { drawn, broken: [b0, b1], stages: [c0, c1] });
   // チャージ（aim1: CT 明けから自動）: 頭上のゲージ。最大（25秒分）でフィールドの右クリック長押し→マウスで上へ向けて離すと、溜め（1秒）の後に最大の拳が上へ。
   // レベル2（10秒分）で技ボタン（左クリック）→マウスで左へ向けて離すと、溜め（0.5秒）の後にレベル2の拳が左へ
   // 敵が来にくい自陣の図書室で行う。溜め中に敵 Bot の攻撃で倒されると不発になるので、被弾・撃破で中断された回だけ最大3回やり直す（中断なしの失敗はやり直さない）

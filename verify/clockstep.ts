@@ -25,16 +25,16 @@ function run(stepMs: number) {
   const A = r.players.get('a');
   const tick = () => { mono += TICK; r.clock.tick(); cb(r.clock.deltaTime); }; // Colyseus の setTimestep と同じ
   for (let i = 0; i < 20 * C.TICK_HZ; i++) tick();
-  A.st.clk = { until: r.now + 100, invincible: true }; // 期限の見張り（状態の until は now で比べる。倒されて消えないよう無敵）
+  const clk = { until: r.now + 100, invincible: true }; A.st.clk = clk; // 期限の見張り（状態の until は now で比べる。倒されて消えないよう無敵）。読むのは手元の clk（この時点で倒れていて次の tick で復活すると A.st は作り直されて消えるため。testfix1）
   const shot = r.shoot(A, 'bullet', 0, 1e9, 0); Object.assign(shot, { x: -5000, y: -5000 }); // 弾の見張り: 壁も相手も無い所を右へ飛ぶ
   const ip = new Interp(), LAT = 30; let maxLag = 0, dropped = 0, lastT = -Infinity;
   const feed = () => { if (r.elapsed <= lastT) dropped++; lastT = Math.max(lastT, r.elapsed); ip.push(r.elapsed, mono + LAT, []); const lag = (mono + LAT) / 1000 - r.elapsed - ip.offset!; maxLag = Math.max(maxLag, lag); };
   feed();
   // 段差の前後の1 tick ずつを見る
   const bots = [...r.players.values()].filter((p: any) => p.bot && p.alive && p.recallAt === null);
-  const before = { e: r.elapsed, now: r.now, left: r.timeLeft, rest: A.st.clk.until - r.now, sx: shot.x, bots: new Map(bots.map((p: any) => [p.id, { x: p.x, y: p.y, spd: r.speedOf(p) }])) };
+  const before = { e: r.elapsed, now: r.now, left: r.timeLeft, rest: clk.until - r.now, sx: shot.x, bots: new Map(bots.map((p: any) => [p.id, { x: p.x, y: p.y, spd: r.speedOf(p) }])) };
   wallOff += stepMs; tick(); feed();
-  const de = r.elapsed - before.e, dn = r.now - before.now, dl = before.left - r.timeLeft, dr = before.rest - (A.st.clk.until - r.now), ds = shot.x - before.sx;
+  const de = r.elapsed - before.e, dn = r.now - before.now, dl = before.left - r.timeLeft, dr = before.rest - (clk.until - r.now), ds = shot.x - before.sx;
   let botMax = 0; for (const p of bots) { const b = before.bots.get(p.id)!; if (p.alive && p.recallAt === null) botMax = Math.max(botMax, Math.hypot(p.x - b.x, p.y - b.y) / Math.max(1, b.spd)); } // 1 tick の移動を秒に直した値
   const lim = (TICK / 1000) * 2, name = `${stepMs > 0 ? '進む' : '戻る'}向き（${stepMs / 1000} 秒）`;
   ok(`${name}: elapsed・now は 1 tick 分だけ進む（戻らない・飛ばない）`, de > 0 && de <= lim && dn > 0 && dn <= lim, { elapsed: +de.toFixed(3), now: +dn.toFixed(3) });
