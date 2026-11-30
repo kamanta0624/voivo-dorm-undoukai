@@ -155,14 +155,14 @@ export class ModernFx {
 
   // リーチ演出（sec 秒）。char: リーチの絵柄のキャラ。win: 当否（見た目の差に使う）
   reach(act: string, char: string, sec: number, win: boolean, rb = false) { // rb: 全回転（7）の代わりのちびキャラ（「!!」を虹色に）
-    const el = (html: string, layer = this.normal) => { const d = document.createElement('div'); d.innerHTML = html; const n = d.firstElementChild as HTMLElement; layer.append(n); setTimeout(() => n.remove(), sec * 1000); return n; };
+    const el = (html: string, layer = this.normal, life: number | null = sec) => { const d = document.createElement('div'); d.innerHTML = html; const n = d.firstElementChild as HTMLElement; layer.append(n); if (life !== null) setTimeout(() => n.remove(), life * 1000); return n; }; // life: 消えるまでの秒（null＝呼び出し側で消す）
     // 歩くドット: walk2 の上に walk1 を重ね、上の絵の opacity を CSS の動きで 1/6 秒ごとに切り替える（絵の src を毎回書き換えない。ph: 半コマずらす。dom1）
-    const walker = (k: string, style: string, ph: boolean, layer = this.normal) => el(`<span class="mfx-w${ph ? ' ph' : ''}" style="${style}"><img src="${DOT(k, 'walk2')}"><img src="${DOT(k, 'walk1')}"></span>`, layer);
+    const walker = (k: string, style: string, ph: boolean, layer = this.normal, life: number | null = sec) => el(`<span class="mfx-w${ph ? ' ph' : ''}" style="${style}"><img src="${DOT(k, 'walk2')}"><img src="${DOT(k, 'walk1')}"></span>`, layer, life);
     if (act === 'chibi') { // ちびキャラ: 左下の隅をトコトコ歩いて、止まって何かを見つける
-      const im = walker(char, `left:-34px;top:${H - 44}px;width:32px;height:42px`, false);
+      const im = walker(char, `left:-34px;top:${H - 44}px;width:32px;height:42px`, false, this.normal, null); // ちびキャラは「!!」「?」と一緒に消す（下。fb1130 K4）
       if (rb) im.classList.add('rb'); // 全回転の代わり（verify/perfgate の場面の目印）
       const walk = sec * 0.6, t0 = performance.now();
-      const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang${rb ? ' rb' : ''}" style="left:30px;top:${H - 64}px${rb ? '' : `;color:${win ? '#ffd700' : '#bbb'}`}">${rb ? '<i>!!</i>'.repeat(4) : win ? '!!' : '?'}</span>`); } };
+      const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang${rb ? ' rb' : ''}" style="left:30px;top:${H - 64}px${rb ? '' : `;color:${win ? '#ffd700' : '#bbb'}`}">${rb ? '<i>!!</i>'.repeat(4) : win ? '!!' : '?'}</span>`); setTimeout(() => im.remove(), sec * 1000); } };
       requestAnimationFrame(tick);
     } else if (act === 'fish') { // 魚群: 陣営のキャラの群れが下の端を横切る
       const F = M.fish, t0 = performance.now(), ims = Array.from({ length: F.n }, (_, i) => walker(this.chars[i % this.chars.length], `top:${H - 42 - (i % 2) * 10}px;left:${W + i * F.gap}px;width:32px;height:42px`, i % 2 === 1));
