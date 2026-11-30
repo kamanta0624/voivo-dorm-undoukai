@@ -2,7 +2,7 @@
 import { GameRoom, ROOM_COMBOS, ROOM_DIST, lottery, PERIMETER } from '../src/server/GameRoom';
 import * as OG from '../src/server/outgame';
 import MAP from '../src/shared/map.json';
-import { CONFIG as C, roomLayout, roomKindAt, slotRate, penaltyRate, chanceRate, sevenRate, wallRects, bossIntensity, bodyUp } from '../src/shared/config';
+import { CONFIG as C, roomLayout, roomKindAt, slotRate, penaltyRate, chanceRate, chanceCost, sevenRate, wallRects, bossIntensity, bodyUp } from '../src/shared/config';
 import { slotSpecHtml } from '../tools/render_rules_slot';
 import { CHARS, PICKABLE, E2E_BOTS, visionRadius, eyeRadius, moveWalls, charAtk, aaMode, aaRange, charStats, STAT_STEPS } from '../src/shared/chars';
 import { solarAt } from '../src/server/skills/sora';
@@ -810,6 +810,18 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
     const res = [0, 5, 10].map(reach), want = [0, 5, 10].map((t) => [1, 2, 3].map((k) => chanceRate(t) ** k));
     const rep = [0, 5, 10].map((t, i) => `徳${t}（${(chanceRate(t) * 100).toFixed(0)}%）: L2 ${(res[i][0] * 100).toFixed(1)}%・L3 ${(res[i][1] * 100).toFixed(1)}%・L4 ${(res[i][2] * 100).toFixed(1)}%`);
     ok(`チャンスアップの到達率（各${NB}回）: ${rep.join(' / ')}`, res.every((r, i) => r.every((v, k) => Math.abs(v - want[i][k]) < 0.015)) && res[0][0] < res[1][0] && res[1][0] < res[2][0]);
+  }
+  // 追加抽選の徳の消費（fb1130 K2 案A）: 通るたびに（徳−10）÷2（0〜5）を使い、次は使った後の徳で引く。当選の −2 は最後
+  {
+    const old = (t: number) => { const v = Math.max(0, Math.min(10, t)); return v <= 5 ? 0.2 + 0.03 * v : 0.35 + 0.05 * (v - 5); }; // 前の線（0→20%・5→35%・10→60%、10 で頭打ち）
+    const lo = Array.from({ length: 41 }, (_, i) => i * 0.25);
+    ok('追加抽選: 徳10以下の確率は前と同じ・徳を使わない', lo.every((t) => Math.abs(chanceRate(t) - old(t)) < 1e-12 && chanceCost(t) === 0) && chanceRate(-5) === chanceRate(0));
+    ok('追加抽選: 徳15→75%・20→90%・30→90%（頭打ち）、使う徳は 15→2.5・20→5・30→5', Math.abs(chanceRate(15) - 0.75) < 1e-12 && Math.abs(chanceRate(20) - 0.9) < 1e-12 && chanceRate(30) === chanceRate(20) && chanceCost(15) === 2.5 && chanceCost(20) === 5 && chanceCost(30) === 5);
+    const after = (toku: number, ch = 1) => { q.slotChance = ch; q.teams[0].toku = toku; q.startSpin(0, 'win'); q.now += C.SLOT.spin + 0.01; q.updateSlots(); return q.teams[0].toku; };
+    const got = [5, 10, 15, 20, 30].map(after), want = [5 - 2, 10 - 2, 15 - 2.5 - 1.25 - 0.625 - 2, 20 - 5 - 2.5 - 1.25 - 2, 30 - 5 - 5 - 5 - 2];
+    ok(`追加抽選: 3回とも通した時の徳 5/10/15/20/30 → ${got.join('/')}（徳10以下は当選の −2 だけ）`, got.every((v, i) => Math.abs(v - want[i]) < 1e-9), want);
+    const t1 = after(20, 0); q.slotChance = null;
+    ok('追加抽選: 1回目で外れたら徳は当選の −2 だけ', t1 === 18);
   }
   // 払い出しの対象
   {

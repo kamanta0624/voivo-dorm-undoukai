@@ -217,7 +217,8 @@ export const CONFIG = {
     syms: ['player:0', 'assist:0', 'player:1', 'assist:1', 'player:2', 'assist:2', 'boss', 'assist:3', 'player:3'],
     seven: [[9, 0.03], [10, 0.06]] as number[][], // 当選のうち7（全員レベルアップ・全回転専用）になる割合: [徳, 割合]。間は線形、最初の徳未満は0
     assistShare: 0.5, // 当選がアシストの絵柄になる確率（残りは今いるプレイヤーで等分）。アシストが出ているときはそのアシストの絵柄だけ
-    chance: { n: 3, rate: [[0, 0.2], [5, 0.35], [10, 0.6]] as number[][] }, // チャンスアップ: 当選後に外れるまで最大 n 回の連続抽選。rate: [徳, 当たる確率]（当選時の徳。間は線形補間）。当たるたびに強さ+1（初当たりは1段目）
+    chance: { n: 3, rate: [[0, 0.2], [5, 0.35], [10, 0.6], [20, 0.9]] as number[][], cost: { from: 10, div: 2, max: 5 } }, // チャンスアップ: 当選後に外れるまで最大 n 回の連続抽選。rate: [徳, 当たる確率]（当選時の徳。間は線形補間。最後の徳を超えたら頭打ち）。当たるたびに強さ+1（初当たりは1段目）
+    // cost: 抽選に通るたびに使う徳＝（その時の徳 − from）÷ div（0〜max）。次の抽選は使った後の徳で確率を出す。当選の winToku は最後に引く（fb1130 K2 案A）
     assistHeal: 0.2, // 出ているアシストの絵柄で、レベルが上がらないときの回復（最大HPに対する割合）。上がったときは最大HPの増えた分だけ回復
     // 先バレ: 自分がパワーアップの対象で当たる保留だけ、本人に出す（7 は全員が対象）。miss は外れ側（ほかの保留）で1人ごとに出る固定の確率。徳5・4人のとき信頼度40%になる値
     saki: { win: 0.3, miss: (0.3 * ((0.7 * 0.08 * 0.5) / 4) * 0.6) / (0.4 * (1 - (0.7 * 0.08 * 0.5) / 4)) },
@@ -454,9 +455,9 @@ export const bossIntensity = (t: number, hpRatio: number) => {
   return kt * kh;
 };
 // 徳 → スロットのチャンスアップの当たる確率（SLOT.chance.rate の線形補間）
+export const chanceCost = (toku: number) => { const c = CONFIG.SLOT.chance.cost; return Math.min(c.max, Math.max(0, (toku - c.from) / c.div)); }; // 抽選に通った時に使う徳（fb1130 K2）
 export const chanceRate = (toku0: number) => {
-  const toku = rateToku(toku0);
-  const r = CONFIG.SLOT.chance.rate;
+  const r = CONFIG.SLOT.chance.rate, toku = Math.max(CONFIG.TOKU_MIN, Math.min(r[r.length - 1][0], toku0)); // 0〜最後の徳（20）に収める（fb1130 K2）
   for (let i = 1; i < r.length; i++) if (toku <= r[i][0]) return r[i - 1][1] + ((r[i][1] - r[i - 1][1]) * (toku - r[i - 1][0])) / (r[i][0] - r[i - 1][0]);
   return r[r.length - 1][1];
 };

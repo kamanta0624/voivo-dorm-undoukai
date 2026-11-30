@@ -22,7 +22,7 @@ const mk = (chars: string[][] = [['sayo'], ['sayo']]) => {
   r.teams[1].toku = 9.5; for (let i = 0; i < 20; i++) r.addToku(1, null, 'material');
   ok('徳は 0 を下回る・10 を超える（上限・下限なし）', r.teams[0].toku < 0 && r.teams[1].toku > 10, { t0: r.teams[0].toku, t1: r.teams[1].toku });
   const same = (f: (v: number) => number) => f(-7) === f(0) && f(25) === f(10) && f(5) !== undefined;
-  ok('スロットの確率は 0〜10 に収めた徳で決まる（当たり・罰・チャンス・7）', same(slotRate) && same(penaltyRate) && same(chanceRate) && same(sevenRate), { win: [slotRate(-7), slotRate(0), slotRate(25), slotRate(10)] });
+  ok('スロットの確率は 0〜10 に収めた徳で決まる（当たり・罰・7。チャンスは 0〜20。fb1130 K2）', same(slotRate) && same(penaltyRate) && chanceRate(-7) === chanceRate(0) && chanceRate(25) === chanceRate(20) && same(sevenRate), { win: [slotRate(-7), slotRate(0), slotRate(25), slotRate(10)] });
 }
 
 // 3. 全滅

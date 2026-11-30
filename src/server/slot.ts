@@ -1,5 +1,5 @@
 // スロット（クラシック・モダン）の回転・払い出し・罰・反射（refac2 で GameRoom.ts から切り出し。中身は変えていない）。形は skills と同じ「関数(room, …)」
-import { CONFIG as C, slotRate, penaltyRate, chanceRate, sevenRate } from '../shared/config';
+import { CONFIG as C, slotRate, penaltyRate, chanceRate, chanceCost, sevenRate } from '../shared/config';
 import { BOSS_CHAR } from '../shared/chars';
 import { dress, pick as pickW, type Ev as MEv, type Pay } from '../shared/slot_modern';
 import { type CHold, lottery, pick, type Player, type SlotTarget, type GameRoom } from './GameRoom';
@@ -97,9 +97,8 @@ export function updateSlots(room: GameRoom) {
       room.rec.spin(room, team, sl.win ? 'win' : sl.pen ? 'pen' : 'miss', sl.reels, h?.act ?? null);
       if (sl.pen) { room.penalty(team); sl.holdUntil = room.now + C.SLOT.penHold; return; }
       if (!sl.win) return room.startSpin(team);
-      // チャンスアップ: 外れるまで最大 SLOT.chance.n 回の連続抽選（当選時の徳）。結果は先に決め、カットインで1段ずつ見せて最後に払い出す
-      const rate = room.slotChance ?? chanceRate(t.toku);
-      let top = 0; while (top < C.SLOT.chance.n && Math.random() < rate) top++;
+      // チャンスアップ: 外れるまで最大 SLOT.chance.n 回の連続抽選（1回目は当選時の徳）。通るたびに chanceCost の徳を使い、次は使った後の徳で引く（fb1130 K2）。結果は先に決め、カットインで1段ずつ見せて最後に払い出す
+      let top = 0; while (top < C.SLOT.chance.n && Math.random() < (room.slotChance ?? chanceRate(t.toku))) { top++; t.toku -= chanceCost(t.toku); }
       room.addToku(team, null, 'slot');
       Object.assign(sl, { chain: 1, tier: 0, top: Math.min(top, C.POWER_TAGS.length - 1), payoutAt: room.now });
     }
