@@ -43,8 +43,8 @@ export const CSS = `
 .mfx-fx{position:absolute;inset:0;pointer-events:none;overflow:hidden;-webkit-mask-size:100% 100%;mask-size:100% 100%}
 .mfx-fx img{position:absolute;image-rendering:pixelated}.mfx-fx .mfx-w{position:absolute}.mfx-fx .mfx-w img{left:0;top:0;width:100%;height:100%}.mfx-fx .mfx-w img+img{animation:mfxwalk ${2000 / 6}ms steps(1,end) infinite}.mfx-fx .mfx-w.ph img+img{animation-delay:-${1000 / 6}ms}@keyframes mfxwalk{50%{opacity:0}}
 .mfx-bang{position:absolute;font:900 16px sans-serif;color:#fff;-webkit-text-stroke:.6px #000;animation:mfxpop .3s ease-out}
-.mfx-bang.rb{color:transparent;background:linear-gradient(90deg,#f33,#fd3,#3f6,#3cf,#a3f,#f33) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;animation:mfxpop .3s ease-out,mfxrb .8s linear infinite} /* 全回転（7）のちびキャラの「!!」は虹色。色が左から右へ流れる（0.8秒で1周。fb1130 N3・N9・N10） */
-@keyframes mfxrb{from{background-position:200% 0}}
+.mfx-bang.rb i{font-style:normal;color:transparent;background:linear-gradient(90deg,#f33,#fd3,#3f6,#3cf,#a3f,#f33) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text}.mfx-bang.rb i+i{position:absolute;left:0;top:0}.mfx-bang.rb i:nth-child(2){background-position:150% 0;animation:mfxrb1 .8s linear infinite}.mfx-bang.rb i:nth-child(3){background-position:100% 0;animation:mfxrb2 .8s linear infinite}.mfx-bang.rb i:nth-child(4){background-position:50% 0;animation:mfxrb3 .8s linear infinite} /* 全回転（7）のちびキャラの「!!」は虹色（fb1130 N3・N9）。色を動かす（N10）: 色を1/4周ずつずらした4枚を重ね、上の3枚の opacity だけで順に出して、色が左から右へ流れて見えるようにする（0.8秒で1周。perfgate の定義4: 動かすのは transform・opacity だけ） */
+@keyframes mfxrb1{0%{opacity:0}25%,75%{opacity:1}75.01%,100%{opacity:0}}@keyframes mfxrb2{0%,25%{opacity:0}50%,75%{opacity:1}75.01%,100%{opacity:0}}@keyframes mfxrb3{0%,50%{opacity:0}75%{opacity:1}100%{opacity:0}}
 @keyframes mfxblink{50%{opacity:0}}
 @keyframes mfxflo0{0%{opacity:1}100%{opacity:0}}@keyframes mfxflo1{0%{opacity:1}100%{opacity:0}}
 @keyframes mfxfade{0%,80%{opacity:1}100%{opacity:0}}
@@ -162,7 +162,7 @@ export class ModernFx {
       const im = walker(char, `left:-34px;top:${H - 44}px;width:32px;height:42px`, false);
       if (rb) im.classList.add('rb'); // 全回転の代わり（verify/perfgate の場面の目印）
       const walk = sec * 0.6, t0 = performance.now();
-      const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang${rb ? ' rb' : ''}" style="left:30px;top:${H - 64}px${rb ? '' : `;color:${win ? '#ffd700' : '#bbb'}`}">${win ? '!!' : '?'}</span>`); } };
+      const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang${rb ? ' rb' : ''}" style="left:30px;top:${H - 64}px${rb ? '' : `;color:${win ? '#ffd700' : '#bbb'}`}">${rb ? '<i>!!</i>'.repeat(4) : win ? '!!' : '?'}</span>`); } };
       requestAnimationFrame(tick);
     } else if (act === 'fish') { // 魚群: 陣営のキャラの群れが下の端を横切る
       const F = M.fish, t0 = performance.now(), ims = Array.from({ length: F.n }, (_, i) => walker(this.chars[i % this.chars.length], `top:${H - 42 - (i % 2) * 10}px;left:${W + i * F.gap}px;width:32px;height:42px`, i % 2 === 1));
