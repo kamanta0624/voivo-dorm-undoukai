@@ -658,18 +658,30 @@ export class GameScene extends Phaser.Scene {
     const setW = () => { const c = cards.children; return (c[PICKABLE.length] as HTMLElement).offsetLeft - (c[0] as HTMLElement).offsetLeft; };
     const wrap = () => { const w = setW(), d = !w ? 0 : cards.scrollLeft < w * 0.5 ? w : cards.scrollLeft > w * 1.5 ? -w : 0; cards.scrollLeft += d; return d; };
     this.centerBar = () => { const w = setW(); if (w) { cards.scrollLeft = w; this.centerBar = null; } }; // 最初に表示した時に真ん中の組へ
-    let drag: { x: number; left: number; moved: boolean; id: number } | null = null, dragged = false;
-    cards.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, left: cards.scrollLeft, moved: false, id: e.pointerId }; dragged = false; });
+    // 慣性（cardscroll2）: 離した時の速さ（直近 FLING_WIN ms の指の動き）で流し続け、FLING_TAU ms で 1/e に減らして止める。流れている間も wrap する。流れている最中に置いた指は止めるだけ（タップ扱いにしない）
+    const FLING_WIN = 100, FLING_TAU = 325, FLING_MIN = 0.02; // 減り方は仮置き（本人が iPhone で触って決める）。FLING_MIN: これより遅く（px/ms）なったら止める
+    let fling = 0, flingAt = 0, flingV = 0;
+    const stopFling = () => { const was = !!fling; cancelAnimationFrame(fling); fling = 0; return was; };
+    const flingStep = (t: number) => { const dt = Math.min(50, t - flingAt); flingAt = t; cards.scrollLeft += flingV * dt; wrap(); flingV *= Math.exp(-dt / FLING_TAU); fling = Math.abs(flingV) < FLING_MIN ? 0 : requestAnimationFrame(flingStep); };
+    let drag: { x: number; left: number; moved: boolean; id: number; stopped: boolean; ts: [number, number][] } | null = null, dragged = false;
+    cards.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, left: cards.scrollLeft, moved: false, id: e.pointerId, stopped: stopFling(), ts: [[e.timeStamp, e.clientX]] }; dragged = false; });
     cards.addEventListener('pointermove', (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       if (Math.abs(e.clientX - drag.x) > 6) drag.moved = true;
       if (drag.moved) { cards.scrollLeft = drag.left - (e.clientX - drag.x); drag.left += wrap(); }
+      drag.ts.push([e.timeStamp, e.clientX]); while (drag.ts.length > 2 && e.timeStamp - drag.ts[0][0] > FLING_WIN) drag.ts.shift();
     });
-    const end = () => { if (drag?.moved) dragged = true; drag = null; };
+    const end = (e: PointerEvent) => {
+      if (!drag) return;
+      if (drag.moved || drag.stopped) dragged = true;
+      const ts = drag.ts, [t0, x0] = ts[0], [t1, x1] = ts[ts.length - 1];
+      if (drag.moved && e.type !== 'pointercancel' && e.timeStamp - t1 < FLING_WIN && t1 > t0) { flingV = -(x1 - x0) / (t1 - t0); flingAt = performance.now(); fling = requestAnimationFrame(flingStep); } // 止めてから離した（最後の動きから FLING_WIN ms 以上）時は流さない
+      drag = null;
+    };
     cards.addEventListener('pointerup', end);
     cards.addEventListener('pointercancel', end);
     cards.addEventListener('pointerleave', end);
-    cards.addEventListener('wheel', (e) => { e.preventDefault(); cards.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; wrap(); }, { passive: false });
+    cards.addEventListener('wheel', (e) => { e.preventDefault(); stopFling(); cards.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; wrap(); }, { passive: false });
     // 選択バー: カーソルを乗せる（PC）か1回タップで表示を切り替え、表示中のキャラをもう一度クリック／タップで OK?
     lobby.querySelectorAll<HTMLElement>('.card').forEach((el) => {
       const k = el.dataset.k!;
