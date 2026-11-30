@@ -345,6 +345,7 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .tk .tg b{position:absolute;left:calc(50% - 1px);top:-2px;bottom:-2px;width:2px;background:#fff} /* 中央（徳 5）の印 */
 
 #fx .tk .tv{color:#fff;font:bold calc(var(--z) * 5.5px) sans-serif;text-shadow:0 0 2px #000,0 0 2px #000}
+#fx .tk .tkg{position:relative}#fx .tk .tv{position:absolute;top:0;white-space:nowrap}#fx .tk .s0 .tv{right:100%}#fx .tk .s1 .tv{left:100%}#fx .tk .s0 .rf{margin:0 .5em 0 0} /* 反省中の文: だいだい組はゲージの左の外、みどり組は右の外。並びの外に置いて、出ても消えてもゲージ・スロットを動かさない（fb1130 N13） */
 #fx .scut{position:absolute;left:0;right:0;top:40%;padding:.4em 0;text-align:center;background:linear-gradient(90deg,transparent,var(--c) 30%,var(--c) 70%,transparent);animation:cutfade var(--d) linear forwards}
 #fx .scut b{display:block;font:900 calc(var(--z) * 22px) sans-serif;color:#ffd700;-webkit-text-stroke:calc(var(--z) * 1px) #000;text-shadow:0 0 8px #000;animation:pop .3s ease-out}
 #fx .scut span{display:block;font:bold calc(var(--z) * 9px) sans-serif;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000}
