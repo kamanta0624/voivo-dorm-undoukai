@@ -45,6 +45,7 @@ export const CSS = `
 .mfx-bang{position:absolute;font:900 16px sans-serif;color:#fff;-webkit-text-stroke:.6px #000;animation:mfxpop .3s ease-out}
 .mfx-bang.rb i{font-style:normal;color:transparent;background:linear-gradient(90deg,#f33,#fd3,#3f6,#3cf,#a3f,#f33) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text}.mfx-bang.rb i+i{position:absolute;left:0;top:0}.mfx-bang.rb i:nth-child(2){background-position:150% 0;animation:mfxrb1 .8s linear infinite}.mfx-bang.rb i:nth-child(3){background-position:100% 0;animation:mfxrb2 .8s linear infinite}.mfx-bang.rb i:nth-child(4){background-position:50% 0;animation:mfxrb3 .8s linear infinite} /* 全回転（7）のちびキャラの「!!」は虹色（fb1130 N3・N9）。色を動かす（N10）: 色を1/4周ずつずらした4枚を重ね、上の3枚の opacity だけで順に出して、色が左から右へ流れて見えるようにする（0.8秒で1周。perfgate の定義4: 動かすのは transform・opacity だけ） */
 @keyframes mfxrb1{0%{opacity:0}25%,75%{opacity:1}75.01%,100%{opacity:0}}@keyframes mfxrb2{0%,25%{opacity:0}50%,75%{opacity:1}75.01%,100%{opacity:0}}@keyframes mfxrb3{0%,50%{opacity:0}75%{opacity:1}100%{opacity:0}}
+.mfx-w.fr img{transform:scaleX(-1)} /* ちびキャラの右向き（左右反転。動かさない指定なので perfgate の定義4に当たらない。fb1130 N15） */
 @keyframes mfxblink{50%{opacity:0}}
 @keyframes mfxflo0{0%{opacity:1}100%{opacity:0}}@keyframes mfxflo1{0%{opacity:1}100%{opacity:0}}
 @keyframes mfxfade{0%,80%{opacity:1}100%{opacity:0}}
@@ -160,6 +161,7 @@ export class ModernFx {
     const walker = (k: string, style: string, ph: boolean, layer = this.normal, life: number | null = sec) => el(`<span class="mfx-w${ph ? ' ph' : ''}" style="${style}"><img src="${DOT(k, 'walk2')}"><img src="${DOT(k, 'walk1')}"></span>`, layer, life);
     if (act === 'chibi') { // ちびキャラ: 左下の隅をトコトコ歩いて、止まって何かを見つける
       const im = walker(char, `left:-34px;top:${H - 44}px;width:32px;height:42px`, false, this.normal, null); // ちびキャラは「!!」「?」と一緒に消す（下。fb1130 K4）
+      im.classList.add('fr'); // 右へ歩くので絵を右向きに（ドット絵は左向き。止まった後の絵も。fb1130 N15）
       if (rb) im.classList.add('rb'); // 全回転の代わり（verify/perfgate の場面の目印）
       const walk = sec * 0.6, t0 = performance.now();
       const tick = () => { const p = (performance.now() - t0) / 1000; if (!im.isConnected) return; if (p < walk) { im.style.transform = `translateX(${(60 * p) / walk}px)`; requestAnimationFrame(tick); } else { im.innerHTML = `<img src="${DOT(char, win ? 'banzai' : 'idle')}">`; el(`<span class="mfx-bang${rb ? ' rb' : ''}" style="left:30px;top:${H - 64}px${rb ? '' : `;color:${win ? '#ffd700' : '#bbb'}`}">${rb ? '<i>!!</i>'.repeat(4) : win ? '!!' : '?'}</span>`); setTimeout(() => im.remove(), sec * 1000); } };
