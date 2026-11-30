@@ -26,6 +26,7 @@ import { connect, sendInputs } from './net';
 import * as Hud from './hud';
 import { badText } from './badtext';
 import type { BuffSecSt } from './buffsec';
+import { skillSec, lobbyText } from './ticks';
 
 type React = { diffs: string[]; kill: string | null; sad: string | null; relief: string | null; surprise: string | null; angry: string | null; joy: string | null; tap: (string | string[] | null)[]; parts: number[] }; // tap の配列は同じ部位を触るたびに順番に替わる // 余白の立ち絵の反応（react1。chars.json の react）
 type Tachie = { fit?: 'full' | 'knee'; cm?: number; top?: number; foot?: number; base?: number; knee?: number; crate?: number[] }; // 選択画面・余白の立ち絵の出し方（chars.json の tachie。tachie2）
@@ -1256,6 +1257,7 @@ export class GameScene extends Phaser.Scene {
   // 味方: アイコンの下部に体力バー、反省中は復活までの残り秒数を重ねる。アシストは一番左のアイコンの下に（アイコン＋体力バー）。敵: アイコンだけ
   buffHtml = '';
   buffSecs: BuffSecSt = new Map(); // バフ欄の項目ごとに最後に出した秒と残り（buff1）
+  tickSt: Record<'rs' | 'sk' | 'end' | 'cnt' | 'lobby', BuffSecSt> = { rs: new Map(), sk: new Map(), end: new Map(), cnt: new Map(), lobby: new Map() }; // 数字が見える残り時間の所ごとに最後に出した秒と残り（tick1）
   buffTopOf: string | null = null; // バフ欄の位置を測った時の .r0 の中身
 
 
@@ -1295,7 +1297,7 @@ export class GameScene extends Phaser.Scene {
     if (s.phase !== 'waiting') return;
     this.centerBar?.();
     // 選択猶予の残り秒数（最初の出撃から。全員に出す）
-    const gr = lobby.querySelector<HTMLElement>('.grace')!, gt = s.lobbyLeft == null ? '' : `あと ${Math.ceil(Math.max(0, s.lobbyLeft - (performance.now() - this.snapAt) / 1000))} 秒で出撃`;
+    const gr = lobby.querySelector<HTMLElement>('.grace')!, gt = lobbyText(this.tickSt.lobby, s.lobbyLeft, (performance.now() - this.snapAt) / 1000); // 一度下がったら延びた時以外は上げない（tick1）
     gr.style.display = gt ? 'block' : 'none';
     if (gr.textContent !== gt) gr.textContent = gt;
     const key = JSON.stringify([s.roster, s.me]);
@@ -1779,7 +1781,7 @@ export class GameScene extends Phaser.Scene {
     for (const m of CLIENT_SKILLS) m.frame?.(fxG, time);
     // 技が使える間だけの本人の画面の描画（技ボタンが OK と同じ条件: 試合中・生存・CT明け・技を使えない状態でない）
     const selfView = mine && SELF_VIEW[mine.char];
-    if (selfView && !mine.assist && mine.alive && s.phase === 'playing' && mine.skillCd - sinceSnap <= 0 && !Object.keys(STATUS_VIEW).some((k) => mine.st?.[k] && STATUS_VIEW[k].hud))
+    if (selfView && !mine.assist && mine.alive && s.phase === 'playing' && skillSec(this.tickSt.sk, mine.char, Math.max(0, mine.skillCd - sinceSnap)) === 0 && !Object.keys(STATUS_VIEW).some((k) => mine.st?.[k] && STATUS_VIEW[k].hud))
       selfView(fxG, { me: this.me, s, myTeam, time, pos: (id: string) => this.interp.at(id, now) });
     this.aimArrow(fxG, mine);
     for (const kind in ENT_VIEW) if (ENT_VIEW[kind].layer === 'fx') for (const e of s.ents) if (e.kind === kind) ENT_VIEW[kind].draw(fxG, e, time, teamColor(e.team), thingPos);
@@ -1872,12 +1874,12 @@ export class GameScene extends Phaser.Scene {
     setCss(skEl, 'display', sk ? 'flex' : 'none');
     setCls(skEl, 'sealed', !!sk && ['waiting', 'intro', 'countdown'].includes(s.phase)); // 封印: 戦闘開始前
     if (sk) {
-      const cd = Math.max(0, mine.skillCd - sinceSnap);
+      const cd = Math.max(0, mine.skillCd - sinceSnap), cs = skillSec(this.tickSt.sk, mine.char, cd); // cs: 数字と OK は一度下がったら技を使った時以外は上げない（tick1）。円の板は cd のまま
       const hud = Object.keys(STATUS_VIEW).map((k) => mine.st?.[k] && STATUS_VIEW[k].hud).find((h) => h); // 技を使えない状態の表示
       setText($('.skill .sn'), sk.name);
-      setText($('.skill b'), hud ? hud : cd > 0 ? String(Math.ceil(cd)) : 'OK');
+      setText($('.skill b'), hud ? hud : cs > 0 ? String(cs) : 'OK');
       { const a = Math.min(360, (cd / sk.ct) * 360), ea = $('.skill .a em'), eb = $('.skill .b em'); this.setTf(ea, `rotate(${Math.min(a, 180)}deg)`); this.setTf(eb, `rotate(${Math.max(0, a - 180)}deg)`); } // 0〜180度は右の板、180〜360度は左の板
-      setCss(skEl, 'border-color', cd > 0 || hud ? '#888' : '#ffe066');
+      setCss(skEl, 'border-color', cs > 0 || hud ? '#888' : '#ffe066');
       // そらのチャージ: 技ボタンのゲージと％（本人だけ。撤退中は0%）。スナップショットの値のまま（間を足すと届いたときに数字が戻ることがある）
       const ch = mine.st?.solarCharge;
       setCls(skEl, 'charge', mine.char === 'sora');

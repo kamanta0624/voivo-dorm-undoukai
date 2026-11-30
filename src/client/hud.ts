@@ -4,20 +4,23 @@ import { BOSS_CHAR } from '../shared/chars';
 import { powerText, assistText } from '../shared/slot_modern';
 import { ModernFx } from './slot_modern_fx';
 import { buffSec, buffSecPrune } from './buffsec';
+import { respawnText, endCount, cntNum } from './ticks';
 import { type GameScene, $, css16, TEAM_COLOR, TEAM_NAME, setCss, setCls, fx, TACHIE, setText, mapEl, BUFF, CHARS, charName, boxes } from './main';
 
 export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: number) {
   const c = css16(TEAM_COLOR[myTeam]), hp: number[] = [], bar = (p: any) => (hp.push(p ? Math.min(1, p.hp / p.maxHp) : 1), '<span class="hp"><i></i></span>'); // HP バーの長さは骨組みと分けて transform で（HP が変わるたびに HTML を作り直さない）
   const rs: string[] = []; // 復活までの秒（数字の要素の文字だけ書く。一覧ごと作り直さない。dom1）
+  const rsSeen = new Set<string>(); // 復活秒は一度下がったら延びた時以外は上げない（tick1）
   const tag = (t: string) => `<em class="pt">${t}</em>`, ut = (r: any) => (r.ult !== null && r.ult !== undefined && r.alive ? tag(C.POWER_TAGS[Math.min(r.ult, C.POWER_TAGS.length - 1)]) : ''); // 強さの札: パワーアップ中は 1〜MAX、アシストは★
   const allies = '<div class="rw">' + s.roster.filter((r: any) => r.team === myTeam).map((r: any) => {
     const p = s.players.find((q: any) => q.id === r.id), alive = p ? p.alive : r.alive;
-    return `<div class="mem" style="--c:${c}">${sc.icon(r.char, myTeam, !alive)}${alive ? bar(p) : (rs.push(String(Math.max(0, Math.ceil((p?.respawnIn ?? 0) - sinceSnap)))), '<b class="rs"></b>')}${ut(r)}</div>`;
+    return `<div class="mem" style="--c:${c}">${sc.icon(r.char, myTeam, !alive)}${alive ? bar(p) : (rs.push(respawnText(sc.tickSt.rs, rsSeen, r.id, (p?.respawnIn ?? 0) - sinceSnap)), '<b class="rs"></b>')}${ut(r)}</div>`;
   }).join('') + '</div>' + s.players.filter((p: any) => p.assist && p.alive && p.team === myTeam).map((p: any) => `<div class="mem as" style="--c:${c}">${sc.icon(p.char, myTeam)}${bar(p)}${tag(C.ASSIST_TAGS[Math.min(p.tier, C.ASSIST_TAGS.length - 1)])}</div>`).join(''); // アシスト（撃破されたら消える）
   const foes = '<div class="rw">' + s.roster.filter((r: any) => r.team !== myTeam).map((r: any) => `<div class="mem">${sc.icon(r.char, 1 - myTeam, !r.alive)}${ut(r)}</div>`).join('') + '</div>';
   const html = myTeam === 0 ? [allies, foes] : [foes, allies];
   html.forEach((h, k) => { if (h !== sc.rosterHtml[k]) { sc.rosterHtml[k] = h; $(`.r${k}`).innerHTML = h; } });
   $(`.r${myTeam}`).querySelectorAll<HTMLElement>('.hp i').forEach((e, i) => sc.setTf(e, `scaleX(${Math.max(0, hp[i] ?? 1)})`));
+  buffSecPrune(sc.tickSt.rs, rsSeen);
   $(`.r${myTeam}`).querySelectorAll<HTMLElement>('.rs').forEach((e, i) => setText(e, rs[i] ?? ''));
 }
 
@@ -27,10 +30,10 @@ export function buffHud(sc: GameScene, s: any, mine: any, myTeam: number, sinceS
   const seen = new Set<string>(), sec = (key: string, left: number) => (seen.add(key), buffSec(sc.buffSecs, key, left)); // 秒は一度下がったら掛け直し以外で上げない（buff1）
   if (mine?.alive && s.phase === 'playing') {
     for (const [k, v] of Object.entries((s.buffs ?? {}) as Record<string, number>)) {
-      const b = BUFF[k], left = v - sinceSnap;
-      if (b && left > 0) items.push([b[0], `${sec(k, left)}`, b[1]]);
+      const b = BUFF[k], n = b ? sec(k, v - sinceSnap) : 0; // 終わり際も、一度 0 になったら延びた時以外は出し直さない（tick1）
+      if (n > 0) items.push([b[0], `${n}`, b[1]]);
     }
-    if (mine.ult && mine.ult.left !== null && mine.ult.left - sinceSnap > 0) { const n = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`; items.push([n, `${sec(n, mine.ult.left - sinceSnap)}`, true]); }
+    if (mine.ult && mine.ult.left !== null) { const name = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, n = sec(name, mine.ult.left - sinceSnap); if (n > 0) items.push([name, `${n}`, true]); }
     if (mine.def) items.push(['防衛', '', true]); // 防衛（時間では消えないので秒は出さない。tune8b R4）
     if (s.teams?.[myTeam]?.wanted === s.me) items.push(['指名手配', `悪行${(mine.bad ?? 0).toFixed(1)}`, false]);
   }
@@ -185,15 +188,17 @@ export function staging(sc: GameScene, s: any, mine: any, myTeam: number, sinceS
   sc.prevPhase = s.phase;
   sc.prevTimeLeft = s.timeLeft;
   const left = Math.max(0, s.timeLeft - (s.phase === 'playing' ? sinceSnap : 0));
+  const endN = endCount(sc.tickSt.end, s.phase === 'playing', left, C.END_COUNT); // 秒読み・3・2・1 は一度下がったら延びた時以外は上げない（tick1）
+  const cnt = cntNum(sc.tickSt.cnt, s.phase === 'countdown', (s.phaseLeft - sinceSnap) * (C.INTRO_MODE === 'old' ? C.INTRO_SPEED : 1));
   if (s.phase === 'ended') {
     const res = s.winner === 2 ? '引き分け' : !mine ? `${TEAM_NAME[s.winner]}の勝ち` : s.winner === myTeam ? '勝利' : '敗北';
     sc.banner('result', res, `${TEAM_NAME[0]} ${Math.round(s.teams[0].bossHpRatio * 100)}% − ${Math.round(s.teams[1].bossHpRatio * 100)}% ${TEAM_NAME[1]}`, res === '勝利' ? '#ffd040' : res === '敗北' ? '#6aa8ff' : '#fff');
   } else if (s.phase === 'countdown') {
-    const n = Math.max(1, Math.ceil((s.phaseLeft - sinceSnap) * (C.INTRO_MODE === 'old' ? C.INTRO_SPEED : 1))); // 旧開幕は倍速でも 3・2・1、新開幕は実秒数
+    const n = cnt; // 旧開幕は倍速でも 3・2・1、新開幕は実秒数
     sc.banner(`cnt${n}`, String(n), C.INTRO_MODE === 'old' ? '部屋から出られるのは GAME START の後' : '', '#fff');
   } else if (s.phase === 'intro' && sc.introBanner) {
     sc.banner(`intro_${sc.introBanner[0]}`, sc.introBanner[1], '', '#ffe066');
-  } else if (s.phase === 'playing' && left > 0 && left <= C.END_COUNT) sc.banner(`end${Math.ceil(left)}`, String(Math.ceil(left)), '', '#ff8060');
+  } else if (endN) sc.banner(`end${endN}`, String(endN), '', '#ff8060');
   else if (sc.timed && now < sc.timed.until) sc.banner(sc.timed.key, sc.timed.text, sc.timed.sub, sc.timed.color);
   else sc.banner('');
 }
