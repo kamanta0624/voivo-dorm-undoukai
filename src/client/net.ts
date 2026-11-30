@@ -5,6 +5,7 @@ import { BOSS_CHAR } from '../shared/chars';
 import { ClientMeasure } from '../shared/netmeasure';
 import { sendC2S, type Snapshot } from '../shared/protocol';
 import { mergeSnap } from './snapmerge';
+import { resultOpen, setAfterClose } from './result';
 import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary } from './main';
 
 // 接続後: 再接続・切断の扱いと、サーバーからのメッセージの受け取り（refac3 で main.ts の create から切り出し。中身は変えていない）
@@ -24,6 +25,7 @@ export function connect(sc: GameScene) {
       if (code !== CloseCode.CONSENTED) return location.reload();
       sessionStorage.removeItem(tokenKey);
       if (reason === 'kick' || reason === 'ban' || reason === 'idle') sessionStorage.setItem('leaveMsg', reason === 'ban' ? '入室できません' : reason === 'idle' ? '結果画面で時間が切れたので部屋を出ました' : '部屋から外されました'); // idle: 結果画面の放置（resultidle1。再入室できる）
+      if (reason === 'idle' && resultOpen()) { sc.idleLeft = true; setAfterClose(() => location.reload()); return; } // 結果の画面を開いていたら、そのまま見られる。「閉じる」でタイトルへ（result2 S2。部屋とは切れているので再接続しない）
       if (reason === 'kick' || reason === 'ban' || reason === 'idle' || sc.toTitle) location.reload();
     });
     addEventListener('pagehide', () => { sc.finishMeasure(); if (sc.snap?.phase === 'waiting') room.leave(); }); // 待機画面でタブを閉じたら待たせずに抜ける（試合中は再読み込みで戻れるよう再接続を待つ）

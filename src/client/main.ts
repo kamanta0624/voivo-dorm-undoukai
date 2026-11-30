@@ -551,6 +551,7 @@ export class GameScene extends Phaser.Scene {
   lastPhase = ''; // 連戦（リザルト → 待機画面）の検知用
   backSent = false; // リザルトで「戻る」を押したか
   toTitle = false; // 「タイトルへ」を押した（部屋を出たらタイトル画面へ）
+  idleLeft = false; // 結果の画面を開いたまま、時間切れで部屋を出された（result2 S2。結果は見られる。閉じたらタイトルへ）
   practice = false; // 練習の部屋か（スナップショットの practice）
   introCam = false; // 開始演出でカメラを寄せているか
   introCut = ''; // 新開幕: 今映しているカット
@@ -1854,7 +1855,8 @@ export class GameScene extends Phaser.Scene {
     if (s.phase === 'ended' && !this.result && !this.resultAsked) { this.resultAsked = true; if (this.room) sendC2S(this.room, 'resultReq'); } // 保険: ended で結果が無ければ1回だけ求める
     this.resultPh = s.phase;
     setCss($('.rsbtn'), 'display', s.phase === 'ended' && this.result ? 'block' : 'none');
-    setCss(idleWarn, 'display', s.phase === 'ended' && mine && !this.backSent && s.back?.idle !== undefined && s.back.idle - sinceSnap <= C.RESULT_IDLE_SEC - C.RESULT_WARN_SEC ? 'block' : 'none'); // 押していない本人だけ（押したら消える。書くのは出す時と消す時だけ）
+    { const wt = resultOpen() ? '10秒後に部屋から出ます（結果は見られます）' : '10秒後ロビーに戻ります'; if (idleWarn.textContent !== wt) idleWarn.textContent = wt; } // 結果の画面を開いている人には、出された後も結果が見られる事を書く（result2 S2）
+    setCss(idleWarn, 'display', !this.idleLeft && s.phase === 'ended' && mine && !this.backSent && s.back?.idle !== undefined && s.back.idle - sinceSnap <= C.RESULT_IDLE_SEC - C.RESULT_WARN_SEC ? 'block' : 'none'); // 押していない本人だけ（押したら消える。書くのは出す時と消す時だけ）
     if (s.back) { const t = this.backSent ? `待機中 ${s.back.n}/${s.back.total}` : `戻る（${s.back.n}/${s.back.total}）`; if (back.textContent !== t) back.textContent = t; back.disabled = this.backSent; }
     Hud.rosterHud(this, s, myTeam, sinceSnap);
     Hud.buffHud(this, s, mine, myTeam, sinceSnap);

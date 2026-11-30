@@ -40,7 +40,9 @@ document.body.append(el);
 
 let data: any = null, opt: Opt | null = null, team = 0, metric: 'boss' | 'toku' = 'boss';
 export const resultOpen = () => el.style.display === 'block';
-export function closeResult() { el.style.display = 'none'; }
+let afterClose: (() => void) | null = null; // 閉じた後にする事（時間切れで部屋を出された後は、閉じたらタイトルへ。result2 S2）
+export const setAfterClose = (f: (() => void) | null) => { afterClose = f; };
+export function closeResult() { el.style.display = 'none'; afterClose?.(); }
 export function openResult(d: any, o: Opt) {
   data = d; opt = o; team = o.myTeam ?? 0; metric = 'boss';
   el.style.display = 'block';
