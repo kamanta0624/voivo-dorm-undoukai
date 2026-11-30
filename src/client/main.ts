@@ -24,6 +24,7 @@ import { powerText, assistText } from '../shared/slot_modern';
 import { sendC2S, type C2S } from '../shared/protocol';
 import { connect, sendInputs } from './net';
 import * as Hud from './hud';
+import { badText } from './badtext';
 
 type React = { diffs: string[]; kill: string | null; sad: string | null; relief: string | null; surprise: string | null; angry: string | null; joy: string | null; tap: (string | string[] | null)[]; parts: number[] }; // tap の配列は同じ部位を触るたびに順番に替わる // 余白の立ち絵の反応（react1。chars.json の react）
 type Tachie = { fit?: 'full' | 'knee'; cm?: number; top?: number; foot?: number; base?: number; knee?: number; crate?: number[] }; // 選択画面・余白の立ち絵の出し方（chars.json の tachie。tachie2）
@@ -500,6 +501,7 @@ export class GameScene extends Phaser.Scene {
   aimFrom: { mouse: { x: number; y: number } | null; touch: { id: number; x: number; y: number; nx: number; ny: number } | null } | null = null; // 技の矢印を出した時のマウスの位置・技ボタンに触れた指（nx,ny: 今の位置）
   mmHeld = false; // 直前のフレームでミニマップの視点だった（離したら即座に自キャラへ戻す）
   koedBy: { kc: string | null; how: string } | null = null; // 自分を倒した相手と手段
+  badSt = { s: null as string | null, at: 0 }; // 自分の欄の悪行の数字に最後に書いた文字と時刻（fb1130 N16）
   pops: { el: HTMLElement; x: number; y: number; until: number }[] = [];
   finKey = ''; // 決着演出の表示中の段（変わったときだけ作り直す）
   centerBar: (() => void) | null = null; // 選択バーを真ん中の組へ（最初に表示した時だけ）
@@ -1936,7 +1938,7 @@ export class GameScene extends Phaser.Scene {
     setCss(meP, 'display', mine && s.phase !== 'waiting' ? 'block' : 'none');
     if (mine) {
       setText($('.me .hp b'), String(Math.max(0, Math.ceil(this.interp.hpAt(mine.id, now) ?? mine.hp)))); // 描く時刻の HP（頭上の HP バーと同じ）
-      this.setTf($('.me .bd i'), `scaleX(${Math.min(1, mine.bad / C.HUD_BAD_MAX)})`); setText($('.me .bd span'), `悪行 ${mine.bad.toFixed(1)}`);
+      this.setTf($('.me .bd i'), `scaleX(${Math.min(1, mine.bad / C.HUD_BAD_MAX)})`); { const bt = badText(this.badSt, mine.bad, !mine.alive, now); if (bt !== null) setText($('.me .bd span'), bt); } // 反省中は毎秒1回まで（fb1130 N16）
       setText($('.me .nm'), meR?.name ?? '');
       setCls(meP, 'wanted', s.teams[myTeam]?.wanted === mine.id);
     }
