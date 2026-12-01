@@ -19,6 +19,7 @@ export type C2S = {
   unpick: void;
   team: { team: number };
   pr: { op: string; [k: string]: unknown };
+  drill: { op: 'swap' | 'foe'; macro?: string }; // 演習戦の待機画面（drill1）
 };
 
 const obj = (m: unknown): m is Record<string, unknown> => typeof m === 'object' && m !== null && !Array.isArray(m);
@@ -48,6 +49,7 @@ export const CHECK: { [K in keyof C2S]: (m: unknown) => boolean } = {
   unpick: none,
   team: (m) => obj(m) && (m.team === 0 || m.team === 1),
   pr: (m) => obj(m) && str(m.op),
+  drill: (m) => obj(m) && (m.op === 'swap' || (m.op === 'foe' && str(m.macro, 16))),
 };
 // e2e のフック（E2E_HOOKS のときだけある）: オブジェクトか無し
 export const checkE2e = (m: unknown) => m === undefined || obj(m);
@@ -79,6 +81,7 @@ export const SNAP_PKEEP = ['char', 'team', 'bot', 'assist', 'tier', 'maxHp', 'cd
 export const SNAP_FOE_DROP = ['rage', 'bad', 'cd', 'cdMax', 'ack', 'cage', 'spd', 'aim', 'tgt', 'skillCd', 'still', 'lock', 'stunned', 'respawnIn', 'recall'] as const; // recall: クライアントは敵の溜めを描いていない（noon1）
 export type Snapshot = {
   practice?: { mode: string; lv: number[]; foe: string | null };
+  drill?: { human: number; foe: string }; // 演習戦（drill1）: 人間の組と相手 Bot の作戦
   e2eFists?: number;
   spec?: { view: View | null; focus: unknown; abandon: number | null };
   netMeasure: number; me: string | null; t: number;

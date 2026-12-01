@@ -89,10 +89,16 @@ export const HANDLERS = {
   // 待機画面で陣営を移る（満員なら移れない）
   team: (room: GameRoom, client: Client, m: { team: number }) => {
     const p = room.players.get(room.owners.get(client.sessionId) ?? '');
-    if (!p || room.phase !== 'waiting' || room.sortieLeft !== null || (m.team !== 0 && m.team !== 1) || p.team === m.team) return;
+    if (!p || room.drill || room.phase !== 'waiting' || room.sortieLeft !== null || (m.team !== 0 && m.team !== 1) || p.team === m.team) return; // 演習戦は1人ずつは移れない（入れ替えだけ）
     if ([...room.players.values()].filter((q) => q.team === m.team).length >= C.TEAM_SIZE) return;
     room.players.delete(p.id);
     room.addPlayer(p.id, m.team, false).char = p.char;
+  },
+  // 演習戦（drill1）の待機画面: 入れ替え（op 'swap'）・相手 Bot の作戦（op 'foe'、macro は DRILL_MACROS のキー）。参加者なら誰が押してもよい
+  drill: (room: GameRoom, client: Client, m: { op: string; macro?: string }) => {
+    if (!room.drill || room.phase !== 'waiting' || room.sortieLeft !== null || !room.players.has(room.owners.get(client.sessionId) ?? '')) return;
+    if (m.op === 'swap') room.drillSwap();
+    if (m.op === 'foe' && typeof m.macro === 'string' && Object.hasOwn(C.DRILL_MACROS, m.macro)) room.drillFoe = m.macro;
   },
   // 練習の部屋の操作（練習パネル）: 相手の差し替え・相手の動き・パワーアップのレベル・アシスト召喚・大将の全快・選択画面へ
   pr: (room: GameRoom, client: Client, m: any) => {

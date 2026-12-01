@@ -44,7 +44,7 @@ export function checkBack(room: GameRoom) {
 export function promoteSpectators(room: GameRoom) {
   for (const c of room.clients) {
     if (room.owners.has(c.sessionId)) continue;
-    if (room.players.size >= C.TEAM_SIZE * 2 || (room.pub && room.humanCount() >= C.ROOM_FULL)) break;
+    if (room.players.size >= C.TEAM_SIZE * 2 || (room.pub && room.humanCount() >= C.ROOM_FULL) || drillFull(room)) break;
     joinPlayer(room, c, room.specName.get(c.sessionId));
   }
   room.abandonLeft = null;
@@ -54,11 +54,22 @@ export function promoteSpectators(room: GameRoom) {
 export function joinPlayer(room: GameRoom, client: Client, name?: string) {
   const counts = [0, 0];
   room.players.forEach((p) => counts[p.team]++);
-  const p = room.addPlayer(client.sessionId, counts[0] <= counts[1] ? 0 : 1, false);
+  const p = room.addPlayer(client.sessionId, room.drill ? room.drillHuman : counts[0] <= counts[1] ? 0 : 1, false); // 演習戦は人間の組へ
   const base = OG.cleanName(name) ?? OG.randomName(); // 本人が入力した名前（空・長すぎる時は自動の名前）。同じ部屋で重なったら末尾に番号
   Object.assign(p, { name: OG.uniqueName(base, [...room.players.values()].filter((q) => q !== p).map((q) => q.name ?? '')), ip: client.auth?.ip, bid: client.auth?.bid });
   room.owners.set(client.sessionId, client.sessionId);
   room.specName.delete(client.sessionId); room.specView.delete(client.sessionId);
+}
+
+// 演習戦（drill1）: 人間の組が TEAM_SIZE 人に達した（超えた人は観戦）
+export function drillFull(room: GameRoom) { return room.drill && [...room.players.values()].filter((p) => p.team === room.drillHuman).length >= C.TEAM_SIZE; }
+
+// 演習戦: 入れ替え（人間全員を反対の組へ。キャラ・名前はそのまま、出撃は外れる）
+export function drillSwap(room: GameRoom) {
+  const hs = [...room.players.values()].filter((p) => !p.bot);
+  room.drillHuman = 1 - room.drillHuman;
+  for (const h of hs) room.players.delete(h.id);
+  for (const h of hs) Object.assign(room.addPlayer(h.id, room.drillHuman, false), { char: h.char, name: h.name, ip: h.ip, bid: h.bid });
 }
 
 // 観戦者の数（owners にない client）
@@ -126,6 +137,7 @@ export function onAuth(room: GameRoom, _client: Client, options: any, ctx?: { ip
   if (room.practice && room.humanCount() >= 1) throw new ServerError(4409, 'この部屋には入れません'); // 練習の部屋は作った本人だけ
   if (room.pub && room.phase !== 'waiting' && spectators(room) >= C.SPECTATOR_MAX) throw new ServerError(4429, '観戦席が満員です'); // 対戦中は観戦で入る
   if (room.pub && room.phase === 'waiting' && room.humanCount() >= C.ROOM_FULL) throw new ServerError(4429, 'この部屋は満員です');
+  if (room.pub && room.phase === 'waiting' && drillFull(room) && spectators(room) >= C.SPECTATOR_MAX) throw new ServerError(4429, 'この部屋は満員です'); // 演習戦: 人間の組が埋まったら観戦で入る（観戦席が満員なら断る）
   return { ip, bid };
 }
 
@@ -133,7 +145,7 @@ export function onJoin(room: GameRoom, client: Client, options?: { name?: string
   room.crackSent.delete(client.sessionId); room.snapSent.delete(client.sessionId); // 壁の段階・スナップショットの差分は最初から送る
   if (room.phase === 'playing') room.measure?.client(client.sessionId);
   if (room.phase === 'waiting') {
-    if (room.players.size >= C.TEAM_SIZE * 2) { room.specName.set(client.sessionId, options?.name ?? ''); return; } // 観戦
+    if (room.players.size >= C.TEAM_SIZE * 2 || drillFull(room)) { room.specName.set(client.sessionId, options?.name ?? ''); return; } // 観戦
     joinPlayer(room, client, options?.name);
     if (room.practice) room.lock(); // 練習の部屋は本人だけ
   } else if (room.pub) {
@@ -142,7 +154,7 @@ export function onJoin(room: GameRoom, client: Client, options?: { name?: string
     // 人間の少ない陣営のBotと入れ替わる。Botがいなければ観戦
     const humans = [0, 0];
     room.players.forEach((p) => { if (!p.bot) humans[p.team]++; });
-    const team = humans[0] <= humans[1] ? 0 : 1;
+    const team = room.drill ? room.drillHuman : humans[0] <= humans[1] ? 0 : 1;
     const bot = [...room.players.values()].find((p) => p.team === team && p.bot && !p.assist && !room.dropped.has(p.id));
     if (bot) {
       bot.bot = false;
@@ -185,5 +197,6 @@ export function onLeave(room: GameRoom, client: Client) {
     }
   }
   // 常設の部屋: 人間が誰もいなくなったら（再接続待ちもなし）、試合を打ち切って待機に戻す
+  if (room.drill && !room.clients.length && !room.dropped.size) { room.drillHuman = 0; room.drillFoe = 'std'; } // 演習戦: 空になったら だいだい・バランスに戻す（下で待機に戻す時も同じ）
   if (room.pub && room.phase !== 'waiting' && !room.clients.length && !room.dropped.size) { if (room.measure && room.startedAt) room.writeLog('disconnect'); room.players.clear(); room.setup(); room.lobbyLeft = null; room.unlock(); }
 }

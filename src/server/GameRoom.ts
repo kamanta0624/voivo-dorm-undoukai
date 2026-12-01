@@ -132,6 +132,7 @@ export class GameRoom extends Room {
   static sealed = false; // 常設の部屋を作り終えたら true（以後は e2e の部屋しか作らせない。src/server/index.ts）
   pub = false; // 常設の部屋（タイトルの一覧に出る。e2e の部屋は false）
   practice = false; // 練習の部屋（handoff_practice1）: 本人1人 vs 相手1体（id 'foe'）。一覧・/status に出ない。時間無制限・スロットなし・即復活・大将は HP1 で止まる・資材/ご飯/コバコ/実況なし
+  drill = false; drillHuman = 0; drillFoe = 'std'; // 演習戦（drill1）: 人間は全員 drillHuman の組、相手の組は Bot 固定で作戦（マクロ）は drillFoe。部屋が空になったら 0・std に戻す
   foeMode: 'stand' | 'passive' | 'bot' = 'bot'; // 練習の相手の動き: 棒立ち／攻撃なし（移動は Bot どおり）／通常の Bot
   now = 0;
   private _phase: 'waiting' | 'intro' | 'countdown' | 'playing' | 'finale' | 'ended' = 'waiting';
@@ -237,10 +238,11 @@ export class GameRoom extends Room {
   }
 
   // 現在の試合: 中央からの経路距離の合計が上限以下になる組み合わせから選ぶ
-  onCreate(options?: { e2e?: string; practice?: boolean }) {
+  onCreate(options?: { e2e?: string; practice?: boolean; drill?: boolean }) {
     if (options?.e2e && !process.env.E2E_HOOKS && !process.env.E2E_ROOMS) throw new ServerError(4403, 'e2e の部屋は作れません'); // e2e の部屋は E2E_HOOKS のサーバーだけ（sec1）。E2E_ROOMS: 部屋を作れるだけで検証用の操作・Bot の固定編成は無し（tools/loadtest.ts の子のサーバー）
     this.practice = !!options?.practice && !options?.e2e;
     this.pub = !options?.e2e && !this.practice;
+    this.drill = !!options?.drill && !this.practice;
     if (this.practice && [...GameRoom.live].filter((r) => r.practice).length >= C.PRACTICE_ROOMS) throw new ServerError(4429, '練習の部屋がいっぱいです。しばらくしてから試してください');
     if (this.pub && GameRoom.sealed) throw new Error('常設の部屋は増やせない');
     if (this.pub) this.autoDispose = false; // 空になっても残す
@@ -346,10 +348,12 @@ export class GameRoom extends Room {
 
   practicePower(q: Player, d: 1 | -1) { return Lobby.practicePower(this, q, d); } // 中身は lobby.ts（refac2）
 
+  drillSwap() { return Lobby.drillSwap(this); } // 中身は lobby.ts
   practiceBack() { return Lobby.practiceBack(this); } // 中身は lobby.ts（refac2）
 
   startMatch() {
     this.lobbyLeft = null;
+    if (this.drill) { this.macros[this.drillHuman] = 'std'; this.macros[1 - this.drillHuman] = this.drillFoe; } // 演習戦: 人間側の空き枠の Bot は std、相手の組は選んだ作戦
     for (let t = 0; t < 2; t++) {
       while (!this.practice && [...this.players.values()].filter((p) => p.team === t).length < C.TEAM_SIZE) {
         const b = this.addPlayer(`bot${++this.botSeq}`, t, true);

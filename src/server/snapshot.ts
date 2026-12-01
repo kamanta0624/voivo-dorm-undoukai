@@ -38,6 +38,7 @@ export function sendSnapshots(room: GameRoom) {
     const pr = room.practice ? { mode: room.foeMode, lv: [me?.ult?.tier ?? -1, room.players.get('foe')?.ult?.tier ?? -1], foe: room.players.get('foe')?.char ?? null } : null; // 練習パネルの表示（相手は視界外でも）
     const snap: Snapshot = {
       ...(pr ? { practice: pr } : {}),
+      ...(room.drill ? { drill: { human: room.drillHuman, foe: room.drillFoe } } : {}),
       ...(process.env.E2E_HOOKS && me ? { e2eFists: room.e2eFists.get(me.id) ?? 0 } : {}),
       ...(me ? {} : { spec: { view: sv, focus: room.cm.focus, abandon: room.abandonLeft === null ? null : Math.ceil(room.abandonLeft) } }), // 観戦者: 視点・実況のフォーカス・打ち切りまでの秒数
       netMeasure: room.measure ? room.measureId : 0, me: me?.id ?? null, t: room.elapsed, roster, buffs: me ? buffView(room, me) : null, ...(room.phase === 'intro' ? { introMess: room.introMess } : {}), back: room.phase === 'ended' ? room.backCount() : null, finale: room.finale, lobbyLeft: room.lobbyLeft, sortie: room.sortieLeft, phase: room.phase, phaseLeft: room.phaseLeft, timeLeft: room.timeLeft, winner: room.winner,

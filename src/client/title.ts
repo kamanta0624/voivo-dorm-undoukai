@@ -136,9 +136,10 @@ function showTitle() {
     const n = $('.notice');
     n.hidden = !s.maintenance;
     n.textContent = s.notice;
+    // 常設の部屋は「バトル」、演習戦の部屋（CONFIG.DRILL_ROOM。drill1）は「演習戦」
     // 部屋の一覧の最後に「練習」（同じ形のボタン、色だけ別。fb1124）
     // 対戦中の部屋は「観戦」で入れる（観戦席が満員なら押せない）
-    $('.rooms').innerHTML = s.rooms.map((r: any) => `<button class="room" data-id="${esc(r.id)}" ${s.maintenance || r.state === 'full' || (r.state === 'playing' && r.spec >= r.specMax) ? 'disabled' : ''}><span>部屋${r.no}</span><span>${r.state === 'playing' ? `対戦中・観戦 ${r.spec}/${r.specMax}` : `${STATE_LABEL[r.state]}（${r.humans}/${r.max}）`}</span></button>`).join('')
+    $('.rooms').innerHTML = s.rooms.map((r: any) => `<button class="room" data-id="${esc(r.id)}" ${s.maintenance || r.state === 'full' || (r.state === 'playing' && r.spec >= r.specMax) ? 'disabled' : ''}><span>${r.drill ? '演習戦' : 'バトル'}</span><span>${r.state === 'playing' ? `対戦中・観戦 ${r.spec}/${r.specMax}` : `${STATE_LABEL[r.state]}（${r.humans}/${r.max}）`}</span></button>`).join('')
       + '<button class="room practice"><span>練習</span><span>自分1 vs 相手1</span></button>';
     el.querySelectorAll<HTMLButtonElement>('.room[data-id]').forEach((b) => (b.onclick = () => join(() => client.joinById(b.dataset.id!, { name, bid }))));
     $('.room.practice').onclick = () => join(() => client.create('game', { practice: true, name, bid })); // 練習（handoff_practice1）: 押すたびに本人専用の部屋を作って入る

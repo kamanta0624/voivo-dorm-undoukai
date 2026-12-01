@@ -228,6 +228,9 @@ html.touch #ver{left:calc(env(safe-area-inset-left) + 2px)!important;bottom:calc
 #lobby #roster .row.self .pn{color:#ffe066} /* .me は HUD の自分の情報パネル（#fx .me）と重なるので使わない */
 #lobby #roster .foe{color:#aaa;font-size:calc(var(--z) * 5.5px);margin-top:calc(var(--z) * 2px)}
 #lobby #roster button{font-size:calc(var(--z) * 5.5px);pointer-events:auto}
+#lobby #roster .drill{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--z) * 2px);margin-top:calc(var(--z) * 3px);font-size:calc(var(--z) * 5.5px)}
+#lobby #roster .drill span{margin-left:calc(var(--z) * 3px)}
+#lobby #roster .drill button.on{background:#ffe066;color:#000;font-weight:bold}
 #lobby button.big{position:absolute;z-index:2;border:0;cursor:pointer;font:900 calc(var(--z) * 13px) sans-serif;color:#fff;border-radius:calc(var(--z) * 6px);padding:calc(var(--z) * 3px) calc(var(--z) * 14px)}
 #lobby #okbtn{display:none;left:50%;bottom:5%;transform:translateX(-50%);font-size:calc(var(--z) * 18px);padding:calc(var(--z) * 4px) calc(var(--z) * 30px);background:linear-gradient(#ff9a3c,#e8541e);box-shadow:0 calc(var(--z) * 2px) 0 #8a2a00;-webkit-text-stroke:calc(var(--z) * .4px) #6a1a00}
 #lobby:not(.browse) #okbtn{display:block}
@@ -711,7 +714,12 @@ export class GameScene extends Phaser.Scene {
       hint.querySelector('button')!.onclick = () => { hint.remove(); try { localStorage.setItem('pwaHintClosed', '1'); } catch {} };
       lobby.appendChild(hint);
     }
-    document.getElementById('roster')!.onclick = (e) => { const t = (e.target as HTMLElement).dataset.t; if (t && this.room) sendC2S(this.room, 'team', { team: Number(t) }); };
+    document.getElementById('roster')!.onclick = (e) => {
+      const d = (e.target as HTMLElement).dataset; if (!this.room) return;
+      if (d.t) sendC2S(this.room, 'team', { team: Number(d.t) });
+      if (d.d === 'swap') sendC2S(this.room, 'drill', { op: 'swap' });
+      if (d.m) sendC2S(this.room, 'drill', { op: 'foe', macro: d.m });
+    };
     $('.back').onclick = () => { this.backSent = true; if (this.room) sendC2S(this.room, 'back'); };
     $('.rsbtn').onclick = () => { const s = this.snap, mine = s?.players.find((p: any) => p.id === s.me); if (this.result && s) openResult(this.result, { myTeam: mine ? mine.team : null, title: s.winner === 2 ? '引き分け' : !mine ? `${TEAM_NAME[s.winner]}の勝ち` : s.winner === mine.team ? '勝利' : '敗北', colors: TEAM_COLOR.map(css16), names: TEAM_NAME, players: Object.fromEntries(s.roster.map((r: any) => [r.id, r.bot ? 'Bot' : r.name ?? ''])) }); };
     // タイトルへ（待機画面・結果画面）: 部屋を出る（試合後は Bot が引き継ぐ）
@@ -1314,7 +1322,7 @@ export class GameScene extends Phaser.Scene {
     const gr = lobby.querySelector<HTMLElement>('.grace')!, gt = lobbyText(this.tickSt.lobby, s.lobbyLeft, (performance.now() - this.snapAt) / 1000); // 一度下がったら延びた時以外は上げない（tick1）
     gr.style.display = gt ? 'block' : 'none';
     if (gr.textContent !== gt) gr.textContent = gt;
-    const key = JSON.stringify([s.roster, s.me]);
+    const key = JSON.stringify([s.roster, s.me, s.drill]);
     if (key === this.lobbyKey) return;
     this.lobbyKey = key;
     const me = s.roster.find((r: any) => r.id === s.me), myTeam = me?.team ?? 0;
@@ -1327,10 +1335,13 @@ export class GameScene extends Phaser.Scene {
     const team = (t: number) => {
       const list = s.roster.filter((r: any) => r.team === t), rows = list.map(row);
       while (rows.length < C.TEAM_SIZE) rows.push('<div class="row"><span>（空き: 開始時にBot）</span></div>');
-      const join = me && me.team !== t && list.length < C.TEAM_SIZE ? ` <button data-t="${t}">この陣営に入る</button>` : '';
+      const join = s.drill ? (t === s.drill.human ? '' : ` <small>Bot 固定（${C.DRILL_MACROS[s.drill.foe] ?? ''}）</small>`) // 演習戦: 1人ずつは移れない。相手の組は Bot 固定
+        : me && me.team !== t && list.length < C.TEAM_SIZE ? ` <button data-t="${t}">この陣営に入る</button>` : '';
       return `<b>${TEAM_NAME[t]}</b>${join}${rows.join('')}`;
     };
-    document.getElementById('roster')!.innerHTML = `<div class="tm">${team(myTeam)}</div><div class="tm foe">${team(1 - myTeam)}</div>` + (s.me ? '' : '<div>観戦中</div>');
+    // 演習戦（drill1）: 入れ替え（人間全員が反対の組へ）と相手 Bot の作戦。参加者なら誰が押してもよい（全員に同じ表示）
+    const drill = s.drill && s.me ? `<div class="drill"><button data-d="swap">⇄ 入れ替え</button><span>相手の作戦</span>${Object.entries(C.DRILL_MACROS).map(([k, v]) => `<button data-m="${k}"${k === s.drill.foe ? ' class="on"' : ''}>${v}</button>`).join('')}</div>` : '';
+    document.getElementById('roster')!.innerHTML = `<div class="tm">${team(s.drill ? s.drill.human : myTeam)}</div><div class="tm foe">${team(s.drill ? 1 - s.drill.human : 1 - myTeam)}</div>` + drill + (s.me ? '' : '<div>観戦中</div>');
     this.lobbyRender();
   }
 

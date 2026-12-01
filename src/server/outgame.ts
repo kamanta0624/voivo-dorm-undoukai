@@ -51,7 +51,8 @@ export function status(rooms: GameRoom[]) {
     build: serverBuild(), maintenance: maintenance(), notice: maintenance() ? maintText() : '',
     rooms: rooms.map((r, i) => {
       const humans = r.humanCount();
-      return { id: r.roomId, no: i + 1, state: r.phase !== 'waiting' ? 'playing' : humans >= C.ROOM_FULL ? 'full' : 'waiting', humans, max: C.ROOM_FULL, spec: r.spectators(), specMax: C.SPECTATOR_MAX };
+      const full = r.drill ? humans >= C.TEAM_SIZE && r.spectators() >= C.SPECTATOR_MAX : humans >= C.ROOM_FULL; // 演習戦は人間の組が埋まっても観戦で入れる
+      return { id: r.roomId, no: i + 1, ...(r.drill ? { drill: true } : {}), state: r.phase !== 'waiting' ? 'playing' : full ? 'full' : 'waiting', humans, max: r.drill ? C.TEAM_SIZE : C.ROOM_FULL, spec: r.spectators(), specMax: C.SPECTATOR_MAX };
     }),
   };
 }
