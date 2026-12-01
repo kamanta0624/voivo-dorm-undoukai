@@ -44,7 +44,7 @@ export function startSpin(room: GameRoom, team: number, result?: CHold['outcome'
   const add = room.classicHold(team); sl.holds.push(add);
   for (const c of room.clients) if (add.saki.includes(room.owners.get(c.sessionId) ?? '')) c.send('mslot', { team, type: 'saki' });
   if (result) h = room.classicHold(team, result, act);
-  else if (room.slotMiss && h.outcome !== 'miss') h = room.classicHold(team, 'miss'); // e2e: 技の検証中は外れに固定
+  else if (room.slotMiss && (h.outcome !== 'miss' || h.act)) h = room.classicHold(team, 'miss', null); // e2e: 技の検証中・関門の測定中は、リーチなしの外れに固定（リーチの外れの演出が測る場面に混ざらないように）
   const t = h.target, a = room.teamAssist(team);
   if (t?.kind === 'ult' && !room.players.has(t.id)) h.target = room.slotTarget(team);
   else if (t?.kind === 'assist' && a) t.char = a.char;
