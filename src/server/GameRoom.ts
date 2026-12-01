@@ -1115,9 +1115,11 @@ export class GameRoom extends Room {
     let dmg = base * C.DAMAGE_MULT;
     if (t.k === 'boss' && roleOf(p.char)?.name === 'attacker') dmg *= C.ATTACKER_BOSS_MULT;
     if (aa) this.addFx({ x: t.x, y: t.y, team: t.o.team }, 'sweat', { target: thingId(t) });
+    this.rec.aa = aa; // 試合の記録: 与ダメの内訳（通常攻撃／技。dmglog1）
     if (t.k === 'p') { this.killDef = this.src ? this.src.def : this.defending(p); try { this.damagePlayer(t.o, dmg, p.id, false, aa ? '通常攻撃' : p.assist ? '技' : CHARS[p.char]?.skill.name ?? '技'); } finally { this.killDef = null; } } // killDef: この当たりで倒した時の防衛
     else if (t.k === 'boss') this.damageBoss(t.o, dmg, p);
-    else if (t.k === 'e') { t.o.hp! -= dmg; if (t.o.hp! <= 0) { this.removeEnt(t.o); this.cm.entDown(p, t.o, aa); } }
+    else if (t.k === 'e') { const h = t.o.hp!; t.o.hp! -= dmg; this.rec.ent(p, this.players.get(t.o.owner), Math.min(dmg, Math.max(0, h)), t.o.hp! <= 0); if (t.o.hp! <= 0) { this.removeEnt(t.o); this.cm.entDown(p, t.o, aa); } }
+    this.rec.aa = false;
   }
 
   // 与える側の倍率: パワーアップ（通常攻撃・技。tune8b 2章）・スロットの罰の攻撃力低下・与えるダメージの倍率の状態（ずんだ餅など）。hitThing と倒せる相手のマーク（killmark.ts）が使う

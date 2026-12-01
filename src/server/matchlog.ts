@@ -19,6 +19,8 @@ type CharRec = {
   kills: number; deaths: number; assists: number; assistKills: number; tokuGain: number; tokuLoss: number; bad: number; skills: number; ults: number;
   deathRooms: (string | null)[]; states: Record<string, number>;
   shots: { hit: number; miss: number; wall: number }; // 通常攻撃の弾の結果（当たった／届かずに消えた／壁で止まった）
+  dmgBy: Record<'aa' | 'skill', { char: number; assist: number; boss: number; ent: number }>; // 与ダメの内訳（dmglog1）: 通常攻撃／技（技の置き物・パワーアップ中も同じ）× 相手キャラ／アシスト／大将／技の置き物
+  absorbed: { dmg: number; broken: number }; // 自分の技の置き物（ファンネル等）が敵から受けたダメージと、壊された数（dmglog1）
   series: { bossDmg: number[]; tokuGain: number[]; tokuLoss: number[] }; // 1秒ごと（添字＝試合の秒）
 };
 type Spin = { t: number; team: number; out: 'win' | 'pen' | 'miss'; reels: number[]; act: string | null; sym: { kind: string; char: string | null } | null; tier: number | null; pen: string | null };
@@ -32,6 +34,7 @@ export class MatchRec {
   series = { toku: [] as number[][], bossHp: [] as number[][], bossPct: [] as number[][], assistBossDmg: [[], []] as number[][] };
   botState = new Map<string, string>();
   last: (Spin | null)[] = [null, null];
+  aa = false; // 今の当たりが通常攻撃か（GameRoom.hitThing が入れる。dmgBy の分け方）
   result: any = null;
 
   start(room: any, seed: number | null) {
@@ -43,7 +46,7 @@ export class MatchRec {
   private ch(p: any): CharRec {
     let c = this.chars.get(p.id);
     if (!c) {
-      c = { id: p.id, char: p.char, team: p.team, human: !p.bot, dmg: { char: 0, boss: 0, courier: 0, wall: 0 }, taken: { char: 0, boss: 0, penalty: 0 }, kills: 0, deaths: 0, assists: 0, assistKills: 0, tokuGain: 0, tokuLoss: 0, bad: 0, skills: 0, ults: 0, shots: { hit: 0, miss: 0, wall: 0 }, deathRooms: [], states: Object.fromEntries(BOT_STATES.map((s) => [s, 0])), series: { bossDmg: [], tokuGain: [], tokuLoss: [] } };
+      c = { id: p.id, char: p.char, team: p.team, human: !p.bot, dmg: { char: 0, boss: 0, courier: 0, wall: 0 }, taken: { char: 0, boss: 0, penalty: 0 }, kills: 0, deaths: 0, assists: 0, assistKills: 0, tokuGain: 0, tokuLoss: 0, bad: 0, skills: 0, ults: 0, shots: { hit: 0, miss: 0, wall: 0 }, dmgBy: { aa: { char: 0, assist: 0, boss: 0, ent: 0 }, skill: { char: 0, assist: 0, boss: 0, ent: 0 } }, absorbed: { dmg: 0, broken: 0 }, deathRooms: [], states: Object.fromEntries(BOT_STATES.map((s) => [s, 0])), series: { bossDmg: [], tokuGain: [], tokuLoss: [] } };
       this.chars.set(p.id, c);
     }
     c.char = p.char; if (!p.bot) c.human = true;
@@ -71,7 +74,7 @@ export class MatchRec {
   }
   hurt(v: any, by: any, raw: boolean, dmg: number) {
     if (!this.on || dmg <= 0) return;
-    if (by && !by.assist) this.ch(by).dmg.char += dmg;
+    if (by && !by.assist) { const c = this.ch(by); c.dmg.char += dmg; c.dmgBy[this.aa ? 'aa' : 'skill'][v.assist ? 'assist' : 'char'] += dmg; }
     if (!v.assist) this.ch(v).taken[by ? 'char' : raw ? 'penalty' : 'boss'] += dmg;
   }
   ko(room: any, v: any, killer: any) {
@@ -86,8 +89,14 @@ export class MatchRec {
     if (!this.on) return;
     const s = Math.floor(room.now);
     if (p.assist) add(this.series.assistBossDmg[p.team], s, dmg);
-    else { const c = this.ch(p); c.dmg.boss += dmg; add(c.series.bossDmg, s, dmg); }
+    else { const c = this.ch(p); c.dmg.boss += dmg; c.dmgBy[this.aa ? 'aa' : 'skill'].boss += dmg; add(c.series.bossDmg, s, dmg); }
     if (!p.assist && dmg >= C.BOSS_HP * C.MATCHLOG.bossBig) this.ev(room, p.team, p.char, 'bossBig', String(r1(dmg)));
+  }
+  // 技の置き物への与ダメ（p）と、置き物の持ち主の吸った量（owner）。broken: この当たりで壊れた
+  ent(p: any, owner: any, dmg: number, broken: boolean) {
+    if (!this.on || dmg <= 0) return;
+    if (!p.assist) this.ch(p).dmgBy[this.aa ? 'aa' : 'skill'].ent += dmg;
+    if (owner && !owner.assist) { const a = this.ch(owner).absorbed; a.dmg += dmg; if (broken) a.broken++; }
   }
   courier(room: any, p: any) { if (!this.on || p.assist) return; this.ch(p).dmg.courier++; this.ev(room, p.team, p.char, 'koba', null); }
   // 拾った資材（チームごと）: big＝コバコの資材、back の自陣／敵陣＝裏側の部屋の資材、front＝表側の資材
@@ -125,6 +134,7 @@ export class MatchRec {
     for (const p of room.players.values()) if (!p.assist && room.dropped.has(p.id)) this.ch(p).human = true;
     const chars = [...this.chars.values()].map((c) => ({
       ...c, dmg: { char: r1(c.dmg.char), boss: r1(c.dmg.boss), courier: c.dmg.courier, wall: c.dmg.wall }, taken: { char: r1(c.taken.char), boss: r1(c.taken.boss), penalty: r1(c.taken.penalty) },
+      dmgBy: { aa: Object.fromEntries(Object.entries(c.dmgBy.aa).map(([k, v]) => [k, r1(v)])), skill: Object.fromEntries(Object.entries(c.dmgBy.skill).map(([k, v]) => [k, r1(v)])) }, absorbed: { dmg: r1(c.absorbed.dmg), broken: c.absorbed.broken },
       tokuGain: r1(c.tokuGain), tokuLoss: r1(c.tokuLoss), bad: r1(c.bad), rage: r1(room.players.get(c.id)?.rage ?? 0), phys: room.players.get(c.id)?.phys ?? 'mid', badNow: r1(room.players.get(c.id)?.bad ?? 0),
       states: Object.fromEntries(Object.entries(c.states).map(([k, v]) => [k, r1(v)])),
       series: { bossDmg: c.series.bossDmg.map(r1), tokuGain: c.series.tokuGain.map(r2), tokuLoss: c.series.tokuLoss.map(r2) },
