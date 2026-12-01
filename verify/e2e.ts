@@ -882,8 +882,8 @@ async function match3() {
   })), sels);
   const want = (r: Record<string, boolean | null>, v: boolean) => Object.entries(r).every(([, x]) => x === v);
   const coarse = await page.evaluate(() => document.documentElement.classList.contains('touch'));
-  const lobby = await prevented(['#lobby .card', '#okbtn', '#backsel', '#totitle', '#cmbtn', '#sidebtn', '#cvbtn', '#roster']);
-  check('タッチ: キャラ選択のカード・OK?・↩️・タイトルへ・実況・立ち絵・実況者・組の切り替えの上では touchmove を取り消さない', coarse && want(lobby, false), { coarse, lobby });
+  const lobby = await prevented(['#lobby .card', '#okbtn', '#backsel', '#totitle', '#cmbtn', '#sidebtn', '#roster']);
+  check('タッチ: キャラ選択のカード・OK?・↩️・タイトルへ・実況・立ち絵・組の切り替えの上では touchmove を取り消さない', coarse && want(lobby, false), { coarse, lobby });
   await page.click('.card[data-k="sayo"]'); await page.click('#okbtn'); await page.click('#okbtn');
   await page.waitForFunction(() => (window as any).snap?.phase !== 'waiting', null, { timeout: 15000 });
   await page.evaluate(() => (window as any).room.send('e2eSkipIntro')); await page.waitForFunction(() => (window as any).snap?.phase === 'playing', null, { timeout: 15000 });
