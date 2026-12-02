@@ -513,7 +513,7 @@ console.log('--- リコール・回復・技のCT');
   ok('Bot: HPが減っていなければリコールしない', b2.A.recallAt === null);
   // 技のCT
   const old: Record<string, number> = { hanamaru: 25, sayo: 20, whitecul: 18, aru: 15, bii: 25, metan: 12, ierutan: 20, kiritan: 18, mochiko: 30, zunko: 18 };
-  ok('技のCT: mochiko は旧の0.7倍（30→21秒、tune6）、zunko は旧の2/3、ほかは旧0.4倍', CHARS.mochiko.skill.ct === 21 && Object.entries(old).every(([k, v]) => Math.abs(CHARS[k].skill.ct - (k === 'mochiko' ? v * 0.7 : k === 'zunko' ? (v * 2) / 3 : v * 0.4)) < 1e-9));
+  ok('技のCT: mochiko は旧の0.7倍（30→21秒、tune6）、zunko は旧の2/3、hanamaru は5秒（tune9b）、ほかは旧0.4倍', CHARS.mochiko.skill.ct === 21 && Object.entries(old).every(([k, v]) => Math.abs(CHARS[k].skill.ct - (k === 'mochiko' ? v * 0.7 : k === 'zunko' ? (v * 2) / 3 : k === 'hanamaru' ? 5 : v * 0.4)) < 1e-9));
 }
 
 console.log('--- アシスト召喚の通知');
@@ -2819,6 +2819,39 @@ console.log('--- 単発の出来事の時刻（sync1）');
   const dead = snap?.players.find((p: any) => p.id === 'b');
   ok('ko・kill の at が、倒れた絵が載る最初のスナップショットの t と同じ', ko && kill && snap && ko.at === snap.t && kill.at === snap.t && dead && !dead.alive, { ko: ko?.at, kill: kill?.at, t: snap?.t, alive: dead?.alive });
 }
+
+console.log('--- ユーレイちゃんの Bot（tune9b）');
+{
+  const S = CHARS.yurei.skill;
+  const tickY = (z: any, sec: number, log: string[]) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.botThink(z.A, z.r.obstacles()); z.r.updatePlayers(0.05); z.r.updateEnts(0.05); const st = `${z.A.sk.yu ?? '-'}/${z.r.rec.botState.get('a')}`; if (log[log.length - 1] !== st) { log.push(st); if (st.startsWith('gather') && !z.dAway) z.dAway = z.r.bodyDist({ k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }, z.A.x, z.A.y); } } }; // dAway: 離れ終えて徳回収に移った時の、相手の体までの距離
+  const setup = () => { const z: any = mk('yurei', 'metan'); z.A.bot = true; Object.assign(z.A, { x: 140, y: 320 }); Object.assign(z.B, { x: 140 + 560, y: 320, hp: 9999 }); z.B.st.hold = { until: Infinity, noAttack: true, lock: true, invincible: true }; return z; }; // 間に壁・家具の無い横の通り
+  // 指名手配なし: 見える敵がいなければ作戦に関係なく徳回収
+  const n = setup(); n.r.macros[0] = 'rush'; Object.assign(n.B, { x: -999, y: -999, alive: false, respawnAt: 1e9 }); const ln: string[] = []; tickY(n, 1, ln);
+  ok('指名手配が無く、戦う相手もいない: 作戦（rush）に関係なく徳回収', ln.join() === '-/gather', ln);
+  // 指名手配あり: 向かう（CT 中でも）→ 射程で撃つ → 射程の外まで離れる → 徳回収 → CT が明けたらまた向かう
+  const w = setup(); w.r.teams[1].wanted = 'b'; w.A.skillReadyAt = w.r.now + 1; const lw: string[] = [], d0 = Math.hypot(w.B.x - w.A.x, w.B.y - w.A.y);
+  tickY(w, 0.8, lw); const closer = Math.hypot(w.B.x - w.A.x, w.B.y - w.A.y) < d0 - 50;
+  let shotAt = -1; for (let i = 0; i < 200 && shotAt < 0; i++) { tickY(w, 0.05, lw); if (ents(w.r, 'enma').length) shotAt = w.r.now; }
+  const dShot = w.r.bodyDist({ k: 'p', o: w.B, x: w.B.x, y: w.B.y, r: C.PLAYER_RADIUS }, w.A.x, w.A.y);
+  tickY(w, S.ct + 4, lw); const dAway = w.dAway;
+  const seq = lw.filter((x, i) => i === 0 || x.split('/')[0] !== lw[i - 1].split('/')[0]).map((x) => x.split('/')[0]);
+  ok(`指名手配あり: CT 中でも向かい、射程（${S.range}）で撃ち、射程の外まで離れて徳回収、CT が明けたらまた向かう`, closer && shotAt > 0 && dShot <= S.range && dAway > S.range && seq.slice(0, 4).join() === 'chase,away,gather,chase' && lw.includes('gather/gather'), { closer, dShot, dAway, seq, lw });
+  // 指名手配へ向かう途中でほかの敵が近くに来ても、無視して向かい続ける
+  const ig = setup(); ig.r.teams[1].wanted = 'b'; ig.A.skillReadyAt = ig.r.now + 5;
+  const c = [...ig.r.players.values()].find((q: any) => q.bot && q.team === 1); Object.assign(c, { alive: true, hp: 9999, x: 140 + 60, y: 320 + 40 }); c.st.hold = { until: Infinity, noAttack: true, lock: true };
+  const li: string[] = [], x0 = ig.A.x; tickY(ig, 1.5, li);
+  ok('指名手配へ向かう途中で、ほかの敵が近くにいても無視して指名手配の敵へ向かう', li.every((x) => x === 'chase/fight') && ig.A.goal === 'p:b' && ig.A.x > x0 + 150, { li, goal: ig.A.goal, dx: ig.A.x - x0 });
+  // 指名手配が消えたら普段の動きに戻る
+  w.r.teams[1].wanted = null; const lc: string[] = []; tickY(w, 0.1, lc);
+  ok('指名手配が消えたら普段の動きに戻る（yu なし）', w.A.sk.yu === undefined, lc);
+  // HP が低く脅威がある時は、指名手配より逃げを先にする
+  const lo = setup(); lo.r.teams[1].wanted = 'b'; Object.assign(lo.B, { x: 140 + 150 }); lo.A.hp = 5; lo.A.hitAt = lo.r.now; const ll: string[] = []; tickY(lo, 0.2, ll);
+  ok('HP が低く脅威がある時は、指名手配へ向かわず逃げる', lo.A.sk.yu === undefined && ll.every((x) => x.endsWith('/flee')), ll);
+  // 人間のユーレイちゃんは変わらない（botPlan は Bot だけ）
+  const hu = setup(); hu.A.bot = false; hu.r.teams[1].wanted = 'b'; hu.r.updatePlayers(0.05);
+  ok('人間のユーレイちゃんには Bot の動きが付かない', hu.A.sk.yu === undefined);
+}
+
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

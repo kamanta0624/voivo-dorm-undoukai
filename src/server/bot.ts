@@ -44,7 +44,7 @@ export function botStuck(room: GameRoom, p: Player, fighting: boolean) {
 
 export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   if (p.assist) return room.assistThink(p, obs);
-  if (room.sc[p.team] && !room.sc[p.team]!.abort && room.scThink(p, obs)) return; // マクロ soracannon（botai4）
+  if (room.sc[p.team] && !room.sc[p.team]!.abort && !SKILLS[p.char]?.botRole && room.scThink(p, obs)) return; // マクロ soracannon（botai4）。役割が決まっているキャラ（botRole）は加わらない
   const ph = p.phys ? C.BOT_PHYS[p.phys] : undefined; // フィジカル（中は undefined＝今の値）
   const dist = (o: Pt) => Math.hypot(o.x - p.x, o.y - p.y);
   // 近い順。同じくらい近い候補はランダムに選ぶ。詰まった目的地（penalty）は避ける（全部避けるべきなら避けない）
@@ -81,6 +81,7 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     if (room.now >= p.lowUntil) { p.lowFight = !!enemy && enemy.hp <= p.hp * (ph?.fleeRatio ?? C.BOT_FLEE_RATIO); p.lowUntil = room.now + C.BOT_FLEE_COMMIT; }
     if (!p.lowFight || !enemy) { const r = C.RECALL_ROOMS[p.team]; room.rec.bot(p, 'flee'); return go({ x: r.x + r.w / 2, y: r.y + r.h / 2 }, 'flee'); }
   }
+  if (SKILLS[p.char]?.botPlan?.(room, p, obs)) return; // キャラ専用の動き（ユーレイちゃん: 指名手配の敵へ向かって撃ち、離れる）
   if (enemy) { room.rec.bot(p, 'fight'); return botFight(room, p, enemy, C.PLAYER_RADIUS, obs); }
   if (p.eating) { const f = best(room.items.filter((i) => i.kind === 'heal' && inRect(i.x, i.y, C.RECALL_ROOMS[p.team])), (i) => `item:${i.id}`); if (f) { room.rec.bot(p, 'eat'); return go(f, `item:${f.id}`); } }
   // 2. コバコ: 落とした荷物をすぐ拾える位置にいるときだけ攻撃する
@@ -105,6 +106,7 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     else if (fl.includes('u') && p.ult && !p.ult.pending) role = 'ultraid';
     else if (fl.includes('a') && escorts(room, p.team).includes(p)) role = 'escort';
   }
+  role = SKILLS[p.char]?.botRole ?? role; // 作戦・層に関係ない役割（ユーレイちゃんは徳回収）
   if (role === 'guard') { // 守り: 自陣の大将の近く（defendR 以内）にいる見える敵を迎え撃つ。いなければ大将のそばで待つ
     const own = room.bosses[p.team], d2 = (e: Pt) => Math.hypot(e.x - own.x, e.y - own.y);
     const atk = [...room.players.values()].filter((e) => e.team !== p.team && e.alive && !room.effect(e, 'hidden') && d2(e) <= L.defendR && room.visibleTo(p.team, e.x, e.y, obs)).sort((u, v) => d2(u) - d2(v))[0];

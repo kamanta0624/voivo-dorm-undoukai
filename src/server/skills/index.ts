@@ -28,6 +28,8 @@ export type Skill = {
   ended?(room: GameRoom, p: Player, dt: number): void; // 結果画面の毎tick（見た目だけ）
   attack?(room: GameRoom, p: Player, a: number): boolean; // 通常攻撃（オートアタック）の上書き。true なら通常の攻撃をしない。a: 攻撃の向き
   botMove?(room: GameRoom, p: Player, to: Pt, obs: Rect[]): boolean; // Bot: 見回りの移動中（true なら移動しない）
+  botPlan?(room: GameRoom, p: Player, obs: Rect[]): boolean; // Bot: キャラ専用の動き（帰還・逃げの後、戦闘の前に呼ぶ。true なら以降の動きをしない）
+  botRole?: string; // Bot: 作戦・層に関係なく、戦う相手がいない時の役割をこれにする（ユーレイちゃんの徳回収）
   oneShot?(room: GameRoom, p: Player, t: Player): number; // 倒せる相手のマーク（fb1128）: 技1発の元のダメージ（与える側の倍率・受ける側の軽減の前。killmark.ts が掛ける）。無い技は数えない（通常攻撃だけで判定）
   statuses?: string[]; // この技が付ける状態の key（移動倍率はこの表の順に掛ける）
   ents?: Record<string, EntKind>; // この技が出す場の物の種類
