@@ -70,6 +70,7 @@ export type SnapPlayer = {
   st: Record<string, unknown>; lock: boolean; still: boolean; recall: number | null;
   assist: boolean; tier: number; ult: { tier: number; left: number | null } | null;
   def?: true; // 防衛（本人だけ。tune8b R4）
+  ra?: true; // ロールの条件つきの効果が付いている（本人だけ。role2）
   boost: boolean; slow: boolean; weak: boolean; cdMax: number;
   km?: 0 | 1 | 2 | 3; // 倒せる相手のマーク（敵のプレイヤー・Bot だけ。見ている本人から見た値。0＝お互いに倒せない 1＝倒せる 2＝倒される 3＝お互いに。fb1128）
 };

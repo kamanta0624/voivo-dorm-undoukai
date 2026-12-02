@@ -162,8 +162,10 @@ export const CONFIG = {
   VISION_RADIUS: 300,
   VISION_SCALE: 0.6, // 視界の率: 全キャラ・大将の視界半径（stat.vision・VISION_RADIUS）に掛ける。標準（300）が画面の縦（VIEW_H/2＝180）に収まる値。サーバー・クライアントとも visionRadius 経由で使う
   // ロール固有の効果（キャラの role は chars.ts。HP・攻撃・移動・視界は各キャラの stat）
-  BALANCE_ALONE_RADIUS: 200, // balance: この半径に味方がいないとき被ダメ軽減
-  BALANCE_ALONE_CUT: 0.2,
+  // ロールの条件つきの効果（role2）。数えるのはプレイヤー・Bot だけ（アシスト・大将・コバコは数えない）。距離は体の中心から
+  FIGHTER: { r: 200, foes: 2, cut: 0.1, atk: 1.1 }, // fighter: r 以内に味方がおらず敵が foes 人以上の間、被ダメ ×(1-cut)・与ダメ ×atk
+  SPEED_ROLE: { calm: 5, mult: 1.1 }, // speed: 与ダメ・被ダメ（0でない）から calm 秒たつと移動 ×mult
+  SUPPORT_ROLE: { r: 200, cd: 0.9 }, // support: r 以内に味方が居る間、通常攻撃の間隔 ×cd
   DEFENSE_CUT: 0.2, // defense: 被ダメ軽減
   ATTACKER_BOSS_MULT: 2, // attacker: 大将へのダメージ倍率（技にも掛かる）
   BULLET_SPEED: 600, // 弾・矢の速さ(px/秒)
