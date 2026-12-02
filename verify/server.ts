@@ -214,6 +214,11 @@ console.log('--- 技・壁破壊・照準・Bot');
   ok('壁破壊が視界・経路探索に即反映', !los0 && lineOfSight(200, 512, 200, 582, w.r.walls) && findPath(w.A, { x: 200, y: 582 }, w.r.walls, w.r.walls).length < path0);
   const pe = mk('hanamaru'); Object.assign(pe.A, { x: 248, y: 60, face: -Math.PI / 2 }); pe.A.tgt = null; pe.r.skill('a'); fly(pe.r);
   ok('外周の壁は壊せない（拳は外周の壁に当たると消える）', pe.r.broken.length === 0 && ents(pe.r, 'fist').length === 0);
+  // tune9b: 犬走り（床 y=304〜384、上下とも外周の壁）を壁寄りに撃っても拳が消えずに飛ぶ（芯 core 8。15 の時は壁際30px・0°で約8px、20px寄り・3°で約98pxで消えていた）
+  const inu = (dy: number, deg: number) => { const q = mk('hanamaru'); Object.assign(q.A, { x: 1120, y: 344 - dy, face: -deg * Math.PI / 180 }); q.A.tgt = null; for (const id of q.r.players.keys()) q.r.skillUp(id); q.r.skill('a'); q.r.skillUp('a'); let far = 0; for (let i = 0; i < 200 && ents(q.r, 'fist').length; i++) { far = Math.max(far, ents(q.r, 'fist')[0].x - 1120); upd(q.r, 'fist', 0.05); } return far; };
+  const d1 = inu(30, 0), d2 = inu(20, 3);
+  ok(`犬走りの壁際30px・0°で拳が射程いっぱい飛ぶ（${Math.round(d1)}px）`, d1 >= CHARS.hanamaru.skill.range - 40);
+  ok(`犬走りの20px壁寄り・3°で拳が200px以上飛ぶ（${Math.round(d2)}px）`, d2 >= 200);
   const m = mk('sayo', 'metan'); m.A.aim = 'nearest'; delete m.A.st.test; m.A.bot = true; m.A.dy = 1; m.r.updatePlayers(0.05);
   ok('移動しながら自動攻撃', m.A.y > 900 && m.B.hp < m.r.maxHp(m.B));
 }
