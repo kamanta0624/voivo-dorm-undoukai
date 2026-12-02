@@ -138,8 +138,8 @@ console.log('--- 撃破（GameRoom のフック）');
   const u = got.find((x) => x.s.some((s: any) => s.k === 'kill_normal')); // （ほかのBotは倒してあるので、先に「全員反省中」が入る）
   const pu = got.find((x) => x.s.some((s: any) => s.k.startsWith('pre_'))), uk = (x: any) => x?.s.map((s: any) => s.k);
   ok(`1秒後に単発: 本文＋ファーストキル（1つの発話）。続くセリフが接敵・撃破（優先度 ${C.CM.placeDrop} 以上）なので場所のセリフは捨てる（cm3）`, JSON.stringify(uk(u)) === '["kill_normal","add_first"]' && !pu && got.some((x) => JSON.stringify(uk(x)) === '["engage_1"]'), got.map(uk));
-  const pre = pu.s.find((s: any) => s.k.startsWith('pre_')), kn = u.s.find((s: any) => s.k === 'kill_normal');
-  ok('場所は部屋の id、本文は A=撃破者 B=倒された', pre.a.場所 === roomAt(B.x, B.y) && kn.a.A === 'sayo' && kn.a.B === 'metan');
+  const kn = u.s.find((s: any) => s.k === 'kill_normal');
+  ok('本文は A=撃破者 B=倒された', kn.a.A === 'sayo' && kn.a.B === 'metan');
   ok('座標を送らない', got.every((u) => u.s.every((s: any) => Object.keys(s.a).every((k) => ['A', 'B', 'C', '組', '大将', '助っ人', '技', '場所', 'n', 'm'].includes(k)))));
 }
 {
@@ -248,7 +248,7 @@ console.log('--- 戦闘の検知・合流・まとめ（撃破0）');
   const { r, A, B, keys } = mk('sayo', 'metan');
   r.cm.attn.set('a', 60);
   r.damagePlayer(B, 5, 'a', false, '通常攻撃');
-  ok('フォーカス中の対象が関わる戦闘の開始 → 前置き＋接敵（1対1）', typed(keys(), ['engage_1']), keys());
+  ok(`フォーカス中の対象が関わる戦闘の開始 → 接敵（1対1）だけ。接敵は優先度 ${C.CM.placeDrop} 以上なので場所のセリフは捨てる（cm3）`, JSON.stringify(keys()) === '["engage_1"]', keys());
   ok('戦闘は1つ', r.cm.battles.length === 1);
   r.addPlayer('c', 0, false); const Cc = r.players.get('c'); Object.assign(Cc, { char: 'zunko', x: 1552 - 250, y: 900, alive: true }); Cc.hp = r.maxHp(Cc);
   r.damagePlayer(B, 5, 'c', false, '通常攻撃');
@@ -443,7 +443,7 @@ console.log('--- 3. 前置き');
   (r.cm as any).focusSay(['c'], [{ k: 'engage_1', p: 0, a: { A: 'zunko', B: 'sayo' } }]); // フォーカス外（喋っている間なのでフォーカスは移らない）
   r.cm.attn.set('c', 100);
   for (let i = 0; i < 24; i++) { r.cm.flow(0.05); r.cm.tick(0.05); r.now += 0.05; } // 実況の時計も進める
-  ok('喋り終わってフォーカスが移ると、取ってあった状況のセリフを場所のセリフとまとめて言う', r.cm.focus === 'c' && typed(keys().slice(n0), ['engage_1']), keys().slice(n0));
+  ok('喋り終わってフォーカスが移ると、取ってあった状況のセリフを言う（接敵なので場所のセリフは捨てる。cm3）', r.cm.focus === 'c' && JSON.stringify(keys().slice(n0)) === '["engage_1"]', keys().slice(n0));
 }
 console.log('--- 4. つなぎ（GameRoom）');
 {
