@@ -77,9 +77,8 @@ export const HIT_FX_KIND = (f: any, me: string | null) => f.kind === 'sweat' || 
 const T = MAP.tileSize;
 const MINI = 0.6; // ミニマップ: 1タイルあたりのpx
 const MM_TOP = 86; // ミニマップの上端（論理座標）。右上の顔パネル（みどり組の側）の下
-// 防衛の範囲の床（guard2）: 自陣営のプレイヤーだけに、自陣の大将の部屋＋大将から DEFENSE.r の円を組の色で薄く塗る。案の比較用に ?deffloor=A|B|C（本人が選んだら1つに固める）
-const DEF_FLOOR_STYLE = (import.meta.env.DEV && new URLSearchParams(location.search).get('deffloor')) || 'A';
-const DEF_FLOOR: Record<string, { alpha: number; stripe?: number }> = { A: { alpha: 0.15 }, B: { alpha: 0.3 }, C: { alpha: 0.35, stripe: 10 } }; // stripe: 斜線の間隔(px)
+// 防衛の範囲の床（guard2）: 自陣営のプレイヤーだけに、自陣の大将の部屋＋大将から DEFENSE.r の円を組の色で薄く塗る（本人が案B を選んだ 2026-12-03）
+const DEF_FLOOR_ALPHA = 0.3;
 const DEF_FLOOR_TEX = 'defFloor';
 const HOME_TINT = [0xd9a878, 0x9fca86], HOME_TINT_ALPHA = 0.3; // 大将の候補部屋の床に重ねる組の色（陣営0・1、前の単色の床と同じ色）と濃さ（仮）
 const SLASH_R = 64; // 斬撃の絵の半径(px)。射程に合わせて拡大縮小する
@@ -798,23 +797,13 @@ export class GameScene extends Phaser.Scene {
     if (key === this.defKey) return;
     this.defKey = key;
     if (!b || !h) { this.defImg.setVisible(false); return; }
-    const R = C.DEFENSE.r, st = DEF_FLOOR[DEF_FLOOR_STYLE] ?? DEF_FLOOR.A, col = HOME_TINT[b.team];
+    const R = C.DEFENSE.r, col = HOME_TINT[b.team];
     const x0 = Math.floor(Math.min(h.x, b.x - R)), y0 = Math.floor(Math.min(h.y, b.y - R)), x1 = Math.ceil(Math.max(h.x + h.w, b.x + R)), y1 = Math.ceil(Math.max(h.y + h.h, b.y + R));
     const g = this.make.graphics({}, false);
-    if (!st.stripe) g.fillStyle(col, 1).fillRect(h.x - x0, h.y - y0, h.w, h.h).fillCircle(b.x - x0, b.y - y0, R);
-    else {
-      // 斜線（右上がり45度）: 線 x + y = c を部屋の長方形と円に切り取って描く
-      g.lineStyle(3, col, 1);
-      const seg = (c: number, ax: number, bx: number) => { if (bx > ax) g.lineBetween(ax - x0, c - ax - y0, bx - x0, c - bx - y0); };
-      for (let c = x0 + y0; c <= x1 + y1; c += st.stripe) {
-        seg(c, Math.max(h.x, c - (h.y + h.h)), Math.min(h.x + h.w, c - h.y)); // 長方形: h.y <= c - x <= h.y + h.h
-        const u = c - b.x - b.y, d = 2 * R * R - u * u; // 円: (x-bx)^2 + (c-x-by)^2 = R^2
-        if (d > 0) { const m = (u + 2 * b.x) / 2, s = Math.sqrt(d) / 2; seg(c, m - s, m + s); }
-      }
-    }
+    g.fillStyle(col, 1).fillRect(h.x - x0, h.y - y0, h.w, h.h).fillCircle(b.x - x0, b.y - y0, R);
     g.generateTexture(DEF_FLOOR_TEX, x1 - x0, y1 - y0);
     g.destroy();
-    this.defImg.setTexture(DEF_FLOOR_TEX).setPosition(x0, y0).setAlpha(st.alpha).setVisible(true);
+    this.defImg.setTexture(DEF_FLOOR_TEX).setPosition(x0, y0).setAlpha(DEF_FLOOR_ALPHA).setVisible(true);
   }
 
   // この試合の大将の部屋を陣営色に塗る（画面はチップの床に半透明で重ねる・ミニマップ）
