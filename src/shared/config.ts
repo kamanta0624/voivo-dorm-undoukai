@@ -46,7 +46,7 @@ export function wallRects(tiles: string[] = MAP.tiles): Rect[] {
   return out;
 }
 
-// 視界だけ通す壁（map.json の clear: glass＝アトリウムの南のガラス、fence＝屋外の部屋・犬走りの外側と、ウッドデッキと犬走りの間の柵）。移動・攻撃・弾・Bot の照準は '#' のまま遮る
+// 視界だけ通す壁（map.json の clear: glass＝玄関の南のガラス、fence＝屋外の部屋・犬走りの外側と、ウッドデッキと犬走りの間の柵）。移動・攻撃・弾・Bot の照準は '#' のまま遮る
 const SEE_THROUGH = new Set([...MAP.clear.glass, ...MAP.clear.fence].map(([x, y]) => y * MAP.width + x));
 export const seeThrough = (tx: number, ty: number) => SEE_THROUGH.has(ty * MAP.width + tx);
 // 視界の壁（サーバーの visibleTo・クライアントの資材の表示）: 透過壁を床として wallRects でまとめる
@@ -375,6 +375,7 @@ export const CONFIG = {
     spotCd: 30, // 敵を視界に捉える: 同じキャラは spotCd 秒に1回
     prefixWait: 1.2, // 前置きの後に続くセリフをこの秒数まで待つ（来なければ前置きだけ。型1の文言）
     preOrder: 0.5, // フォーカス変更の場所と状況のまとめ方: 型1（状況→場所 pre_t1）になる確率。残りは型2（場所→状況 pre_t2）
+    placeDrop: 4, // フォーカス変更の場所のセリフ: 続くセリフの優先度（shared/commentary.ts の priority）がこれ以上なら場所は言わない（接敵・撃破・連続など。cm3 で場所のセリフを約半分に）
     fill: { silence: 1, board: 0.5, short: 2.5 }, // つなぎ: この秒数黙ったら1つ。フォーカスなしで盤面コメントを選ぶ割合（残りは雑談）。フォーカス中は short 秒以下の盤面コメントだけ
     topicCd: 5, // 話題のクールタイム(秒): 同じ話題カテゴリ（shared/commentary.ts の topicOf）は言い始めてからこの秒数出さない（決着・試合後は対象外）。クールタイム中のセリフは捨てる
     drop: 3, // 待たされたセリフを捨てる秒数（決着・全員反省中・大将HP・撃破系・試合後は捨てない）

@@ -254,9 +254,10 @@ export class Director {
     this.emit(this.withPre(list), o);
     return true;
   }
-  // 待っている場所のセリフを型どおりの順で付ける（型1: 状況→場所、型2: 場所→状況）
+  // 待っている場所のセリフを型どおりの順で付ける（型1: 状況→場所、型2: 場所→状況）。続くセリフに優先度 CM.placeDrop 以上のものがあれば場所は言わずに捨てる（cm3）
   private withPre(list: (Say | null)[]) {
-    const p = this.prefix, alone = list.every((x) => !x), pre = p ? this.say(alone ? 'pre_t1' : p.k, { 場所: p.place }) : null; // 本文がなければ単独で言える型1
+    const drop = list.some((x) => x && priority(x.k) >= M.placeDrop);
+    const p = drop ? null : this.prefix, alone = list.every((x) => !x), pre = p ? this.say(alone ? 'pre_t1' : p.k, { 場所: p.place }) : null; // 本文がなければ単独で言える型1
     this.prefix = null;
     return p?.k === 'pre_t1' ? [...list, pre] : [pre, ...list];
   }

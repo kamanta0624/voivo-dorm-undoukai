@@ -137,7 +137,7 @@ console.log('--- 撃破（GameRoom のフック）');
   run(r, 1.05);
   const u = got.find((x) => x.s.some((s: any) => s.k === 'kill_normal')); // （ほかのBotは倒してあるので、先に「全員反省中」が入る）
   const pu = got.find((x) => x.s.some((s: any) => s.k.startsWith('pre_'))), uk = (x: any) => x?.s.map((s: any) => s.k);
-  ok('1秒後に単発: 本文＋ファーストキル（1つの発話）。場所のセリフはフォーカス変更で取ってあった接敵か撃破とまとめる（型1は後ろ、型2は前）', JSON.stringify(uk(u).filter((k: string) => !k.startsWith('pre_'))) === '["kill_normal","add_first"]' && (typed(uk(pu), ['engage_1']) || typed(uk(pu), ['kill_normal', 'add_first'])), got.map(uk));
+  ok(`1秒後に単発: 本文＋ファーストキル（1つの発話）。続くセリフが接敵・撃破（優先度 ${C.CM.placeDrop} 以上）なので場所のセリフは捨てる（cm3）`, JSON.stringify(uk(u)) === '["kill_normal","add_first"]' && !pu && got.some((x) => JSON.stringify(uk(x)) === '["engage_1"]'), got.map(uk));
   const pre = pu.s.find((s: any) => s.k.startsWith('pre_')), kn = u.s.find((s: any) => s.k === 'kill_normal');
   ok('場所は部屋の id、本文は A=撃破者 B=倒された', pre.a.場所 === roomAt(B.x, B.y) && kn.a.A === 'sayo' && kn.a.B === 'metan');
   ok('座標を送らない', got.every((u) => u.s.every((s: any) => Object.keys(s.a).every((k) => ['A', 'B', 'C', '組', '大将', '助っ人', '技', '場所', 'n', 'm'].includes(k)))));
@@ -677,7 +677,7 @@ console.log('--- 台本・部品');
   const T = C.TILE, mid = (tx: number, ty: number) => roomAt(tx * T + 8, ty * T + 8);
   ok('道場・茶室の撤去した壁の行（y=26）も道場・茶室。扉の穴は今までどおり場所なし', mid(15, 26) === 'study_L' && mid(178, 26) === 'study_R' && mid(27, 20) === null, [mid(15, 26), mid(178, 26), mid(27, 20)]);
   const p2 = clips({ k: 'pre_t2', p: 0, a: { 場所: 'corrN_L' } });
-  ok('型2の場所のセリフ「〜では」は1つの部品', p2.length === 1 && p2[0].text === 'だいだい組側のきたろうかでは' && p2[0].sub === 'だいだい組側の北廊下では' && allTexts().includes('あとりうむでは'), p2);
+  ok('型2の場所のセリフ「〜では」は1つの部品', p2.length === 1 && p2[0].text === 'だいだい組側のきたろうかでは' && p2[0].sub === 'だいだい組側の北廊下では' && allTexts().includes('げんかんでは'), p2);
   const nin = [1, 2, 3, 4].map((n) => clips({ k: 'idle_reflect', p: 1, a: { 組: [0], n } }));
   ok('人数は数詞込みの部品（ひとりで〜よにんで）、字幕は数字', nin.map((c) => c[2].text).join('|') === 'ひとりで|ふたりで|さんにんで|よにんで' && nin[2].map((x) => x.sub).join('') === 'だいだい組は今、3人で戦っています' && Object.keys((SCRIPT.parts as any).nin).length === C.TEAM_SIZE, nin[2]);
   const bd = clips({ k: 'board_diff', p: 0, a: { 組: [0], n: 4, m: 2 } });

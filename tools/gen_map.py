@@ -21,7 +21,7 @@ LEFT = {
     'svcA':     (22, 52, 40, 69, 'loot'),
     'svcB':     (40, 52, 56, 69, 'loot'),
     'svcC':     (22, 69, 56, 86, 'loot'),
-    'corrS':    (56, 74, 84, 79, 'path'),   # アトリウムの左の壁まで伸ばす
+    'corrS':    (56, 74, 84, 79, 'path'),   # 玄関の左の壁まで伸ばす
 }
 CENTER = {
     'smoking':  (84, 24, 109, 44, 'center'),  # 御喫煙室
@@ -33,7 +33,7 @@ CENTER = {
 NAMES = {
     'study': ('道場', '茶室'), 'bath': ('道場', '茶室'), 'library': ('弓道場', '窯小屋の近く'), 'kitchen': ('ジム', '音楽室'),
     'svcA': ('会議室', '工作室'), 'svcB': ('PCルーム', 'アトリエ'), 'svcC': '階段ホール', 'dining': ('パーティールーム', 'リビングダイニングキッチン'),
-    'smoking': 'ウッドデッキ', 'hall': 'ホール', 'entrance': 'アトリウム', 'corrTop': '犬走り',
+    'smoking': 'ウッドデッキ', 'hall': 'ホール', 'entrance': '玄関', 'corrTop': '犬走り',
 }
 name = lambda k, i: (lambda n: n[i] if isinstance(n, tuple) else n)(NAMES.get(k))
 # 扉: (x0, y0, x1, y1) を床にする
@@ -86,7 +86,7 @@ while q:
 unreach = [r['id'] for r in rooms if ((r['rect'][0] + r['rect'][2]) // 2, (r['rect'][1] + r['rect'][3]) // 2) not in seen]
 assert not unreach, f'unreachable: {unreach}'
 
-# 視界だけ通す壁（clear）: glass＝アトリウム（entrance）の南の壁（角を除く）、fence＝自習室・サンルーム（library）の外周のうち建物の外に接する壁と、犬走り（corrTop）の外周の壁と、ウッドデッキ（smoking）の外に面する壁
+# 視界だけ通す壁（clear）: glass＝玄関（entrance）の南の壁（角を除く）、fence＝自習室・サンルーム（library）の外周のうち建物の外に接する壁と、犬走り（corrTop）の外周の壁と、ウッドデッキ（smoking）の外に面する壁
 R = {r['id']: r['rect'] for r in rooms}
 at = lambda x, y: g[y][x] if 0 <= x < W and 0 <= y < H else VOID
 out4 = lambda x, y: any(at(x + dx, y + dy) == VOID for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))

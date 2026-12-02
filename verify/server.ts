@@ -2305,7 +2305,7 @@ console.log('--- 透過壁（犬走り・サンルームの移動可能な床か
     near.r.attack('a', aim);
     ok(`透過壁（${name}）: 近接攻撃を遮る（壁なしの対照では命中）`, blocked && near.B.hp < hp);
   }
-  // ガラス（アトリウムの南）: 外側は誰も立てないので、視界の判定だけ確かめる（内側の床から、ガラスの外の点が見え、射線・Bot の照準は遮る）
+  // ガラス（玄関の南）: 外側は誰も立てないので、視界の判定だけ確かめる（内側の床から、ガラスの外の点が見え、射線・Bot の照準は遮る）
   {
     const { r, A } = mk('zunko', 'sayo'), gx = MAP.clear.glass[Math.floor(MAP.clear.glass.length / 2)][0], gy = MAP.clear.glass[0][1];
     const ax = gx * T + 8, ay = (gy - 3) * T + 8, bx = ax, by = (gy + 2) * T + 8;

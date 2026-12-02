@@ -36,7 +36,7 @@ export const ROOMS: Record<string, { name: string; kind: string; floor?: Chip; f
   smoking: { name: 'ウッドデッキ', kind: 'deck' },
   corrTop: { name: '犬走り', kind: 'dogrun' },
   hall: { name: 'ホール', kind: 'western' }, // 絨毯は RUGS
-  entrance: { name: 'アトリウム', kind: 'open', face: [4, 68] }, // 壁は木（下半分が木の縦張り・上が白）
+  entrance: { name: '玄関', kind: 'open', face: [4, 68] }, // 壁は木（下半分が木の縦張り・上が白）
   corrN_L: { name: '廊下', kind: 'open' },
   corrN_R: { name: '廊下', kind: 'open' },
   corrV_L: { name: '廊下', kind: 'open' },
