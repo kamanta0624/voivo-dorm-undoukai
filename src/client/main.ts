@@ -77,6 +77,10 @@ export const HIT_FX_KIND = (f: any, me: string | null) => f.kind === 'sweat' || 
 const T = MAP.tileSize;
 const MINI = 0.6; // ミニマップ: 1タイルあたりのpx
 const MM_TOP = 86; // ミニマップの上端（論理座標）。右上の顔パネル（みどり組の側）の下
+// 防衛の範囲の床（guard2）: 自陣営のプレイヤーだけに、自陣の大将の部屋＋大将から DEFENSE.r の円を組の色で薄く塗る。案の比較用に ?deffloor=A|B|C（本人が選んだら1つに固める）
+const DEF_FLOOR_STYLE = (import.meta.env.DEV && new URLSearchParams(location.search).get('deffloor')) || 'A';
+const DEF_FLOOR: Record<string, { alpha: number; stripe?: number }> = { A: { alpha: 0.15 }, B: { alpha: 0.3 }, C: { alpha: 0.35, stripe: 10 } }; // stripe: 斜線の間隔(px)
+const DEF_FLOOR_TEX = 'defFloor';
 const HOME_TINT = [0xd9a878, 0x9fca86], HOME_TINT_ALPHA = 0.3; // 大将の候補部屋の床に重ねる組の色（陣営0・1、前の単色の床と同じ色）と濃さ（仮）
 const SLASH_R = 64; // 斬撃の絵の半径(px)。射程に合わせて拡大縮小する
 const SIDE_BG = '#1a1a22'; // ゲーム画面の外（余白）の既定の色（仮置き）。対戦中は自キャラの色（chars.json の bg）
@@ -540,6 +544,8 @@ export class GameScene extends Phaser.Scene {
   fxFit = FX_FIT_FRAMES; // #fx の位置を測り直す残りフレーム数（起動時・リサイズ・拡大率の変更の後）
   chips: Pics | null = null; // マップチップの素材（なければ単色）
   homeG!: Phaser.GameObjects.Graphics; // 大将の候補部屋の床に重ねる組の色
+  defImg!: Phaser.GameObjects.Image; // 防衛の範囲の床（guard2）。範囲が変わった時（大将の移動）だけ画像を作り直す
+  defKey = '';
   miniTex!: Phaser.Textures.CanvasTexture;
   walls = C.WALLS; // 自キャラの移動予測に使う壁（壁破壊で変わる）
   seeWalls = C.SEE_WALLS; // 視界の壁（透過壁を除く。資材の表示）
@@ -590,6 +596,7 @@ export class GameScene extends Phaser.Scene {
     this.makeCrackTexture();
     this.crackBl = this.add.blitter(0, 0, CRACK_TEX).setDepth(0.6);
     this.homeG = this.add.graphics().setDepth(0.5);
+    this.defImg = this.add.image(0, 0, '__WHITE').setOrigin(0).setDepth(0.55).setVisible(false);
     this.tileKinds = MAP.tiles.map((row) => [...row].map((c) => (c === '#' ? 2 : c === '.' ? 1 : 0))); // ミニマップ: 0=外 1=床 2=壁 3,4=自宅の床（陣営色）
 
     // ミニマップの下絵
@@ -780,8 +787,34 @@ export class GameScene extends Phaser.Scene {
     paintMap(this.mapTex.context, this.chips, tiles); this.mapTex.refresh(); this.homeG.clear();
     this.crackBl.clear(); this.cracks.clear();
     this.paintMini();
-    Object.assign(this, { walls: C.WALLS, seeWalls: C.SEE_WALLS, brokenN: 0, homesKey: '', lastSeenBoss: null, timed: null, prevTimeLeft: Infinity, backSent: false });
+    Object.assign(this, { walls: C.WALLS, seeWalls: C.SEE_WALLS, brokenN: 0, homesKey: '', defKey: '', lastSeenBoss: null, timed: null, prevTimeLeft: Infinity, backSent: false });
     $('.kills').innerHTML = '';
+  }
+
+  // 防衛の範囲の床（guard2）: 自陣の大将の今の部屋（homes）＋大将から DEFENSE.r の円。自陣営のプレイヤーだけ（観戦・相手には出さない）
+  // 不透明で画像（テクスチャ DEF_FLOOR_TEX）に描いてから画像ごと半透明にする（部屋と円の重なりが濃くならないように）。作り直しは範囲が変わった時だけ
+  defFloor(b: { team: number; x: number; y: number; base: number } | null | undefined) {
+    const h = b && this.homes[b.team]?.[b.base], key = b && h ? `${b.team}:${b.base}:${Math.round(b.x)}:${Math.round(b.y)}` : '';
+    if (key === this.defKey) return;
+    this.defKey = key;
+    if (!b || !h) { this.defImg.setVisible(false); return; }
+    const R = C.DEFENSE.r, st = DEF_FLOOR[DEF_FLOOR_STYLE] ?? DEF_FLOOR.A, col = HOME_TINT[b.team];
+    const x0 = Math.floor(Math.min(h.x, b.x - R)), y0 = Math.floor(Math.min(h.y, b.y - R)), x1 = Math.ceil(Math.max(h.x + h.w, b.x + R)), y1 = Math.ceil(Math.max(h.y + h.h, b.y + R));
+    const g = this.make.graphics({}, false);
+    if (!st.stripe) g.fillStyle(col, 1).fillRect(h.x - x0, h.y - y0, h.w, h.h).fillCircle(b.x - x0, b.y - y0, R);
+    else {
+      // 斜線（右上がり45度）: 線 x + y = c を部屋の長方形と円に切り取って描く
+      g.lineStyle(3, col, 1);
+      const seg = (c: number, ax: number, bx: number) => { if (bx > ax) g.lineBetween(ax - x0, c - ax - y0, bx - x0, c - bx - y0); };
+      for (let c = x0 + y0; c <= x1 + y1; c += st.stripe) {
+        seg(c, Math.max(h.x, c - (h.y + h.h)), Math.min(h.x + h.w, c - h.y)); // 長方形: h.y <= c - x <= h.y + h.h
+        const u = c - b.x - b.y, d = 2 * R * R - u * u; // 円: (x-bx)^2 + (c-x-by)^2 = R^2
+        if (d > 0) { const m = (u + 2 * b.x) / 2, s = Math.sqrt(d) / 2; seg(c, m - s, m + s); }
+      }
+    }
+    g.generateTexture(DEF_FLOOR_TEX, x1 - x0, y1 - y0);
+    g.destroy();
+    this.defImg.setTexture(DEF_FLOOR_TEX).setPosition(x0, y0).setAlpha(st.alpha).setVisible(true);
   }
 
   // この試合の大将の部屋を陣営色に塗る（画面はチップの床に半透明で重ねる・ミニマップ）
@@ -1533,6 +1566,7 @@ export class GameScene extends Phaser.Scene {
       Object.assign(this.me, { x: rp.x, y: rp.y, init: true });
     }
     const myTeam = mine?.team ?? 0;
+    this.defFloor(mine && !mine.assist && s.phase !== 'ended' ? s.bosses.find((b: any) => b.team === myTeam && b.hp > 0) : null); // guard2: 自陣営のプレイヤーだけ
     const sinceSnap = (now - this.snapAt) / 1000;
     const labelSeen = new Set<string>();
     // 対象のid（p:/boss:/c:/e:）→ 描画位置（自キャラは this.me、他キャラ・大将・コバコは補間の位置。ユニットの描画と同じ）
