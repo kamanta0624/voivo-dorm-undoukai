@@ -1517,6 +1517,13 @@ console.log('--- 猫使ビィ（オーバードライブ。tune9b で分身4体�
   dk.r.hitThing(dk.B, { k: 'e', o: c0, x: c0.x, y: c0.y, r: C.PLAYER_RADIUS }, 1); const nx = cl(dk).map((e: any) => [e.i, Math.round(e.x - 1552)]);
   const dends: number[] = []; for (let i = 0; i < Math.round((END + STOP * B.n) / 0.05); i++) { run(dk, 0.05); for (const e of cl(dk)) dends[e.i] = Math.round(e.x - 1552); }
   ok(`分身は HP1。止まる前に壊されると消えて攻撃せず、次の分身は消えた所（${bx}px）から出る`, !cl(dk).includes(c0) && JSON.stringify(nx) === JSON.stringify([[1, bx]]) && dends[0] === undefined && JSON.stringify(dends.slice(1)) === JSON.stringify([bx + 42, bx + 84, bx + 126]) && auras === B.n - 1 && cl(dk).length === 0, { bx, nx, dends, auras });
+  // 当たった時（12-04）: 攻撃の時刻は変えない（0.35秒おき）。すぐ次の分身はその場で前進をやめ、そこから出た分身も前進しない。外れたらその時から前進の残りだけ進む
+  const hs = (move?: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + 42, y: 900, hp: 9999 }); const at: number[][] = []; const fx0 = z.r.addFx.bind(z.r); z.r.addFx = (...a: any[]) => { if (a[1] === 'aura') at.push([+(z.r.now - 0).toFixed(2), Math.round(a[0].x - 1552)]); return (fx0 as any)(...a); };
+    const t0 = z.r.now; z.r.skill('a'); for (let i = 0; i < Math.round((STOP * (B.n - 1) + END + 0.1) / 0.05); i++) { run(z, 0.05); if (move !== undefined && z.r.now - t0 > move) Object.assign(z.B, { x: 1552 + 42, y: 900 + 400 }); }
+    return { at: at.map(([t, x]) => [+(t - t0).toFixed(2), x]), dmg: 9999 - z.B.hp }; };
+  const h4 = hs(), hm2 = hs(0.6), times = (r: any) => r.at.map((x: number[]) => x[0]).join(',');
+  ok(`当たると次の分身はその場で止まり、続く分身もそこで攻撃する（時刻は0.35秒おきのまま）: ${JSON.stringify(h4.at)}`, times(h4) === '0.5,0.85,1.2,1.55' && h4.at.every((x: number[]) => x[1] === 42) && h4.dmg === one * 4, h4);
+  ok(`当たった後に外れたら、次の分身はその時から前進する（0.05秒の tick では外れた tick から動くので 42px 進む）、その次は普通に進む: ${JSON.stringify(hm2.at)}`, times(hm2) === '0.5,0.85,1.2,1.55' && hm2.at[1][1] === 42 && hm2.at[2][1] === 84 && hm2.at[3][1] === 126 && hm2.dmg === one, hm2);
   // 大将へは bossDmg
   const bs = mk('bii'); bs.A.skillA = 0; Object.assign(bs.r.bosses[1], { x: 1552 + 42 + 20, y: 900 }); bs.r.skill('a'); run(bs, STOP * (B.n - 1) + END + 0.1);
   ok(`大将へは${B.bossDmg}×全体の倍率（当たった分身の数だけ）`, Math.abs((C.BOSS_HP - bs.r.bosses[1].hp) % (B.bossDmg * C.DAMAGE_MULT)) < 1e-6 && C.BOSS_HP - bs.r.bosses[1].hp > 0, C.BOSS_HP - bs.r.bosses[1].hp);
