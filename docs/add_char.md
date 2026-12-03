@@ -79,8 +79,8 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 更新は `ents.<kind>.update`（種類ごと、index の順）。`fog: true` なら敵の視界の外では送らない
 - 狙った敵を追う物は id（`thingId`）で持ち、毎tick `enemyThings` から引き直す（倒れた・対象にならない状態になったら外れる。client/skills/kiritan.ts のホーミング弾）
 - 描画: client/skills の `ents.<kind>` に `{ layer: 'ground' | 'fx', draw(g, e, time, 陣営色) }`
-- スナップショットで送るのは id・kind・team・x・y・r・body・hp・a と `v`（描画用の値。技処理が `e.v` に入れる。例: ビィの予約の位置）。大きさは `r` を描画に使う（花丸パンチのタメのレベル）
-- ドットの画像を ent で描くときは `draw` の中で `g.scene.add.image` を作って id で持ち、client/skills の `frame` で見えなくなったものを消す（client/skills/bii.ts の残像）
+- スナップショットで送るのは id・kind・team・x・y・r・body・hp・a と `v`（描画用の値。技処理が `e.v` に入れる。今使っている技は無い。tune9b 前のビィの予約の位置で使っていた）。大きさは `r` を描画に使う（花丸パンチのタメのレベル）
+- ドットの画像を ent で描くときは `draw` の中で `g.scene.add.image` を作って id で持ち、client/skills の `frame` で見えなくなったものを消す（client/skills/bii.ts の分身）
 
 ## 技が共通処理に影響するとき（chars3 で足したもの）
 - 大将の拠点移動を止める: `Boss.holdUntil` に時刻を入れると、その時刻まで拠点移動（予告・無敵）を始めない（そらのビーム）
@@ -107,3 +107,5 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - アシストを足すと召喚の抽選（`ASSIST.units` からランダム）が変わり、アシストが出る試合の golden は変わる。足したアシストを抽選から外すと一致することで確かめる
 - 時刻の比較: テストは `now += 0.05` を重ねるので、「n 秒たったら」の判定は `>= t - 1e-9` にする（誤差で1tick遅れる）
 - 検証の行に `//` のコメントを書くと、同じ行のあとの文が消える（1行に複数の文を書いているので、コメントは行末に）
+
+- 照準の向きで出す技は `room.skillAim(p, R)`（矢印で狙わない技の向き＝自動照準の対象の方向、いなければ向き）。矢印で狙えるのは `arrow` の付いた技だけ（`skillUp` は arrow の無い技を無視する。e2e・動画で技を出す時は `skill` を送る）（tune9b）
