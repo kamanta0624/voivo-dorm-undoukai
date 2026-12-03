@@ -17,7 +17,67 @@ export function classicHold(room: GameRoom, team: number, result?: CHold['outcom
   else if (d.act === 'allSpin') { const R = C.SLOT_MODERN.reach, ks = Object.keys(R); d.act = ks[pickW(ks.map((k) => R[k].win), Math.random())]; }
   const mine = (id: string) => target?.kind === 'seven' || (target?.kind === 'ult' && target.id === id);
   const saki = outcome === 'pen' ? [] : room.slotPlayers(team).filter((p) => Math.random() < (mine(p.id) ? S.win : S.miss)).map((p) => p.id);
-  return { outcome, color: d.color, act: d.act, target, saki, reels: [] };
+  return { outcome, color: d.color, act: d.act, target, saki, reels: [], tk: toku };
+}
+
+// 保留の再抽選（holdre1）。徳の絶対値 a（内部の値そのもの）から1回の間隔（秒）。起きないなら Infinity
+export function rerollSec(toku: number) {
+  const R = C.SLOT.reroll, a = Math.abs(toku);
+  return a < R.from ? Infinity : a >= R.to ? R.fast : R.slow - ((R.slow - R.fast) * (a - R.from)) / (R.to - R.from);
+}
+const S_M = () => C.SLOT_MODERN, sum = (w: number[]) => w.reduce((x, y) => x + y, 0);
+const below = (w: number[], c: number) => sum(w.slice(0, c)) / sum(w); // 色 c より下の色が選ばれる割合
+// 外れ・罰の保留が色 c へ上がるのを受け入れる割合 λ(c) = 当たりの「c より下」の割合 ÷ 外れの「c より下」の割合（途中で c に変わった保留の信頼度を、最初から c の保留にそろえる）
+export const liftAccept = (c: number) => { const m = below(S_M().colorMiss, c); return m > 0 ? Math.min(1, below(S_M().colorWin, c) / m) : 0; };
+// 徳 T の先バレの信頼度（罰の保留には付かない・7 は全員が対象。4人の陣営）
+export function sakiRel(T: number) {
+  const S = C.SLOT.saki, s = sevenRate(T), m = slotRate(T) * ((1 - s) * (1 - C.SLOT.assistShare) / 4 + s);
+  return (m * S.win) / (m * S.win + (1 - m - penaltyRate(T)) * S.miss);
+}
+// 徳 T で「色が変わった保留」が当たりである割合 π（色の上げの受け入れまで含めた理論値）
+export function liftWinShare(T: number) {
+  const W = S_M().colorWin, M = S_M().colorMiss, pw = slotRate(T); let a = 0, b = 0;
+  for (let c = 1; c < W.length; c++) { a += pw * (W[c] / sum(W)) * below(W, c); b += (1 - pw) * (M[c] / sum(M)) * liftAccept(c) * below(M, c); }
+  return a / (a + b);
+}
+// 色が変わった時の演出の選び方: 当たりの保留は s_w、外れ・罰は s_m（演出ごとの信頼度が r_e になる。L = odds(r_e)/odds(π)）
+export function liftFxRates(T: number) {
+  const F = C.SLOT.reroll.fx, odds = (x: number) => x / (1 - x), pi = liftWinShare(T), se = sakiRel(T);
+  const r = { bounce: F.bounce, se, both: Math.max(F.bothMin, se + F.bothAdd) };
+  return Object.fromEntries(Object.entries(r).map(([k, re]) => { const L = odds(re) / odds(pi); return [k, { r: re, w: F.k * Math.min(1, L), m: F.k * Math.min(1, 1 / L) }]; })) as Record<'bounce' | 'se' | 'both', { r: number; w: number; m: number }>;
+}
+
+// 保留1つを徳 T で引き直す（新しい乱数）。変わり方は 外れ→当たり・罰、罰→外れ・当たり（徳が積んだ時より上がった時だけ）、当たり→7。当たり→外れ・罰は起きない。先バレは変えない
+// 色は新しい当否で引き、今より上の時だけ変える（外れ・罰は liftAccept で受け入れ）。色が変わったら演出（bounce・se・both・null）を返す。変わらなければ undefined
+export function rerollHold(h: CHold, T: number, rng: () => number, target: () => SlotTarget): string | null | undefined {
+  const pw = slotRate(T), u = rng(), o = u < pw ? 'win' : u < pw + penaltyRate(T) ? 'pen' : 'miss', S = S_M(), R = S.reach, ks = Object.keys(R);
+  const pen2 = h.outcome === 'pen' && T > (h.tk ?? T);
+  if (h.outcome === 'win') { if (o === 'win' && h.target?.kind !== 'seven' && rng() < sevenRate(T)) Object.assign(h, { target: { kind: 'seven' }, act: 'allSpin' }); }
+  else if (o === 'win' && (h.outcome === 'miss' || pen2)) {
+    const tg = target(); h.outcome = 'win'; h.target = tg; h.tk = T;
+    h.act = tg.kind === 'seven' ? 'allSpin' : ks[pickW(ks.map((k) => R[k].win), rng())];
+  } else if (o === 'pen' && h.outcome === 'miss') Object.assign(h, { outcome: 'pen', act: null, tk: T });
+  else if (o === 'miss' && pen2) Object.assign(h, { outcome: 'miss', act: rng() < S.reachMiss ? ks[pickW(ks.map((k) => R[k].miss), rng())] : null, tk: T });
+  const win = h.outcome === 'win', c = pickW(win ? S.colorWin : S.colorMiss, rng());
+  if (c <= h.color || (!win && rng() >= liftAccept(c))) return undefined;
+  h.color = c;
+  const f = liftFxRates(T), v = rng(); let acc = 0;
+  for (const k of ['bounce', 'se', 'both'] as const) { acc += win ? f[k].w : f[k].m; if (v < acc) return k; }
+  return null;
+}
+
+// 陣営ごとに再抽選を進める（クラシック。回転中の cur は対象外）。色が変わった時だけ、その保留の位置と演出を両陣営へ送る（演出は自陣だけが見せる）
+export function rerollHolds(room: GameRoom, dt: number) {
+  room.teams.forEach((t, team) => {
+    const sl = t.slot, sec = rerollSec(t.toku);
+    if (room.slotMiss || !sl.holds.length || !Number.isFinite(sec)) return;
+    sl.reAcc = (sl.reAcc ?? 0) + dt / sec;
+    while (sl.reAcc >= 1) {
+      sl.reAcc -= 1;
+      const i = Math.floor(Math.random() * sl.holds.length), fx = rerollHold(sl.holds[i], t.toku, Math.random, () => room.slotTarget(team));
+      if (fx !== undefined) mslot(room, team, { type: 'hup', i, fx });
+    }
+  });
 }
 
 export function slotPlayers(room: GameRoom, team: number) { return [...room.players.values()].filter((p) => p.team === team && !p.assist); }

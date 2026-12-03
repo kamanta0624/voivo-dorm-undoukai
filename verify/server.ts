@@ -11,6 +11,7 @@ import { SKILLS, ENTS } from '../src/server/skills';
 import { circleRect, circleBody, moveBody, lineOfSight, inDashShape } from '../src/shared/geom';
 import { stepPlayer } from '../src/shared/netcode';
 import { findPath } from '../src/server/pathfind';
+import { rerollSec, rerollHold, rerollHolds, liftFxRates, sakiRel } from '../src/server/slot';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, detail: any = '') => {
@@ -2635,6 +2636,34 @@ console.log('--- WhiteCUL のクナイ（fb1124）');
   w.r.updatePlayers(0.05); const sh = w.r.shots.find((q: any) => q.owner === 'a'), cd0 = w.A.cooldownUntil - w.r.now;
   let t = 0; while (w.B.hp === 9999 && t < 2) { w.r.now += 0.05; t += 0.05; w.r.updateShots(0.05); }
   ok('クナイが飛んで当たる（射程150・間隔1秒）', !!sh && sh.kind === 'kunai' && sh.left <= 150 + 1e-9 && w.B.hp < 9999 && Math.abs(cd0 - 1.0) < 1e-9, { kind: sh?.kind, left: sh?.left, cd0, hp: w.B.hp });
+}
+
+console.log('--- 保留の再抽選（holdre1）');
+{
+  const R = C.SLOT.reroll;
+  ok(`間隔: |徳|<${R.from} は起きない、${R.from}で${R.slow}秒、${R.to}以上で${R.fast}秒、間は線形（内部の徳の絶対値）`, rerollSec(4.99) === Infinity && rerollSec(-4.99) === Infinity && rerollSec(5) === 10 && rerollSec(-5) === 10 && rerollSec(7.5) === 7.5 && rerollSec(10) === 5 && rerollSec(-30) === 5);
+  // 変わり方: 当たりは外れ・罰にならない、色は下がらない、先バレは変わらない、罰は徳が積んだ時より上がった時だけ外れ・当たりへ
+  const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; q.unlock = () => {}; Object.defineProperty(q, 'clients', { value: [] }); q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay();
+  const tr: Record<string, number> = {}; let bad = 0, sakiCh = 0, fxN = 0, upN = 0;
+  for (let i = 0; i < 40000; i++) {
+    const t0 = Math.random() * 14 - 2, t1 = Math.random() * 14 - 2; q.teams[0].toku = t0; const h = q.classicHold(0), o0 = h.outcome, c0 = h.color, s0 = JSON.stringify(h.saki), seven0 = h.target?.kind === 'seven';
+    const fx = rerollHold(h, t1, Math.random, () => q.slotTarget(0));
+    const k = `${o0}→${h.outcome}${o0 === 'win' && !seven0 && h.target?.kind === 'seven' ? '(7)' : ''}`; tr[k] = (tr[k] ?? 0) + 1;
+    if ((o0 === 'win' && h.outcome !== 'win') || h.color < c0 || (o0 === 'pen' && h.outcome !== 'pen' && !(t1 > t0)) || (h.outcome === 'win' && !h.target) || (h.target?.kind === 'seven') !== (h.act === 'allSpin' && h.outcome === 'win') || (h.outcome === 'pen' && h.act)) bad++;
+    if (JSON.stringify(h.saki) !== s0) sakiCh++;
+    if ((fx !== undefined) !== (h.color > c0)) bad++; if (fx !== undefined) upN++; if (fx) fxN++;
+  }
+  ok('再抽選の変わり方: 外れ→当たり・罰、罰→外れ・当たり（徳が上がった時だけ）、当たり→7。当たり→外れ・罰と色の格下げは起きない。先バレは変えない。色が上がった時だけ演出を返す', bad === 0 && sakiCh === 0 && !tr['win→miss'] && !tr['win→pen'] && tr['miss→win'] > 0 && tr['miss→pen'] > 0 && tr['pen→miss'] > 0 && tr['pen→win'] > 0 && tr['win→win(7)'] > 0 && upN > fxN && fxN > 0, tr);
+  // 演出の割合: 信頼度は 弾むだけ 20%・効果音だけ＝先バレの信頼度・両方＝max(60%, 効果音だけ＋10点)、選ぶ割合は 0.3 以下
+  const f5 = liftFxRates(5), f10 = liftFxRates(10);
+  ok('演出の信頼度の目標と選ぶ割合（徳5・10）', f5.bounce.r === 0.2 && Math.abs(f5.se.r - sakiRel(5)) < 1e-12 && Math.abs(f5.both.r - Math.max(0.6, sakiRel(5) + 0.1)) < 1e-12 && f10.both.r > f10.se.r && [f5, f10].every((f) => Object.values(f).every((x) => x.w <= 0.3 + 1e-12 && x.m <= 0.3 + 1e-12 && (x.w === 0.3 || x.m === 0.3))), { f5, f10 });
+  // 進行: 徳10 なら5秒ごとに1回、回っていない保留を1つ。色が上がった時だけ 'hup' を送る。e2e の固定中（slotMiss）は起きない
+  const sent: any[] = []; const z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; z.lock = () => {}; z.unlock = () => {}; Object.defineProperty(z, 'clients', { value: [{ sessionId: 'x', send: (t: string, m: any) => sent.push([t, m]) }] }); z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay();
+  z.teams[0].toku = 10; z.teams[1].toku = 0; let n = 0; const orig = z.teams[0].slot.holds.map((h: any) => ({ ...h }));
+  const spy = (team: number) => { const sl = z.teams[team].slot; let c = 0; for (let i = 0; i < 200; i++) { const a0 = sl.reAcc ?? 0; rerollHolds(z, 0.1); if ((sl.reAcc ?? 0) < a0) c++; } return c; };
+  n = spy(0); const n1 = spy(1);
+  ok(`徳10 は5秒ごと（20秒で${n}回）、徳0 は起きない（${n1}回）。回っている保留（cur）は対象外。色が変わった時だけ hup`, n === 4 && n1 === 0 && sent.every(([t, m]) => t !== 'mslot' || m.type !== 'hup' || (m.team === 0 && m.i >= 0 && m.i < C.SLOT_MODERN.holds)), { n, n1, hup: sent.filter(([t, m]) => m?.type === 'hup').length });
+  z.slotMiss = true; const a1 = z.teams[0].slot.reAcc; rerollHolds(z, 30); ok('e2e の固定中（slotMiss）は再抽選しない', z.teams[0].slot.reAcc === a1);
 }
 
 console.log('--- ルール説明のスロットのスペック表（fb1124）');

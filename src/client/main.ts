@@ -1082,6 +1082,7 @@ export class GameScene extends Phaser.Scene {
     const f = this.mfx[m.team], own = m.team === this.mfxMine, now = performance.now();
     if (!f) return;
     if (m.type === 'saki') { if (own) f.sakibare(); return; }
+    if (m.type === 'hup') { if (own) f.holdUp(m.i, m.fx); return; } // 保留の再抽選で色が上がった（holdre1）
     if (m.type === 'spin') {
       if (!(m.sec > 0)) return;
       this.mfxIdleAt[m.team] = 0;
