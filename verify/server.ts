@@ -540,7 +540,7 @@ console.log('--- リコール・回復・技のCT');
   ok('Bot: HPが減っていなければリコールしない', b2.A.recallAt === null);
   // 技のCT
   const old: Record<string, number> = { hanamaru: 25, sayo: 20, whitecul: 18, aru: 15, bii: 25, metan: 12, ierutan: 20, kiritan: 18, mochiko: 30, zunko: 18 };
-  ok('技のCT: mochiko は旧の0.7倍（30→21秒、tune6）、zunko は旧の2/3、hanamaru は5秒（tune9b）、ほかは旧0.4倍', CHARS.mochiko.skill.ct === 21 && Object.entries(old).every(([k, v]) => Math.abs(CHARS[k].skill.ct - (k === 'mochiko' ? v * 0.7 : k === 'zunko' ? (v * 2) / 3 : k === 'hanamaru' ? 5 : v * 0.4)) < 1e-9));
+  ok('技のCT: mochiko は旧の0.7倍（30→21秒、tune6）、zunko は旧の2/3、hanamaru は5秒（tune9b）、bii は7秒（bii3）、ほかは旧0.4倍', CHARS.mochiko.skill.ct === 21 && Object.entries(old).every(([k, v]) => Math.abs(CHARS[k].skill.ct - (k === 'mochiko' ? v * 0.7 : k === 'zunko' ? (v * 2) / 3 : k === 'hanamaru' ? 5 : k === 'bii' ? 7 : v * 0.4)) < 1e-9));
 }
 
 console.log('--- アシスト召喚の通知');
@@ -1548,6 +1548,9 @@ console.log('--- 猫使ビィ（オーバードライブ。tune9b で分身4体�
   note(); for (let i = 0; i < Math.round(ALL / 0.05); i++) { mv.B.y -= 4; run(mv, 0.05); note(); } // 敵は上へ動き続ける
   const bs0 = Object.values(born);
   ok(`各分身は出た時の敵へ向き（毎回向き直す）、前進中は向きを変えずまっすぐ進む: ${bs0.map((b) => (b.a * 180 / Math.PI).toFixed(0)).join(',')}°`, bs0.length === B.n && bs0.every((b) => Math.abs(b.a - b.want) < 1e-9) && new Set(bs0.map((b) => b.a.toFixed(3))).size === B.n && bent === 0 && offLine === 0, { bs0, bent, offLine });
+  // 敵が前進の距離より近い時は敵の所で止まる（追い越さない。bii3 12）
+  const nr = mk('bii', 'sayo'); Object.assign(nr.B, { x: 1552 + B.ahead + 30, y: 900, hp: 9999 }); nr.r.skill('a', 0); const nr0 = cl(nr)[0]; run(nr, STOP);
+  ok(`敵が${B.step}pxより近ければ、分身は敵の足元で止まる（追い越さない）`, Math.abs(nr0.x - nr.B.x) < 1e-6 && Math.abs(nr0.y - 900) < 1e-6 && Math.abs(nr0.went - 30) < 1e-6, { x: nr0.x - 1552, went: nr0.went });
   // 狙うのは陣営の視界に映っている敵だけ（距離の上限なし）。映っていない敵へは向かない
   const vz = mk('bii', 'sayo'); Object.assign(vz.B, { x: 1552 + EYE - 5, y: 900, hp: 9999 }); vz.A.skillA = 0; vz.r.skill('a'); const vz0 = cl(vz)[0];
   const hz = mk('bii', 'sayo'); Object.assign(hz.B, { x: 1552 + EYE + 50, y: 900, hp: 9999 }); hz.A.skillA = 0; const hzSeen = hz.r.seenBy(0, { k: 'p', o: hz.B, x: hz.B.x, y: hz.B.y, r: C.PLAYER_RADIUS }); hz.r.skill('a'); const hz0 = cl(hz)[0]; // hz: 敵は本人の視界の外
@@ -1555,8 +1558,8 @@ console.log('--- 猫使ビィ（オーバードライブ。tune9b で分身4体�
   // 分身の視界（bii3）: 半径 step の視界を陣営に足す。分身が消えると見えなくなる
   const ez = mk('bii', 'sayo'); ez.A.skillA = 0; Object.assign(ez.B, { x: 1552 + 42 + 30, y: 900 + 20, hp: 9999 }); ez.r.skill('a'); Object.assign(ez.A, { x: 1552 - 600 }); // 本人は遠くへ（本人の視界の外）
   const ezSeen = () => ez.r.seenBy(0, { k: 'p', o: ez.B, x: ez.B.x, y: ez.B.y, r: C.PLAYER_RADIUS }), ezSnap = () => ez.r.visibleTo(0, ez.B.x, ez.B.y, ez.r.seeWalls);
-  const in0 = ezSeen() && ezSnap(); Object.assign(ez.B, { x: 1552 + 42 + 60 }); const out0 = ezSeen(); Object.assign(ez.B, { x: 1552 + 42 + 30 }); run(ez, ALL); const gone = ezSeen();
-  ok(`分身の周り${B.step}pxの敵はビィの陣営に見える（${B.step}pxの外・分身が消えた後は見えない）`, in0 && !out0 && !gone && cl(ez).length === 0, { in0, out0, gone });
+  const in0 = ezSeen() && ezSnap(); Object.assign(ez.B, { x: 1552 + 42 + B.step + 30 }); const out0 = ezSeen(); Object.assign(ez.B, { x: 1552 + 42 + 30 }); run(ez, ALL); const gone = ezSeen();
+  ok(`分身の周り${B.step}pxの敵はビィの陣営に見える（${B.step}pxの外・分身が消えた後は見えない）`, in0 && !out0 && !gone && cl(ez).length === 0, { in0, out0, gone, n: cl(ez).length, A: [ez.A.x, ez.A.y], B: [ez.B.x, ez.B.y] });
   // 攻撃: 停止の後に半径 r の敵へ1回
   const hit = (dx: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + dx, y: 900, hp: 9999 }); z.r.skill('a'); run(z, ALL); return 9999 - z.B.hp; };
   const one = Math.round(B.dmg * C.DAMAGE_MULT), h0 = hit(500);
