@@ -34,6 +34,7 @@ export const CSS = `
 .mfx-h{position:relative;width:7px;height:7px;border-radius:50%;border:1px solid #000a}
 .mfx-h.cur{width:9px;height:9px;outline:1px solid #fff}
 .mfx-h.high{border-radius:1px;transform:rotate(45deg)}
+.mfx-h.bp0{animation:mfxbp0 .5s ease-out}.mfx-h.bp1{animation:mfxbp1 .5s ease-out}@keyframes mfxbp0{30%{transform:translateY(-5px) scale(1.4)}60%{transform:translateY(0) scale(1)}80%{transform:translateY(-2px)}}@keyframes mfxbp1{30%{transform:translateY(-5px) scale(1.4)}60%{transform:translateY(0) scale(1)}80%{transform:translateY(-2px)}} /* 保留の色が上がった時に弾む（holdre1。頭から始め直すため同じ動きを2つ） */
 .mfx-h.saki::after{content:'★';position:absolute;left:50%;top:-8px;transform:translateX(-50%);color:#ffe14d;font-size:7px;text-shadow:0 0 3px #ff0}
 .mfx-mode{white-space:nowrap}
 .mfx-mode .ct{color:#ffd700}.mfx-mode .mback{color:#ff8080}
@@ -71,6 +72,7 @@ export class ModernFx {
   normal: HTMLElement; special: HTMLElement; // 演出の層（マスク違い）
   strips: HTMLElement[] = []; rolls = 0; flashes = 0; // リールの帯。rolls: 回し直しの回数（動きの名前を交互にする）
   sound = true; sakiOn = true; // 先バレの音・表示（カスタム）
+  bump: { i: number; at: number; n: number } | null = null; // 弾ませている保留（holds の添字・始めた時刻・動きの名前の番号）
 
   constructor(public hud: HTMLElement, public layer: HTMLElement, public syms: string[], public chars: string[], color: string) {
     if (!document.getElementById('mfx-css')) { const st = document.createElement('style'); st.id = 'mfx-css'; st.textContent = CSS; document.head.append(st); }
@@ -130,8 +132,9 @@ export class ModernFx {
 
   // 保留4つ（先頭が次に回る）と、今回っている保留
   holds(hs: Hold[], cur: Hold | null) {
+    const b = this.bump && performance.now() - this.bump.at < 500 ? this.bump : null;
     const one = (h: Hold, c = '') => `<span class="mfx-h${c}${h.high ? ' high' : ''}${h.saki && this.sakiOn ? ' saki' : ''}" style="background:${HOLD_COLORS[h.color]}"></span>`;
-    this.holdsEl.innerHTML = (cur ? one(cur, ' cur') : '<span class="mfx-h cur" style="background:#333"></span>') + hs.map((h) => one(h)).join('');
+    this.holdsEl.innerHTML = (cur ? one(cur, ' cur') : '<span class="mfx-h cur" style="background:#333"></span>') + hs.map((h, i) => one(h, b?.i === i ? ` bp${b.n}` : '')).join('');
   }
   mode(m: Mode, backLeft: number, lv: string) {
     this.modeEl.innerHTML = (m === 'ct' ? '<span class="ct">フィーバータイム！</span>' : m === 'back' ? `<span class="mback">引き戻し 残り${backLeft}</span>` : '通常') + ` ／ ${lv}`;
@@ -142,6 +145,15 @@ export class ModernFx {
     if (!this.sakiOn) return;
     const n = ++this.flashes % 2; cls(this.sl, 'fl0', n === 0); cls(this.sl, 'fl1', n === 1); // 読み直し（offsetWidth）で動きを頭からにしない（強制レイアウトになる。dom1）
     if (this.sound) this.se('saki');
+  }
+  // 保留の色が上がった（再抽選。holdre1）: fx が bounce・both なら弾む、se・both なら先バレと同じ音（音は先バレの音の設定に従う）。色そのものはスナップショットで変わる
+  holdUp(i: number, fx: string | null) {
+    if (fx === 'bounce' || fx === 'both') {
+      this.bump = { i, at: performance.now(), n: ((this.bump?.n ?? 1) + 1) % 2 };
+      const el = this.holdsEl.children[i + 1] as HTMLElement | undefined; // 先頭は回っている保留
+      if (el) { el.classList.remove('bp0', 'bp1'); el.classList.add(`bp${this.bump.n}`); }
+    }
+    if ((fx === 'se' || fx === 'both') && this.sound) this.se('saki');
   }
   // 効果音（handoff_se1）: saki＝先バレ音、win＝試合の当選音。鳴っている途中なら頭から鳴らし直す
   se(kind: keyof typeof SE) {
