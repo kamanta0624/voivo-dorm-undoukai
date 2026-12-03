@@ -1,5 +1,5 @@
-// 猫使ビィ（tune9b で作り直し）: 照準の向きへ分身を n 体、時間差で出す。分身は「発生→前進→停止→攻撃→静止→消滅」。次の分身は前の分身が停止した瞬間にその場所で発生する
-// ビィ本人はその場（動きは縛らない）。分身は HP1 のおとり（攻撃を受けると消え、消えた分身は攻撃せず次も出ない）
+// 猫使ビィ（tune9b で作り直し）: 矢印の向き（矢印を動かさなければ自動照準）へ分身を n 体、時間差で出す。分身は「発生→前進→停止→攻撃→静止→消滅」。次の分身は前の分身が停止した瞬間にその場所で発生する
+// ビィ本人はその場（動きは縛らない）。分身は HP1 のおとり（攻撃を受けると消えて攻撃しない。止まる前に消えたら、次の分身は消えた所から出る）
 import type { GameRoom, Ent, Thing } from '../GameRoom';
 import type { Skill } from './index';
 import { CONFIG as C } from '../../shared/config';
@@ -36,8 +36,9 @@ function update(room: GameRoom, e: Ent, dt: number) {
 const skill: Skill = {
   oneShot: () => B.dmg, // 倒せる相手のマーク（fb1128）: 分身1体分
   use(room, p) { clone(room, p.id, p.team, p.x, p.y, room.skillAim(p, B.step * B.n), 0); },
-  botUse: (room, p) => room.nearFoe(p, B.botRange, (t) => t.k === 'p' || t.k === 'boss'), // 一番近い敵が合計の距離（step×n）以内の時だけ（63-5 B）
+  botUse: (room, p) => room.nearFoe(p, B.botRange, (t) => t.k === 'p' || t.k === 'boss'), // 一番近い敵が合計の距離（step×n＝168）以内の時だけ（63-5 B）
   statuses: [],
-  ents: { biiClone: { update, fog: true } },
+  arrow: () => ({ R: B.step * B.n }),
+  ents: { biiClone: { update, fog: true, down: (room, e) => { if (!e.next && e.i + 1 < B.n) clone(room, e.owner, e.team, e.x, e.y, e.a, e.i + 1); } } }, // 止まる前に壊された: 消えた所から次の分身
 };
 export default skill;
