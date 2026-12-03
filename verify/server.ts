@@ -183,7 +183,7 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
   ok('アシストの最大HP（tune8b の表）・攻撃・移動（全アシスト・強さ4段階）', same && Object.keys(got).length === 16, got);
 }
 {
-  // 加速の重なり（白上 ×1.1・パワーアップ近接 ×1.1）での最高速度: スピード役の通常移動 約226px/秒、小夜・ビィの技中 約329px/秒
+  // 加速の重なり（白上 ×1.1・パワーアップ近接 ×1.1）での最高速度: スピード役の通常移動 約226px/秒、小夜の技中 約329px/秒（ビィの技は tune9b で加速しなくなった）
   const top = (ch: string, useSkill: boolean) => {
     const z = mk(ch, 'metan'); delete z.A.st.test; z.A.sk = z.A.sk ?? {};
     if (useSkill) { z.r.skill('a'); }
@@ -191,8 +191,8 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     return z.r.speedOf(z.A);
   };
   const w = top('whitecul', false), a = top('aru', false), sy = top('sayo', true), bi = top('bii', true);
-  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約272。交戦なしの +10% 込み。role2）、小夜の技中 ${sy.toFixed(1)}・ビィの技中 ${bi.toFixed(1)}px/秒（約359）`,
-    Math.abs(w - 187 * 1.1 * 1.2 * C.SPEED_ROLE.mult) < 1e-9 && Math.round(w) === 272 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2) < 1e-9 && Math.round(sy) === 359 && Math.abs(bi - sy) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
+  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約272。交戦なしの +10% 込み。role2）、小夜の技中 ${sy.toFixed(1)}px/秒（約359）。ビィの技中は加速しない ${bi.toFixed(1)}（tune9b）`,
+    Math.abs(w - 187 * 1.1 * 1.2 * C.SPEED_ROLE.mult) < 1e-9 && Math.round(w) === 272 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2) < 1e-9 && Math.round(sy) === 359 && Math.abs(bi - top('bii', false)) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
 }
 {
   const a = mk('sayo', 'hanamaru'); a.r.attack('a');
@@ -236,6 +236,11 @@ console.log('--- 技・壁破壊・照準・Bot');
   ok('壁破壊が視界・経路探索に即反映', !los0 && lineOfSight(200, 512, 200, 582, w.r.walls) && findPath(w.A, { x: 200, y: 582 }, w.r.walls, w.r.walls).length < path0);
   const pe = mk('hanamaru'); Object.assign(pe.A, { x: 248, y: 60, face: -Math.PI / 2 }); pe.A.tgt = null; pe.r.skill('a'); fly(pe.r);
   ok('外周の壁は壊せない（拳は外周の壁に当たると消える）', pe.r.broken.length === 0 && ents(pe.r, 'fist').length === 0);
+  // tune9b: 犬走り（床 y=304〜384、上下とも外周の壁）を壁寄りに撃っても拳が消えずに飛ぶ（芯 core 8。15 の時は壁際30px・0°で約8px、20px寄り・3°で約98pxで消えていた）
+  const inu = (dy: number, deg: number) => { const q = mk('hanamaru'); Object.assign(q.A, { x: 1120, y: 344 - dy, face: -deg * Math.PI / 180 }); q.A.tgt = null; for (const id of q.r.players.keys()) q.r.skillUp(id); q.r.skill('a'); q.r.skillUp('a'); let far = 0; for (let i = 0; i < 200 && ents(q.r, 'fist').length; i++) { far = Math.max(far, ents(q.r, 'fist')[0].x - 1120); upd(q.r, 'fist', 0.05); } return far; };
+  const d1 = inu(30, 0), d2 = inu(20, 3);
+  ok(`犬走りの壁際30px・0°で拳が射程いっぱい飛ぶ（${Math.round(d1)}px）`, d1 >= CHARS.hanamaru.skill.range - 40);
+  ok(`犬走りの20px壁寄り・3°で拳が200px以上飛ぶ（${Math.round(d2)}px）`, d2 >= 200);
   const m = mk('sayo', 'metan'); m.A.aim = 'nearest'; delete m.A.st.test; m.A.bot = true; m.A.dy = 1; m.r.updatePlayers(0.05);
   ok('移動しながら自動攻撃', m.A.y > 900 && m.B.hp < m.r.maxHp(m.B));
 }
@@ -535,7 +540,7 @@ console.log('--- リコール・回復・技のCT');
   ok('Bot: HPが減っていなければリコールしない', b2.A.recallAt === null);
   // 技のCT
   const old: Record<string, number> = { hanamaru: 25, sayo: 20, whitecul: 18, aru: 15, bii: 25, metan: 12, ierutan: 20, kiritan: 18, mochiko: 30, zunko: 18 };
-  ok('技のCT: mochiko は旧の0.7倍（30→21秒、tune6）、zunko は旧の2/3、ほかは旧0.4倍', CHARS.mochiko.skill.ct === 21 && Object.entries(old).every(([k, v]) => Math.abs(CHARS[k].skill.ct - (k === 'mochiko' ? v * 0.7 : k === 'zunko' ? (v * 2) / 3 : v * 0.4)) < 1e-9));
+  ok('技のCT: mochiko は旧の0.7倍（30→21秒、tune6）、zunko は旧の2/3、hanamaru は5秒（tune9b）、ほかは旧0.4倍', CHARS.mochiko.skill.ct === 21 && Object.entries(old).every(([k, v]) => Math.abs(CHARS[k].skill.ct - (k === 'mochiko' ? v * 0.7 : k === 'zunko' ? (v * 2) / 3 : k === 'hanamaru' ? 5 : v * 0.4)) < 1e-9));
 }
 
 console.log('--- アシスト召喚の通知');
@@ -1430,8 +1435,6 @@ console.log('--- 冥鳴ひまり（死神の鎌: 透明化・鎌・跳ぶ）');
   ok('透明化中は敵のオートアタックの対象にならない', !a.B.tgt && a.A.hp === hp0 && a.A.alive);
   const k = mk('kiritan', 'himari'); Object.assign(k.B, { x: 1552 + 100 }); k.r.skill('b'); k.r.skill('a'); tick(k, 0.5);
   ok('透明化中は敵の技（きりたんのロックオン）の対象にならない', k.A.sk.marks.length === 0);
-  const bi = mk('bii', 'himari'); Object.assign(bi.B, { x: 1552 + 5 }); bi.r.skill('b'); bi.r.skill('a'); bi.r.now += 0.05; bi.r.updateEnts(0.05); // 鎌を振ると透明化が解けるので、ビィの予約だけを進める
-  ok('透明化中は敵の技（ビィのオーバードライブの予約）の対象にならない', ents(bi.r, 'overload')[0]?.marks.length === 0);
   // 被弾（範囲攻撃を含む）で即死
   const d = mk('metan', 'himari'); d.r.skill('b'); d.A.face = 0; d.A.tgt = null; d.r.skill('a'); d.r.updatePlayers(0.05);
   ok('透明化中は被弾（範囲攻撃）で即死', !d.B.alive);
@@ -1513,71 +1516,50 @@ console.log('--- 東北きりたん（全弾斉射）');
   ok('Bot: ロックして発射する', fired);
 }
 
-console.log('--- 猫使ビィ（オーバードライブ）');
+console.log('--- 猫使ビィ（オーバードライブ。tune9b で分身4体に作り直し）');
 {
-  const B = CHARS.bii.skill;
+  const B = CHARS.bii.skill, STOP = B.spawn + B.move, HIT = STOP + B.stop, END = HIT + B.still;
   const run = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateEnts(0.05); } };
-  const ov = (z: any, id = 'a') => ents(z.r, 'overload').find((e: any) => e.owner === id);
-  // 加速・通常攻撃なし・残像
-  const s0 = mk('bii', 'metan'); const sp0 = s0.r.speedOf(s0.A); s0.r.skill('a');
-  const sp1 = s0.r.speedOf(s0.A); s0.A.cooldownUntil = 0; s0.r.attack('a', 0);
-  ok(`発動で${B.dur}秒、移動×${B.speed}・通常攻撃しない`, Math.abs(sp1 / sp0 - B.speed) < 1e-9 && s0.A.cooldownUntil === 0, { sp0, sp1 });
-  s0.A.bot = true; s0.A.dx = 1; s0.A.dy = 0; Object.assign(s0.B, { x: -999, y: -999, alive: false, respawnAt: 1e9 }); // 1人で右へ走る
-  const counts: number[] = []; for (let i = 0; i < 20; i++) { run(s0, 0.05); counts.push(ents(s0.r, 'biiDecoy').length); }
-  const ds = ents(s0.r, 'biiDecoy'), gaps = ds.slice(1).map((d: any, i: number) => +(d.x - ds[i].x).toFixed(1));
-  ok(`${B.every}秒ごとにその場へ残像を置き、${B.decoyLife}秒で消える`, counts[2] === 1 && counts[3] === 2 && Math.max(...counts) === Math.round(B.decoyLife / B.every) && counts[19] === Math.round(B.decoyLife / B.every) && gaps.every((g: number) => Math.abs(g - sp1 * B.every) < 1), { counts, gaps });
-  // 残像は敵の自動照準・通常攻撃の対象（ビィより近ければ狙われ、攻撃を受けると消える。ビィは無傷）
-  const dc = mk('bii', 'sayo'); Object.assign(dc.B, { x: 1552 + 40 }); dc.B.aim = 'nearest'; dc.r.skill('a'); run(dc, 0.05); // 1tick目で残像を置く
-  Object.assign(dc.A, { x: 1552 - 60 }); delete dc.B.st.test; const hp0 = dc.A.hp; dc.B.cooldownUntil = 0; run(dc, 0.05);
-  ok('残像は敵の通常攻撃・自動照準の対象になり、攻撃を受けると消える', ents(dc.r, 'biiDecoy').every((d: any) => d.x !== 1552) && dc.A.hp === hp0 && dc.B.cooldownUntil > dc.r.now, { decoys: ents(dc.r, 'biiDecoy').map((d: any) => d.x), hp: dc.A.hp });
-  // 予約: 触れた敵に1回。終了でポーズ（硬直）→ 予約の全員へダメージ
-  const h = mk('bii', 'metan'); h.r.addPlayer('c', 1, false); const Cc = h.r.players.get('c'); Object.assign(Cc, { char: 'sayo', alive: true, x: 1552 + 200, y: 900, hp: 9999 }); Cc.st.test = NOAUTO();
-  Object.assign(h.B, { x: 1552 + 5, hp: 9999 }); h.r.skill('a'); run(h, 0.4);
-  const m1 = ov(h).marks.length; Object.assign(h.A, { x: 1552 + 195 }); run(h, 0.4); Object.assign(h.A, { x: 1552 + 5 }); run(h, 0.4);
-  const mv = ov(h).v;
-  run(h, B.dur - 1.2 + 0.05); const pose = !!h.r.stat(h.A, 'overloadPose') && h.r.effect(h.A, 'lock'), stillPose = h.r.stillLock(h.A), hpPose = [h.B.hp, Cc.hp];
-  run(h, B.pose + 0.1);
-  const want = [Math.round(B.dmg * C.DAMAGE_MULT * (1 - C.DEFENSE_CUT)), Math.round(B.dmg * C.DAMAGE_MULT)];
-  ok('触れた敵に予約が付き、同じ敵は1回だけ（予約の目印は対象のidと半径だけ送り、位置はクライアントが対象の描画位置から引く）', m1 === 1 && mv.length === 2 && mv.map((m: any) => m.id).join() === 'p:b,p:c' && mv.every((m: any) => m.x === undefined && m.r > 0), { m1, mv });
-  const sl = mk('bii'); sl.A.st.x = { until: Infinity, lock: true, still: true }; const s1 = sl.r.stillLock(sl.A); sl.A.st.y = { until: Infinity, lock: true }; const s2 = sl.r.stillLock(sl.A); delete sl.A.st.x; delete sl.A.st.y; const s3 = sl.r.stillLock(sl.A);
-  ok('ポーズはその場で止まる lock（still）。still は有効な lock がすべて still のときだけ（サーバーが動かす lock が混ざれば補間）', stillPose && s1 && !s2 && !s3, { stillPose, s1, s2, s3 });
-  ok(`終了時にポーズ（硬直${B.pose}秒）→ 予約の全員へダメージ（${B.dmg}×全体の倍率、1回だけ）`, pose && hpPose[0] === 9999 && hpPose[1] === 9999 && 9999 - h.B.hp === want[0] && 9999 - Cc.hp === want[1] && !h.r.stat(h.A, 'overloadPose'), { pose, b: 9999 - h.B.hp, c: 9999 - Cc.hp, want });
-  // 爆発のカウントダウン: 予約の目印に爆発の時刻（技の終了時刻＋pose）と残り秒。残りが0になる tick でダメージ。予約後に倒れた相手の目印は消える
-  const cd = mk('bii', 'metan'); cd.r.addPlayer('c', 1, false); const Cd = cd.r.players.get('c'); Object.assign(Cd, { char: 'sayo', alive: true, x: 1552 + 200, y: 900, hp: 9999 }); Cd.st.test = NOAUTO();
-  Object.assign(cd.B, { x: 1552 + 5, hp: 9999 }); cd.r.skill('a'); const until = cd.A.st.overload.until; run(cd, 0.2);
-  const v0 = ov(cd).v[0], at = v0.at, left0 = v0.left; Object.assign(cd.A, { x: 1552 + 195 }); run(cd, 0.2); Object.assign(cd.A, { x: 1552 - 300 }); // C にも予約してから離れる
-  cd.r.damagePlayer(Cd, 1e9, 'a'); run(cd, 0.05); const afterKo = ov(cd).v.map((m: any) => m.id);
-  let hitAt = -1, lastLeft = -1; for (let i = 0; i < 80 && hitAt < 0; i++) { const e0 = ov(cd); if (e0) lastLeft = e0.v[0]?.left ?? -1; const b0 = cd.B.hp; run(cd, 0.05); if (cd.B.hp < b0) hitAt = cd.r.now; }
-  ok(`爆発のカウントダウン: 予約の目印に爆発の時刻（技の終了＋${B.pose}秒）と残り秒を送り、残りが0になる tick でダメージ。予約後に倒れた相手の目印は消える`, Math.abs(at - (until + B.pose)) < 1e-9 && Math.abs(left0 - (at - 0.2)) < 1e-6 && hitAt >= at - 1e-9 && hitAt < at + 0.05 + 1e-9 && lastLeft > 0 && lastLeft <= 0.05 + 1e-9 && afterKo.join() === 'p:b', { at, left0, hitAt, lastLeft, afterKo });
-  // 接触範囲: 中心間 敵の半径＋touch 以内で予約（プレイヤー同士の接触 20px より広い）
-  const tr = (dx: number) => { const z = mk('bii', 'metan'); z.B.st.test = NOAUTO(); Object.assign(z.B, { x: 1552 + dx, y: 900 }); z.r.skill('a'); run(z, 0.05); return ov(z).marks.length; };
-  const edge = C.PLAYER_RADIUS + B.touch;
-  ok(`接触範囲は中心間${edge}px（敵の半径＋${B.touch}）。その外は予約しない`, tr(edge - 2) === 1 && tr(30) === 1 && tr(edge + 4) === 0, { in: tr(edge - 2), out: tr(edge + 4) });
-  // 予約0人ならポーズも爆発もない
-  const z = mk('bii', 'metan'); Object.assign(z.B, { x: 1552 + 300 }); z.r.skill('a'); run(z, B.dur + 0.05); z.r.fx = [];
-  ok('予約0人なら終了時にポーズも硬直もない', !z.A.st.overloadPose && !z.r.effect(z.A, 'lock') && ov(z) === undefined);
-  // 途中で倒されたら不発（予約は消える）
-  const k = mk('bii', 'metan'); Object.assign(k.B, { x: 1552 + 5, hp: 9999 }); k.r.skill('a'); run(k, 0.2); k.r.damagePlayer(k.A, 1e9, 'b'); run(k, B.dur + B.pose);
-  const kp = mk('bii', 'metan'); Object.assign(kp.B, { x: 1552 + 5, hp: 9999 }); kp.r.skill('a'); run(kp, B.dur + 0.05); kp.r.damagePlayer(kp.A, 1e9, 'b'); run(kp, B.pose + 0.1);
-  ok('オーバードライブ中・ポーズ中に倒されたら予約は消え、ダメージは不発', k.B.hp === 9999 && kp.B.hp === 9999 && !ents(k.r, 'overload').length && !ents(kp.r, 'overload').length);
-  // ビィ2人の予約は別々（片方が倒れても、もう片方の予約は残る）
-  const two = mk('bii', 'metan'); two.r.addPlayer('d', 0, false); const D = two.r.players.get('d'); Object.assign(D, { char: 'bii', alive: true, x: 1552, y: 1100 }); D.st.test = NOAUTO();
-  two.r.addPlayer('c', 1, false); const C2 = two.r.players.get('c'); Object.assign(C2, { char: 'sayo', alive: true, x: 1552 + 5, y: 1100, hp: 9999 }); C2.st.test = NOAUTO();
-  Object.assign(two.B, { x: 1552 + 5, hp: 9999 }); two.r.skill('a'); two.r.skill('d'); run(two, 0.2);
-  const sep = ov(two, 'a').marks.map((m: any) => m.id).join() === 'p:b' && ov(two, 'd').marks.map((m: any) => m.id).join() === 'p:c';
-  two.r.damagePlayer(D, 1e9, 'b'); run(two, B.dur + B.pose);
-  ok('予約はビィ1人ずつ別（同じ陣営のビィ2人が混ざらない。倒れたほうの予約だけ不発）', sep && two.B.hp < 9999 && C2.hp === 9999, { b: two.B.hp, c: C2.hp });
-  // 大将にも予約できる（大将へは bossDmg）
-  const bs = mk('bii'); Object.assign(bs.r.bosses[1], { x: 1552 + 20, y: 900 }); bs.r.skill('a'); run(bs, B.dur + B.pose + 0.15);
-  ok(`大将にも予約でき、大将へは${B.bossDmg}×全体の倍率`, Math.abs(C.BOSS_HP - bs.r.bosses[1].hp - B.bossDmg * C.DAMAGE_MULT) < 1e-9, C.BOSS_HP - bs.r.bosses[1].hp);
-  // 旧技（突進・着弾爆発・壁破壊）はない
-  const w = mk('bii', 'metan'); Object.assign(w.A, { x: 300, y: 300, face: 0 }); Object.assign(w.B, { x: 305, y: 300, hp: 9999 }); w.r.skill('a'); run(w, B.dur + B.pose + 0.05);
-  ok('壁は壊さない（旧技の突進・着弾爆発・壁破壊は削除）', w.r.broken.length === 0 && !w.A.st.phantom);
-  // Bot: 敵が近いときに使い、予約していない敵へ寄る
-  const bt = mk('bii', 'metan'); Object.assign(bt.B, { x: 1552 + 100 }); bt.A.bot = true;
-  const use = bt.r.botSkillUseful(bt.A); Object.assign(bt.B, { x: 1552 + B.botRange + 60 }); const far = bt.r.botSkillUseful(bt.A);
-  Object.assign(bt.B, { x: 1552 + 100 }); bt.r.skill('a'); bt.A.dx = bt.A.dy = 0; const d0 = Math.hypot(bt.B.x - bt.A.x, bt.B.y - bt.A.y); run(bt, 0.3);
-  ok('Bot: 敵が近ければ使い、オーバードライブ中は予約していない敵へ寄る', use && !far && Math.hypot(bt.B.x - bt.A.x, bt.B.y - bt.A.y) < d0 - 30, { d0, d1: Math.hypot(bt.B.x - bt.A.x, bt.B.y - bt.A.y) });
+  const cl = (z: any) => ents(z.r, 'biiClone');
+  // 時間の流れ: 分身は発生→前進（step px）→停止（次の分身がその場所に出る）→攻撃→静止→消滅。4体で step×4 先まで。ビィ本人は動かず、縛られない
+  const s0 = mk('bii'); s0.A.skillA = 0; const sp0 = s0.r.speedOf(s0.A); s0.r.skill('a');
+  const seen: { t: number; n: number }[] = [], ends: number[] = [];
+  for (let i = 0; i < Math.round((STOP * (B.n - 1) + END) / 0.05) + 2; i++) { run(s0, 0.05); seen.push({ t: +(i * 0.05 + 0.05).toFixed(2), n: cl(s0).length }); for (const e of cl(s0)) ends[e.i] = Math.round(e.x - 1552); }
+  const at = (t: number) => seen.find((x) => Math.abs(x.t - t) < 1e-6)!;
+  ok(`分身は${STOP}秒ごとに前の分身の止まった所へ出て、1体${B.step}px進む（4体で${B.step * B.n}px）。最後の分身は${(STOP * (B.n - 1) + END).toFixed(2)}秒で消える`, JSON.stringify(ends) === JSON.stringify([42, 84, 126, 168]) && Math.max(...seen.map((x) => x.n)) <= 3 && seen[seen.length - 1].n === 0 && at(+(STOP * (B.n - 1) + END - 0.1).toFixed(2)).n === 1, { ends, n: seen.map((x) => x.n).join('') });
+  s0.A.cooldownUntil = 0; s0.r.attack('a', 0);
+  ok('ビィ本人はその場（技で動かない・足の速さは変わらない・通常攻撃もできる）', s0.A.x === 1552 && s0.r.speedOf(s0.A) === sp0 && s0.A.cooldownUntil > s0.r.now);
+  // 攻撃: 停止の後に半径 r の敵へ1回。同じ敵に何体当たってもよい
+  const hit = (dx: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + dx, y: 900, hp: 9999 }); z.r.skill('a'); run(z, STOP * (B.n - 1) + END + 0.1); return 9999 - z.B.hp; };
+  const one = Math.round(B.dmg * C.DAMAGE_MULT), h1 = hit(200), h2 = hit(147), h0 = hit(500);
+  ok(`分身の攻撃は半径${B.r}・${B.dmg}×全体の倍率を1回。止まった所の間に居る敵には前後の2体とも当たる`, h1 === one && h2 === one * 2 && h0 === 0, { h1, h2, h0, one });
+  // おとり: HP1。止まる前に攻撃を受けた分身はその場で消えて攻撃しない。次の分身は消えた所から出る（12-04）
+  const dk = mk('bii', 'sayo'); dk.A.skillA = 0; Object.assign(dk.B, { x: 1552, y: 900 + 300, hp: 9999 }); let auras = 0; const fx0 = dk.r.addFx.bind(dk.r); dk.r.addFx = (...a: any[]) => { if (a[1] === 'aura') auras++; return (fx0 as any)(...a); };
+  dk.r.skill('a'); run(dk, 0.2); const c0 = cl(dk)[0], bx = Math.round(c0.x - 1552);
+  dk.r.hitThing(dk.B, { k: 'e', o: c0, x: c0.x, y: c0.y, r: C.PLAYER_RADIUS }, 1); const nx = cl(dk).map((e: any) => [e.i, Math.round(e.x - 1552)]);
+  const dends: number[] = []; for (let i = 0; i < Math.round((END + STOP * B.n) / 0.05); i++) { run(dk, 0.05); for (const e of cl(dk)) dends[e.i] = Math.round(e.x - 1552); }
+  ok(`分身は HP1。止まる前に壊されると消えて攻撃せず、次の分身は消えた所（${bx}px）から出る`, !cl(dk).includes(c0) && JSON.stringify(nx) === JSON.stringify([[1, bx]]) && dends[0] === undefined && JSON.stringify(dends.slice(1)) === JSON.stringify([bx + 42, bx + 84, bx + 126]) && auras === B.n - 1 && cl(dk).length === 0, { bx, nx, dends, auras });
+  // 当たった時（12-04）: 攻撃の時刻は変えない（0.35秒おき）。すぐ次の分身はその場で前進をやめ、そこから出た分身も前進しない。外れたらその時から前進の残りだけ進む
+  const hs = (move?: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + 42, y: 900, hp: 9999 }); const at: number[][] = []; const fx0 = z.r.addFx.bind(z.r); z.r.addFx = (...a: any[]) => { if (a[1] === 'aura') at.push([+(z.r.now - 0).toFixed(2), Math.round(a[0].x - 1552)]); return (fx0 as any)(...a); };
+    const t0 = z.r.now; z.r.skill('a'); for (let i = 0; i < Math.round((STOP * (B.n - 1) + END + 0.1) / 0.05); i++) { run(z, 0.05); if (move !== undefined && z.r.now - t0 > move) Object.assign(z.B, { x: 1552 + 42, y: 900 + 400 }); }
+    return { at: at.map(([t, x]) => [+(t - t0).toFixed(2), x]), dmg: 9999 - z.B.hp }; };
+  const h4 = hs(), hm2 = hs(0.6), times = (r: any) => r.at.map((x: number[]) => x[0]).join(',');
+  ok(`当たると次の分身はその場で止まり、続く分身もそこで攻撃する（時刻は0.35秒おきのまま）: ${JSON.stringify(h4.at)}`, times(h4) === '0.5,0.85,1.2,1.55' && h4.at.every((x: number[]) => x[1] === 42) && h4.dmg === one * 4, h4);
+  ok(`当たった後に外れたら、次の分身はその時から前進する（0.05秒の tick では外れた tick から動くので 42px 進む）、その次は普通に進む: ${JSON.stringify(hm2.at)}`, times(hm2) === '0.5,0.85,1.2,1.55' && hm2.at[1][1] === 42 && hm2.at[2][1] === 84 && hm2.at[3][1] === 126 && hm2.dmg === one, hm2);
+  // 大将へは bossDmg
+  const bs = mk('bii'); bs.A.skillA = 0; Object.assign(bs.r.bosses[1], { x: 1552 + 42 + 20, y: 900 }); bs.r.skill('a'); run(bs, STOP * (B.n - 1) + END + 0.1);
+  ok(`大将へは${B.bossDmg}×全体の倍率（当たった分身の数だけ）`, Math.abs((C.BOSS_HP - bs.r.bosses[1].hp) % (B.bossDmg * C.DAMAGE_MULT)) < 1e-6 && C.BOSS_HP - bs.r.bosses[1].hp > 0, C.BOSS_HP - bs.r.bosses[1].hp);
+  // 透明化中の敵には当たらない
+  const hm = mk('bii', 'himari'); hm.A.skillA = 0; Object.assign(hm.B, { x: 1552 + 42, y: 900 }); hm.r.skill('b'); const hp0 = hm.B.hp; hm.r.skill('a'); run(hm, HIT + 0.1);
+  ok('透明化中の敵には分身の攻撃が当たらない', hm.B.hp === hp0);
+  // 旧技（加速・印・ポーズ・爆発）はない
+  ok('旧技の加速・印・ポーズはない', !s0.A.st.overload && !s0.A.st.overloadPose && ents(s0.r, 'overload').length === 0 && ents(s0.r, 'biiDecoy').length === 0);
+  // Bot: 一番近い敵が合計の距離（step×n）以内の時だけ使う
+  const bt = mk('bii', 'metan'); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + B.step * B.n - 10 }); const use = bt.r.botSkillUseful(bt.A); Object.assign(bt.B, { x: 1552 + B.step * B.n + 40 }); const far = bt.r.botSkillUseful(bt.A);
+  ok(`Bot: 一番近い敵が${B.botRange}px以内の時だけ使う（${B.step}×${B.n}）`, use && !far && B.botRange === B.step * B.n);
+  // 矢印の技: 離した向きへ出す。矢印の長さは合計の距離
+  const ar = mk('bii'); const av = ar.r.arrowView(ar.A); ar.r.skillUp('a', Math.PI / 2); run(ar, STOP + 0.05);
+  ok(`矢印で狙う技（矢印の長さ ${B.step * B.n}px、離した向きへ出す）`, av.skR === B.step * B.n && cl(ar).length >= 1 && Math.abs(cl(ar)[0].a - Math.PI / 2) < 1e-9 && cl(ar)[0].y > 900, { av, a: cl(ar)[0]?.a });
 }
 
 console.log('--- もち子（ホバー）・ずん子');
@@ -2869,6 +2851,39 @@ console.log('--- 単発の出来事の時刻（sync1）');
   const dead = snap?.players.find((p: any) => p.id === 'b');
   ok('ko・kill の at が、倒れた絵が載る最初のスナップショットの t と同じ', ko && kill && snap && ko.at === snap.t && kill.at === snap.t && dead && !dead.alive, { ko: ko?.at, kill: kill?.at, t: snap?.t, alive: dead?.alive });
 }
+
+console.log('--- ユーレイちゃんの Bot（tune9b）');
+{
+  const S = CHARS.yurei.skill;
+  const tickY = (z: any, sec: number, log: string[]) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.botThink(z.A, z.r.obstacles()); z.r.updatePlayers(0.05); z.r.updateEnts(0.05); const st = `${z.A.sk.yu ?? '-'}/${z.r.rec.botState.get('a')}`; if (log[log.length - 1] !== st) { log.push(st); if (st.startsWith('gather') && !z.dAway) z.dAway = z.r.bodyDist({ k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }, z.A.x, z.A.y); } } }; // dAway: 離れ終えて徳回収に移った時の、相手の体までの距離
+  const setup = () => { const z: any = mk('yurei', 'metan'); z.A.bot = true; Object.assign(z.A, { x: 140, y: 320 }); Object.assign(z.B, { x: 140 + 560, y: 320, hp: 9999 }); z.B.st.hold = { until: Infinity, noAttack: true, lock: true, invincible: true }; return z; }; // 間に壁・家具の無い横の通り
+  // 指名手配なし: 見える敵がいなければ作戦に関係なく徳回収
+  const n = setup(); n.r.macros[0] = 'rush'; Object.assign(n.B, { x: -999, y: -999, alive: false, respawnAt: 1e9 }); const ln: string[] = []; tickY(n, 1, ln);
+  ok('指名手配が無く、戦う相手もいない: 作戦（rush）に関係なく徳回収', ln.join() === '-/gather', ln);
+  // 指名手配あり: 向かう（CT 中でも）→ 射程で撃つ → 射程の外まで離れる → 徳回収 → CT が明けたらまた向かう
+  const w = setup(); w.r.teams[1].wanted = 'b'; w.A.skillReadyAt = w.r.now + 1; const lw: string[] = [], d0 = Math.hypot(w.B.x - w.A.x, w.B.y - w.A.y);
+  tickY(w, 0.8, lw); const closer = Math.hypot(w.B.x - w.A.x, w.B.y - w.A.y) < d0 - 50;
+  let shotAt = -1; for (let i = 0; i < 200 && shotAt < 0; i++) { tickY(w, 0.05, lw); if (ents(w.r, 'enma').length) shotAt = w.r.now; }
+  const dShot = w.r.bodyDist({ k: 'p', o: w.B, x: w.B.x, y: w.B.y, r: C.PLAYER_RADIUS }, w.A.x, w.A.y);
+  tickY(w, S.ct + 4, lw); const dAway = w.dAway;
+  const seq = lw.filter((x, i) => i === 0 || x.split('/')[0] !== lw[i - 1].split('/')[0]).map((x) => x.split('/')[0]);
+  ok(`指名手配あり: CT 中でも向かい、射程（${S.range}）で撃ち、射程の外まで離れて徳回収、CT が明けたらまた向かう`, closer && shotAt > 0 && dShot <= S.range && dAway > S.range && seq.slice(0, 4).join() === 'chase,away,gather,chase' && lw.includes('gather/gather'), { closer, dShot, dAway, seq, lw });
+  // 指名手配へ向かう途中でほかの敵が近くに来ても、無視して向かい続ける
+  const ig = setup(); ig.r.teams[1].wanted = 'b'; ig.A.skillReadyAt = ig.r.now + 5;
+  const c = [...ig.r.players.values()].find((q: any) => q.bot && q.team === 1); Object.assign(c, { alive: true, hp: 9999, x: 140 + 60, y: 320 + 40 }); c.st.hold = { until: Infinity, noAttack: true, lock: true };
+  const li: string[] = [], x0 = ig.A.x; tickY(ig, 1.5, li);
+  ok('指名手配へ向かう途中で、ほかの敵が近くにいても無視して指名手配の敵へ向かう', li.every((x) => x === 'chase/fight') && ig.A.goal === 'p:b' && ig.A.x > x0 + 150, { li, goal: ig.A.goal, dx: ig.A.x - x0 });
+  // 指名手配が消えたら普段の動きに戻る
+  w.r.teams[1].wanted = null; const lc: string[] = []; tickY(w, 0.1, lc);
+  ok('指名手配が消えたら普段の動きに戻る（yu なし）', w.A.sk.yu === undefined, lc);
+  // HP が低く脅威がある時は、指名手配より逃げを先にする
+  const lo = setup(); lo.r.teams[1].wanted = 'b'; Object.assign(lo.B, { x: 140 + 150 }); lo.A.hp = 5; lo.A.hitAt = lo.r.now; const ll: string[] = []; tickY(lo, 0.2, ll);
+  ok('HP が低く脅威がある時は、指名手配へ向かわず逃げる', lo.A.sk.yu === undefined && ll.every((x) => x.endsWith('/flee')), ll);
+  // 人間のユーレイちゃんは変わらない（botPlan は Bot だけ）
+  const hu = setup(); hu.A.bot = false; hu.r.teams[1].wanted = 'b'; hu.r.updatePlayers(0.05);
+  ok('人間のユーレイちゃんには Bot の動きが付かない', hu.A.sk.yu === undefined);
+}
+
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
 process.exit(fails ? 1 : 0);

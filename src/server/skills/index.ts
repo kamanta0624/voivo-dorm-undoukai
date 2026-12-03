@@ -16,8 +16,8 @@ import itako from './itako';
 import yurei from './yurei';
 import sora from './sora';
 
-// 場の物の種類: update=毎tick（種類ごとにこの表の順で全部の物を更新）、fog=敵の視界の外では送らない
-export type EntKind = { update(room: GameRoom, e: Ent, dt: number): void; fog: boolean };
+// 場の物の種類: update=毎tick（種類ごとにこの表の順で全部の物を更新）、fog=敵の視界の外では送らない、down=攻撃で HP が0になって消えた時（任意）
+export type EntKind = { update(room: GameRoom, e: Ent, dt: number): void; fog: boolean; down?(room: GameRoom, e: Ent): void };
 export type Skill = {
   use(room: GameRoom, p: Player, a: number): void | false; // 発動。a: 技の向き。CT は共通処理が入れる（false を返したら入れない。技処理が room の p.skillReadyAt を入れる）
   arrow?(room: GameRoom, p: Player): { R: number; a?: number; L?: number }; // 矢印で向きを決める技（人間は押す→矢印→離して発動）。R: 矢印の長さ（自動照準の射程）、L: 表示だけの矢印の長さ（なければ R）、a: タメ中の今の向き（タメ中だけ。あれば向きを変えられる）
@@ -28,6 +28,8 @@ export type Skill = {
   ended?(room: GameRoom, p: Player, dt: number): void; // 結果画面の毎tick（見た目だけ）
   attack?(room: GameRoom, p: Player, a: number): boolean; // 通常攻撃（オートアタック）の上書き。true なら通常の攻撃をしない。a: 攻撃の向き
   botMove?(room: GameRoom, p: Player, to: Pt, obs: Rect[]): boolean; // Bot: 見回りの移動中（true なら移動しない）
+  botPlan?(room: GameRoom, p: Player, obs: Rect[]): boolean; // Bot: キャラ専用の動き（帰還・逃げの後、戦闘の前に呼ぶ。true なら以降の動きをしない）
+  botRole?: string; // Bot: 作戦・層に関係なく、戦う相手がいない時の役割をこれにする（ユーレイちゃんの徳回収）
   oneShot?(room: GameRoom, p: Player, t: Player): number; // 倒せる相手のマーク（fb1128）: 技1発の元のダメージ（与える側の倍率・受ける側の軽減の前。killmark.ts が掛ける）。無い技は数えない（通常攻撃だけで判定）
   statuses?: string[]; // この技が付ける状態の key（移動倍率はこの表の順に掛ける）
   ents?: Record<string, EntKind>; // この技が出す場の物の種類

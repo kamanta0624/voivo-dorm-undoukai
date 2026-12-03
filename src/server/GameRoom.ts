@@ -5,7 +5,6 @@ import { CONFIG as C, Rect, Pt, wallRects, seeRects, roomLayout, roomKindAt, isB
 import { CHARS, PICKABLE, E2E_BOTS, BOSS_CHAR, visionRadius, eyeRadius, roleOf, charHp, charSpeed, charAtk, aaRange, aaMode, moveWalls } from '../shared/chars';
 import { lineOfSight, inRect, moveBody, pushOut, cage } from '../shared/geom';
 import { SKILLS, STATUS_ORDER, ENTS } from './skills';
-import { reserveBiiContacts } from './skills/bii';
 import { findPath } from './pathfind';
 import { stepPlayer } from '../shared/netcode';
 import MAP from '../shared/map.json';
@@ -506,7 +505,6 @@ export class GameRoom extends Room {
   }
 
   finishContactTick() {
-    if (this.phase === 'playing') for (const e of this.ents) if (e.kind === 'overload') reserveBiiContacts(this, e);
     this.contactTick = null;
   }
 
@@ -1126,7 +1124,7 @@ export class GameRoom extends Room {
     this.rec.aa = aa; // 試合の記録: 与ダメの内訳（通常攻撃／技。dmglog1）
     if (t.k === 'p') { this.killDef = this.src ? this.src.def : this.defending(p); try { this.damagePlayer(t.o, dmg, p.id, false, aa ? '通常攻撃' : p.assist ? '技' : CHARS[p.char]?.skill.name ?? '技'); } finally { this.killDef = null; } } // killDef: この当たりで倒した時の防衛
     else if (t.k === 'boss') this.damageBoss(t.o, dmg, p);
-    else if (t.k === 'e') { const h = t.o.hp!; t.o.hp! -= dmg; this.rec.ent(p, this.players.get(t.o.owner), Math.min(dmg, Math.max(0, h)), t.o.hp! <= 0); if (t.o.hp! <= 0) { this.removeEnt(t.o); this.cm.entDown(p, t.o, aa); } }
+    else if (t.k === 'e') { const h = t.o.hp!; t.o.hp! -= dmg; this.rec.ent(p, this.players.get(t.o.owner), Math.min(dmg, Math.max(0, h)), t.o.hp! <= 0); if (t.o.hp! <= 0) { this.removeEnt(t.o); ENTS[t.o.kind]?.down?.(this, t.o); this.cm.entDown(p, t.o, aa); } }
     this.rec.aa = false;
   }
 
