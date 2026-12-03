@@ -145,6 +145,19 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
   };
   const sh = { shotIn: shotKo('kiritan', true), shotOut: shotKo('kiritan', false), entIn: shotKo('yurei', true), entOut: shotKo('yurei', false) };
   ok('弾・技で置く物で倒した時の防衛は撃った時（置いた時）の居場所: 部屋から撃って当たる前に外れても有効、外から撃って当たる前に入っても無効', Object.values(sh).every((x) => x.dead && x.was !== x.now) && Math.abs(sh.shotIn.toku - C.TOKU.hit) < 1e-6 && Math.abs(sh.entIn.toku - C.TOKU.hit) < 1e-6 && Math.abs(sh.shotOut.toku - C.TOKU.ko - C.TOKU.hit) < 1e-6 && Math.abs(sh.entOut.toku - C.TOKU.ko - C.TOKU.hit) < 1e-6, sh);
+  // guard2: 範囲を出ても DEFENSE.linger 秒は残る（範囲に居た最後の tick から）。過ぎたら普通に徳の減少・悪行
+  const lingerKo = (after: number) => {
+    const r = mk([['sayo'], ['metan']]); r.setBossRooms(['bath', 'library', 'svcC']);
+    const A = r.players.get('00'), B = r.players.get('10'), b = at(r, 1);
+    Object.assign(A, { x: b.x, y: b.y }); r.updatePlayers(0); // 範囲の中
+    Object.assign(A, { x: 1552, y: 900 }); const out = r.inDefense(A);
+    r.now += after; Object.assign(B, { x: A.x + 20, y: A.y, hp: 1 });
+    const k0 = r.teams[0].toku, bad0 = A.bad, def = r.defending(A);
+    r.hitThing(A, { k: 'p', o: B, x: B.x, y: B.y, r: C.PLAYER_RADIUS }, 50);
+    return { out: !out, def, dead: !B.alive, toku: Math.round((r.teams[0].toku - k0) * 100) / 100, bad: Math.round((A.bad - bad0) * 100) / 100 };
+  };
+  const L = C.DEFENSE.linger, g = { in: lingerKo(L - 0.1), after: lingerKo(L + 0.1) };
+  ok(`範囲を出て ${L} 秒以内の撃破は徳の減少・悪行の増加なし、${L} 秒を過ぎたら普通にある（guard2）`, g.in.out && g.in.def && g.in.dead && eq(g.in.toku, h) && eq(g.in.bad, -h) && g.after.out && !g.after.def && g.after.dead && eq(g.after.toku, C.TOKU.ko + h) && eq(g.after.bad, -C.TOKU.ko - h), g);
 }
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');

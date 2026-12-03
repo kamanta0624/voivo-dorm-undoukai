@@ -84,6 +84,7 @@ export type Player = {
   eating: boolean; // Bot: リコールして給湯室でご飯を食べている（HPが満タンになるまで）
   ok: boolean; // 待機画面で出撃済み
   slowUntil: number; weakUntil: number; // スロットの罰: 移動速度低下・攻撃力低下
+  defUntil: number; // 防衛の範囲を出た後も防衛が残る時刻（範囲に居る間は毎tick 今＋DEFENSE.linger。guard2）
   koAt: number; // 撃破された時刻（撃破の演出 KO_FX）
   hitAt: number; // 最後に被弾した時刻（Bot のリコール判断の「脅威あり」）
   lowFight: boolean; lowUntil: number; // Bot: 低HPで脅威ありのときの攻撃(true)／逃亡(false)と、その決定を維持する時刻
@@ -307,7 +308,7 @@ export class GameRoom extends Room {
       skillReadyAt: 0, st: {}, sk: {},
       assist: false, tier: 1, ult: null,
       goal: '', stuckX: 0, stuckY: 0, stuckSince: 0, penalty: new Map(), qAt: null, recallAt: null, qSeq: -Infinity,
-      boostUntil: 0, inDx: 0, inDy: 0, slowUntil: 0, weakUntil: 0, eating: false, ok: false, koAt: 0,
+      boostUntil: 0, inDx: 0, inDy: 0, slowUntil: 0, weakUntil: 0, defUntil: 0, eating: false, ok: false, koAt: 0,
       hitAt: -Infinity, lowFight: false, lowUntil: -Infinity, recallBreaks: 0, recallBanUntil: -Infinity, wiped: false, towerDmg: 0, towerHits: 0,
     };
     this.players.set(id, p);
@@ -532,12 +533,14 @@ export class GameRoom extends Room {
     for (const e of this.ents) if (!e.src) { const o = this.players.get(e.owner); e.src = { pw: o ? this.powerMult(o) : 1, def: o ? this.defending(o) : false }; }
   }
 
-  // 防衛（tune8b R4〜R6）: 自陣の大将から DEFENSE.r 以内（直線）か、大将が今居る部屋の内側に居る。プレイヤー・Bot だけ
-  defending(p: Player) {
+  // 防衛の範囲（tune8b R4〜R6）: 自陣の大将から DEFENSE.r 以内（直線）か、大将が今居る部屋の内側に居る。プレイヤー・Bot だけ
+  inDefense(p: Player) {
     const b = this.bosses[p.team];
     if (p.assist || !p.alive || !b) return false;
     return Math.hypot(p.x - b.x, p.y - b.y) <= C.DEFENSE.r || inRect(p.x, p.y, this.homes[p.team][b.base]);
   }
+  // 防衛が付いている: 範囲に居るか、範囲を出て DEFENSE.linger 秒以内（guard2）
+  defending(p: Player) { return this.inDefense(p) || (p.alive && !p.assist && this.now < p.defUntil); }
 
   removeEnt(e: Ent) {
     this.ents = this.ents.filter((x) => x !== e);
@@ -688,6 +691,7 @@ export class GameRoom extends Room {
   updatePlayers(dt: number) {
     const obs = this.obstacles();
     for (const p of this.players.values()) {
+      if (this.inDefense(p)) p.defUntil = this.now + C.DEFENSE.linger; // guard2: 範囲を出てからの残り
       if (!p.alive) {
         while (p.inputs.length) p.ack = p.inputs.shift()!.seq; // 倒れている間の入力は捨てる
         p.bad = Math.max(0, p.bad - BAD_DECAY * dt); // 反省中は悪行ポイントが減る（0で止まる）
