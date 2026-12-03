@@ -1640,11 +1640,12 @@ export class GameRoom extends Room {
     return !p.alive && this.now < p.koAt + C.KO_FX.shake + C.KO_FX.boom;
   }
 
-  // 陣営 team から見えるか（自陣営のプレイヤー・大将の視界、壁で遮断）。倒されたキャラは大爆発の後に視界が縮む（eyeRadius）
+  // 陣営 team から見えるか（自陣営のプレイヤー・大将・視界を持つ場の物（EntKind.eye）の視界、壁で遮断）。倒されたキャラは大爆発の後に視界が縮む（eyeRadius）
   visibleTo(team: number, x: number, y: number, obs: Rect[]): boolean {
     const eyes = [...this.players.values()].filter((p) => p.team === team).map((p) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : this.now - p.koAt, p.assist, p.alive && this.powered(p)) }));
     const b = this.bosses[team];
     eyes.push({ x: b.x, y: b.y, r: visionRadius() });
+    for (const e of this.ents) { const r = e.team === team && ENTS[e.kind].eye?.(e); if (r) eyes.push({ x: e.x, y: e.y, r }); } // 視界を持つ場の物
     return eyes.some((e) => e.r > 0 && Math.hypot(e.x - x, e.y - y) <= e.r && lineOfSight(e.x, e.y, x, y, obs));
   }
 

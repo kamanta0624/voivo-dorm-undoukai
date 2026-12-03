@@ -5,7 +5,7 @@ import { CONFIG as C, wallRects, seeRects, seeThrough, roomLayout } from '../sha
 import { CHARS as DEFS, PICKABLE, BOSS_CHAR, visionRadius, eyeRadius, walkOf, moveWalls, aaRange, ROLE_LABEL, RADAR_AXES, charRadar, distLabel } from '../shared/chars';
 import { cage, lineOfSight } from '../shared/geom';
 import { solarPct } from '../shared/solar';
-import { CLIENT_SKILLS, STATUS_VIEW, ENT_VIEW, SKILL_COLORS, DOT_EXTRA, FX_VIEW, SHOT_VIEW, SELF_VIEW } from './skills';
+import { CLIENT_SKILLS, STATUS_VIEW, ENT_VIEW, SKILL_COLORS, DOT_EXTRA, FX_VIEW, SHOT_VIEW, SELF_VIEW, AIM_VIEW } from './skills';
 import { ClientMeasure } from '../shared/netmeasure';
 import { Predictor, Interp } from '../shared/netcode';
 import MAP from '../shared/map.json';
@@ -848,7 +848,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   // 技の矢印（毎フレーム・本人の画面だけ）: 技ボタンの指を動かしたらドラッグの向き、マウスを動かしたら自キャラ→カーソル、どちらもなければ自動照準（サーバーの skA）
-  aimArrow(g: Phaser.GameObjects.Graphics, m: any) {
+  aimArrow(g: Phaser.GameObjects.Graphics, m: any, time: number) {
     const f = this.aimFrom;
     if (this.ctl.aim && (!m?.alive || !['playing', 'ended'].includes(this.snap?.phase))) this.ctl.aim = null; // 撃破・試合の段階の変化で捨てる（発動しない）
     if (!this.ctl.aim || !f || !m?.alive || m.skA === undefined) return;
@@ -861,6 +861,7 @@ export class GameScene extends Phaser.Scene {
     const a = this.ctl.aim.a ?? m.skA, L = m.skR, ux = Math.cos(a), uy = Math.sin(a), x = this.me.x, y = this.me.y, ex = x + ux * L, ey = y + uy * L, h = 12;
     g.lineStyle(4, 0x000000, 0.35).lineBetween(x, y, ex - ux * h, ey - uy * h).lineStyle(2, 0xffffff, 0.9).lineBetween(x, y, ex - ux * h, ey - uy * h);
     g.fillStyle(0xffffff, 0.9).fillTriangle(ex, ey, ex - ux * h - uy * h * 0.6, ey - uy * h + ux * h * 0.6, ex - ux * h + uy * h * 0.6, ey - uy * h - ux * h * 0.6);
+    AIM_VIEW[m.char]?.(g, { me: this.me, a, walls: this.walls, time }); // 構え中の技ごとの予告（ビィの分身の影など）
   }
 
   // 右下のボタン（PC・スマホ共通。PCはマウスで押す）: 技・帰還（長押し）・照準。その下のミニマップは押している間だけ視点をそこへ移す（スマホは指、PCは右クリック）
@@ -1011,10 +1012,11 @@ export class GameScene extends Phaser.Scene {
       : '';
   }
 
-  // 自陣営の視界（位置と半径）: 味方（自キャラは予測位置）と大将。倒された味方は大爆発の後に縮む（eyeRadius、サーバーの visibleTo と同じ）
+  // 自陣営の視界（位置と半径）: 味方（自キャラは予測位置）と大将と視界を持つ場の物。倒された味方は大爆発の後に縮む（eyeRadius、サーバーの visibleTo と同じ）
   eyes(s: any, myTeam: number, sinceSnap: number) {
     const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist, p.alive && !!p.ult && p.ult.left !== null) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
     for (const b of s.bosses) if (b.team === myTeam) out.push({ x: b.x, y: b.y, r: visionRadius() });
+    for (const e of s.ents) { const r = e.team === myTeam && ENT_VIEW[e.kind]?.eye?.(e); if (r) out.push({ x: e.x, y: e.y, r }); } // 視界を持つ場の物（サーバーの visibleTo と同じ）
     return out;
   }
 
@@ -1822,7 +1824,7 @@ export class GameScene extends Phaser.Scene {
     const selfView = mine && SELF_VIEW[mine.char];
     if (selfView && !mine.assist && mine.alive && s.phase === 'playing' && skillSec(this.tickSt.sk, mine.char, Math.max(0, mine.skillCd - sinceSnap)) === 0 && !Object.keys(STATUS_VIEW).some((k) => mine.st?.[k] && STATUS_VIEW[k].hud))
       selfView(fxG, { me: this.me, s, myTeam, time, pos: (id: string) => this.interp.at(id, now) });
-    this.aimArrow(fxG, mine);
+    this.aimArrow(fxG, mine, time);
     for (const kind in ENT_VIEW) if (ENT_VIEW[kind].layer === 'fx') for (const e of s.ents) if (e.kind === kind) ENT_VIEW[kind].draw(fxG, e, time, teamColor(e.team), thingPos);
     return { fxG };
   }
