@@ -162,7 +162,8 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     const hit = Math.round(atk * m.dmg * C.DAMAGE_MULT), dealt = h0 - t.B.hp;
     const stOk = st.hp === step(hp, STAT_STEPS.hp) && st.speed === step(sp, STAT_STEPS.speed) && st.aa.every((x, i) => x.atk === step((atk * CHARS[ch].aa[i].dmg) / CHARS[ch].aa[i].cd, STAT_STEPS.atk));
     ok(`${ch}（${CHARS[ch].role ?? 'ロールなし'}）HP${r.maxHp(A)} 攻撃${atk}（1発${dealt}） 移動${r.speedOf(A)} 視界${visionRadius(ch)}・選択画面の段階 HP${st.hp} 移動${st.speed} 攻撃${st.aa.map((x) => x.atk).join('/')}`,
-      r.maxHp(A) === hp && charAtk(ch) === atk && dealt === hit && r.speedOf(A) === sp && visionRadius(ch) === vis * C.VISION_SCALE && stOk, { dealt, hit });
+      r.maxHp(A) === hp && charAtk(ch) === atk && dealt === hit && Math.abs(r.speedOf(A) - sp * (CHARS[ch].role === 'speed' ? C.SPEED_ROLE.mult : 1)) < 1e-9 && // speed は交戦なしの +10% 込み（role2）
+      visionRadius(ch) === vis * C.VISION_SCALE && stOk, { dealt, hit });
   }
 }
 {
@@ -190,13 +191,33 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     return z.r.speedOf(z.A);
   };
   const w = top('whitecul', false), a = top('aru', false), sy = top('sayo', true), bi = top('bii', true);
-  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約247）、小夜の技中 ${sy.toFixed(1)}・ビィの技中 ${bi.toFixed(1)}px/秒（約359）`,
-    Math.abs(w - 187 * 1.1 * 1.2) < 1e-9 && Math.round(w) === 247 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2) < 1e-9 && Math.round(sy) === 359 && Math.abs(bi - sy) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
+  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約272。交戦なしの +10% 込み。role2）、小夜の技中 ${sy.toFixed(1)}・ビィの技中 ${bi.toFixed(1)}px/秒（約359）`,
+    Math.abs(w - 187 * 1.1 * 1.2 * C.SPEED_ROLE.mult) < 1e-9 && Math.round(w) === 272 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2) < 1e-9 && Math.round(sy) === 359 && Math.abs(bi - sy) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
 }
 {
   const a = mk('sayo', 'hanamaru'); a.r.attack('a');
   const D = CHARS.sayo.stat.atk * C.DAMAGE_MULT; // sayo の通常攻撃（全体の倍率込み）
-  ok('balance: 近くに味方なしで被ダメ-20%', a.r.maxHp(a.B) - a.B.hp === Math.round(D * 0.8));
+  ok('fighter: 敵が1人だけなら効果なし', a.r.maxHp(a.B) - a.B.hp === Math.round(D) && !a.r.roleOn(a.B));
+  // role2: 周囲200に味方がおらず敵（プレイヤー・Bot）が2人以上で被ダメ-10%・与ダメ+10%。アシストは数えない
+  const add = (q: any, id: string, team: number, char: string, x: number, y: number, assist = false) => { q.r.addPlayer(id, team, false); const o = q.r.players.get(id); Object.assign(o, { char, alive: true, x, y, assist }); o.st.test = NOAUTO(); return o; };
+  const f = mk('sayo', 'hanamaru'); add(f, 'c', 0, 'sayo', 1560, 950); f.r.attack('a');
+  ok('fighter: 敵2人で被ダメ-10%', f.r.maxHp(f.B) - f.B.hp === Math.round(D * 0.9) && f.r.roleOn(f.B), f.r.maxHp(f.B) - f.B.hp);
+  const f2 = mk('hanamaru', 'sayo'); add(f2, 'c', 1, 'sayo', 1600, 950); f2.r.attack('a');
+  ok('fighter: 敵2人で与ダメ+10%', f2.r.maxHp(f2.B) - f2.B.hp === Math.round(CHARS.hanamaru.stat.atk * C.DAMAGE_MULT * 1.1), f2.r.maxHp(f2.B) - f2.B.hp);
+  const f3 = mk('sayo', 'hanamaru'); add(f3, 'c', 0, 'sayo', 1560, 950); add(f3, 'd', 1, 'metan', 1650, 900);
+  const f4 = mk('sayo', 'hanamaru'); add(f4, 'c', 0, 'sayo', 1560, 950, true);
+  const f5 = mk('sayo', 'hanamaru'); add(f5, 'c', 0, 'sayo', 1560, 950); add(f5, 'd', 1, 'metan', 1592 + 201, 900);
+  ok('fighter: 味方が200以内に居ると付かない・敵のアシストは数えない・201離れた味方は居ないのと同じ', !f3.r.roleOn(f3.B) && !f4.r.roleOn(f4.B) && f5.r.roleOn(f5.B));
+  // speed: 与ダメ・被ダメから5秒たつと移動+10%
+  const sp = mk('whitecul', 'sayo'), v0 = sp.r.speedOf(sp.A); sp.r.attack('b'); const v1 = sp.r.speedOf(sp.A);
+  sp.r.now += C.SPEED_ROLE.calm - 0.1; const v2 = sp.r.speedOf(sp.A); sp.r.now += 0.1; const v3 = sp.r.speedOf(sp.A);
+  const sp2 = mk('whitecul', 'sayo'); sp2.r.attack('a'); for (let i = 0; i < 10; i++) sp2.r.updateShots(0.05); const w1 = sp2.r.speedOf(sp2.A);
+  ok('speed: 交戦なしで移動+10%、被ダメ・与ダメで外れ、5秒で戻る', Math.abs(v0 / v1 - C.SPEED_ROLE.mult) < 1e-9 && v2 === v1 && v3 === v0 && Math.abs(w1 * C.SPEED_ROLE.mult - v0) < 1e-9, { v0, v1, v2, v3, w1 });
+  // support: 周囲200に味方（アシストは数えない）が居ると通常攻撃の間隔-10%
+  const su = mk('ierutan'), c0 = su.r.atkCooldown(su.A); const as = add(su, 'c', 0, 'sayo', 1600, 900, true); const c1 = su.r.atkCooldown(su.A);
+  as.assist = false; const c2 = su.r.atkCooldown(su.A); as.x = 1552 + 201; const c3 = su.r.atkCooldown(su.A);
+  ok('support: 200以内に味方で通常攻撃の間隔×0.9（アシストは数えない）', c1 === c0 && Math.abs(c2 - c0 * C.SUPPORT_ROLE.cd) < 1e-9 && c3 === c0, { c0, c1, c2, c3 });
+  ok('きりたんはアタッカー、花丸・イタコはファイター', CHARS.kiritan.role === 'attacker' && CHARS.hanamaru.role === 'fighter' && CHARS.itako.role === 'fighter' && !Object.values(CHARS).some((c: any) => c.role === 'balance'));
   const d = mk('sayo', 'metan'); d.r.attack('a');
   ok('defense: 被ダメ-20%', d.r.maxHp(d.B) - d.B.hp === Math.round(D * 0.8));
   const b = mk('sayo'); Object.assign(b.r.bosses[1], { x: 1592, y: 900 }); b.r.attack('a');
@@ -1270,7 +1291,7 @@ console.log('--- 花丸（パッシブの押し込み・花丸パンチ）');
   Object.assign(f.A, { x: 1400, y: 900, face: 0 }); f.A.tgt = null; Object.assign(f.B, { x: 1460, y: 900, hp: 9999 }); Object.assign(Cc, { x: 1540, y: 905, hp: 9999, alive: true, char: 'metan' });
   f.r.skill('a'); f.r.skillUp('a'); const ct = f.A.skillReadyAt - f.r.now;
   const xs: number[] = []; for (let i = 0; i < 8; i++) { upd(f.r, 'fist', 0.05); if (ents(f.r, 'fist')[0]) xs.push(+(ents(f.r, 'fist')[0].x).toFixed(1)); }
-  const one = Math.round(H.dmg * H.lv[0].dmg * C.DAMAGE_MULT * 0.8);
+  const one = Math.round(H.dmg * H.lv[0].dmg * C.DAMAGE_MULT * 0.8 * C.FIGHTER.atk); // 0.8: めたん（ディフェンス）、FIGHTER.atk: 味方なし・敵2人（role2）
   ok(`花丸パンチ: 前方へ直進（毎秒${H.speed}px）、CT${H.ct}秒`, xs.every((x, i) => !i || Math.abs(x - xs[i - 1] - H.speed * 0.05) < 1e-6) && Math.abs(ents(f.r, 'fist')[0].y - 900) < 1e-9 && ct === H.ct, xs);
   ok(`花丸パンチ: キャラを貫通し、同じキャラには1回だけ当たる（${H.dmg}×レベル1の${H.lv[0].dmg}×全体の倍率）`, 9999 - f.B.hp === one && 9999 - Cc.hp === one, { b: 9999 - f.B.hp, c: 9999 - Cc.hp });
   fly(f.r);

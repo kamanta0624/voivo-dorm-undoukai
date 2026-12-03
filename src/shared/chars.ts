@@ -7,7 +7,7 @@ import MAP from './map.json';
 // 通常攻撃のモード。kind: melee=前方の扇形（ATTACK_ARC）、shot=弾。dmg: ダメージ倍率。far: 対象がこれより遠い（対象なしを含む）ときだけ使う。fx: 近接の斬撃のエフェクトを技ごとの描画（client/skills の fx）に差し替える color
 export type AaMode = { name: string; kind: 'melee' | 'shot'; range: number; cd: number; dmg: number; shot?: 'bullet' | 'cannon' | 'kunai'; speed?: number; far?: number; fx?: string };
 export type CharDef = {
-  role?: string; // ロール（balance・attacker・speed・defense・support。ロール固有の効果と選択画面のロール表示。なし可）
+  role?: string; // ロール（fighter・attacker・speed・defense・support。ロール固有の効果と選択画面のロール表示。なし可）
   stat: { hp: number; atk: number; speed: number; vision: number }; // 最大HP・通常攻撃の基本値・移動(px/秒)・視界半径(px)
   walk: 'normal' | 'hover'; // 歩行タイプ。normal=歩きの2コマを交互、hover=移動中は歩きの1コマ目で固定
   aa: AaMode[]; // 通常攻撃のモード（使えるもののうち最後のものを使う）
@@ -24,7 +24,7 @@ const def = (d: Partial<CharDef> & Pick<CharDef, 'skill' | 'desc' | 'stat'>): Ch
 export const CHARS: Record<string, CharDef> = {
   // 花丸パンチ: CT 明けから自動でチャージ（発射・撤退で0）。チャージの秒数が lv[i].t 以上でレベル i+1（最後のレベルで止まる）。発動（矢印で向きを決める）で lv[i].wind 秒溜めて（移動不可・向きは変えられる）から拳を発射。拳はレベルの size 倍の半径・dmg 倍の威力・speed 倍の弾速
   // 拳: 前方へ直進（speed px/秒、range px で消える）、半径 r の拳がキャラ（1体1回）にダメージ・壁を破壊して貫通。芯（半径 core、タメで変わらない）が壊せない壁に触れると消える。パッシブ: 壁へ push 秒押し込み続けるとその壁を壊す（reach: 前方の壁を探すタイル数、w×d: 壊す範囲(タイル)）。Bot: 壁破壊で経路が botSave(px)以上短くなるなら使う（botCheck 秒ごとに判定。壁破壊はタメなし）。敵へはその時のチャージのレベルで撃つ
-  hanamaru: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, desc: '時間とともに力が溜まり、溜まった分だけ大きな拳をまっすぐ飛ばす（大きいほど撃つ前の溜めが長い）。溜まるほど拳が大きく強く、遅くなる。当たった敵にダメージ、壁を削り、壊れたら突き進む', passive: '壁に押し込み続けると、その壁を壊す', role: 'balance', skill: { name: '花丸パンチ', ct: 10, speed: 360, range: 520, r: 30, core: 15, dmg: 40, reach: 3, w: 3, d: 2, push: 0.05, botSave: 320, botCheck: 0.25, lv: [{ t: 0, size: 1, dmg: 0.8, speed: 1, wind: 0 }, { t: 10, size: 1.5, dmg: 1.2, speed: 0.75, wind: 0.5 }, { t: 25, size: 2, dmg: 1.76, speed: 0.55, wind: 1 }] } }),
+  hanamaru: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, desc: '時間とともに力が溜まり、溜まった分だけ大きな拳をまっすぐ飛ばす（大きいほど撃つ前の溜めが長い）。溜まるほど拳が大きく強く、遅くなる。当たった敵にダメージ、壁を削り、壊れたら突き進む', passive: '壁に押し込み続けると、その壁を壊す', role: 'fighter', skill: { name: '花丸パンチ', ct: 10, speed: 360, range: 520, r: 30, core: 15, dmg: 40, reach: 3, w: 3, d: 2, push: 0.05, botSave: 320, botCheck: 0.25, lv: [{ t: 0, size: 1, dmg: 0.8, speed: 1, wind: 0 }, { t: 10, size: 1.5, dmg: 1.2, speed: 0.75, wind: 0.5 }, { t: 25, size: 2, dmg: 1.76, speed: 0.55, wind: 1 }] } }),
   // 通常攻撃はクナイ投げ（中距離。射程は吹雪の長さと同じ 200、間隔は近接の1.1倍、威力の倍率は近接と同じ。fb1124）。弾速は仮置き
   whitecul: def({ stat: { hp: 96, atk: 19.2, speed: 187, vision: 390 }, desc: '中距離でクナイを投げて戦う。技は前方に吹雪を起こし、範囲の敵にダメージを与えてはじき飛ばす', role: 'speed', aa: [{ name: 'クナイ', kind: 'shot', range: 150, cd: C.ATTACK_COOLDOWN_MELEE * 1.0, dmg: 1, shot: 'kunai', speed: 600 }], skill: { name: '吹雪', ct: 7.2, len: 200, w: 80, dmg: 20, push: 80 } }),
   sayo: def({ stat: { hp: 84, atk: 33.6, speed: 170, vision: 300 }, desc: 'しばらく足が速くなり、自分のまわりの敵を斬り続ける', role: 'attacker', skill: { name: '疾風乱舞', ct: 8, dur: 3, speed: 1.6, every: 0.3, r: 60, dmg: 12, markHits: 4 } }),
@@ -53,7 +53,7 @@ export const CHARS: Record<string, CharDef> = {
   // 東北イタコ: 通常攻撃はキツネ（狐火の見た目）。間隔は半分、1発は半分
   // 狐火: 自分中心の半径 r の円周に n 個の火の玉を出し、時計回りに spin(ラジアン/秒) で回す（dur 秒で消える）。触れた敵に dmg、同じ相手には rehit 秒おき。ballR: 火の玉の半径
   // 展開中に再発動: 射程 range 内の最寄りの敵を標的に、各火の玉は標的の方向を12時とした9時の位置で円から離れ、homeSpeed(px/秒)・旋回 turn(ラジアン/秒) で追う。命中で homeDmg を与えて消える。life 秒・壁・イタコが倒れた・今のイタコの体の中心から leash px より離れた・追尾を始めてから homeRange px 進んだ、のどれかでも消える（逃げながら飛ばす戦法の対策）。CT は再発動（または時間切れ）から
-  itako: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, desc: '自分のまわりに狐火を回し、触れた敵にダメージ。回っている間にもう一度使うと、狐火が近くの敵を追いかけて飛ぶ', role: 'balance', aa: [{ ...MELEE, cd: C.ATTACK_COOLDOWN_MELEE / 2, dmg: 0.5, fx: 'kitsune' }], skill: { name: '狐火', ct: 8, n: 5, r: 50, spin: 3, dur: 6, ballR: 8, dmg: 8, markHits: 3, rehit: 0.5, range: 180, homeSpeed: 360, turn: 6, homeDmg: 15, life: 3, leash: 260, homeRange: 360 } }),
+  itako: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, desc: '自分のまわりに狐火を回し、触れた敵にダメージ。回っている間にもう一度使うと、狐火が近くの敵を追いかけて飛ぶ', role: 'fighter', aa: [{ ...MELEE, cd: C.ATTACK_COOLDOWN_MELEE / 2, dmg: 0.5, fx: 'kitsune' }], skill: { name: '狐火', ct: 8, n: 5, r: 50, spin: 3, dur: 6, ballR: 8, dmg: 8, markHits: 3, rehit: 0.5, range: 180, homeSpeed: 360, turn: 6, homeDmg: 15, life: 3, leash: 260, homeRange: 360 } }),
   // ユーレイちゃん: 足がなく浮遊（hover）。壊せる壁をすり抜ける（ghost）。通常攻撃の間隔は2倍
   // ジャッジメント: 光弾が螺旋を描きながら直進（speed px/秒、range px、壁で消える）。当たり判定は先頭の光弾（半径 r）だけ。プレイヤーへのダメージは悪行量に比例（悪行0で minDmg、WANTED_MIN 手前で maxDmg、指名手配中は即死 killDmg）。大将・場の物には minDmg
   // 見た目: 光弾 orbs 個、螺旋の半径 spiralR・1周の長さ spiralLen(px)
@@ -72,7 +72,7 @@ export const CHARS: Record<string, CharDef> = {
     skill: { name: 'ソーラーキャノン', ct: 5, turn: Math.PI / 30, w: 16, every: 0.25, beamShare: 0.6, boomFrom: 10, keys: [[5, 29, 200, 0, 0.5], [10, 45, 300, 0, 0.5], [25, 80, 450, 40, 0.5], [265, 110, 550, 60, 0.5], [285, 250, Math.ceil(Math.hypot(C.MAP_W, C.MAP_H)), 200, 5]], bossMax: 1200, grow: 1, glow: [25, 265], botMin: 10, delay: [0.5, 0.25 + (16 / 2 + C.PLAYER_RADIUS) / 187], delayAt: 20 }, // 2026-11-27 hitbox1: 100%（第3行）を30→25秒、270→265、最大を294→285（試合開始の CT 5秒と合わせ、撃たずに溜めれば試合時計の4分30秒・4分50秒）。delay[1] の 16=w、187=whitecul.stat.speed
   }),
   kiritan: def({
-    stat: { hp: 100, atk: 20, speed: 136, vision: 300 }, desc: '1回目で射程内の敵をロックオン、2回目でロックした全員へホーミング弾を撃ち込む',
+    stat: { hp: 100, atk: 20, speed: 136, vision: 300 }, desc: '1回目で射程内の敵をロックオン、2回目でロックした全員へホーミング弾を撃ち込む', role: 'attacker' /* role2 */,
     aa: [/* aarange1: 近接の包丁を試験的に削除（戻すときはコメントを外す） { ...MELEE, name: '包丁', dmg: 1.2 }, */ { name: 'きりたん砲', kind: 'shot', range: 200 /* aarange1: 310→200 */, cd: C.ATTACK_COOLDOWN_RANGED, dmg: 0.85, shot: 'cannon', speed: 300, far: 60 }],
     skill: { name: '全弾斉射', ct: 7.2, range: 200 /* aim1: 310→200 */, homeMax: 200, vanish: 250, lockEvery: 0.1, lockMax: 3, perTarget: 4, volleys: 3, volleyGap: 0.3, dmg: 6, markSplit: 2, r: 4, life: 3, maxSpeed: 650, straightSpeed: 450, spreadT: 0.35, spreadSpeed: 70, accel: 1400, leadT: 0.3, leadSpeed: 520, leadAngle: 0.5, brakeT: 0.12, orphanSpeed: 450 },
   }),
@@ -86,6 +86,7 @@ export const E2E_BOTS = ['hanamaru', 'whitecul', 'sayo', 'metan', 'mochiko', 'ar
 export const BOSS_CHAR = [0, 1].map((t) => Object.keys(JSON_CHARS).find((k) => JSON_CHARS[k].boss === t)!); // 陣営 → 大将のキャラ
 
 // キャラのロール。char なし（大将）や role なしは null
+export const ROLE_LABEL: Record<string, string> = { fighter: 'ファイター', attacker: 'アタッカー', speed: 'スピード', defense: 'ディフェンス', support: 'サポート' };
 export const roleOf = (char?: string) => { const r = CHARS[char ?? '']?.role; return r ? { name: r } : null; };
 // キャラの視界半径。char なし（大将）・定義のないキャラ（アシスト）は基本値
 export const visionRadius = (char?: string) => (CHARS[char ?? '']?.stat.vision ?? C.VISION_RADIUS) * C.VISION_SCALE; // 視界の率（VISION_SCALE）を掛けた半径
@@ -123,6 +124,32 @@ export const STAT_STEPS = {
   range: [60, 150, 210, 250],
 };
 const step = (v: number, th: number[]) => 1 + th.filter((t) => v >= t).length;
+// 選択画面のレーダー（7軸。本人 2026-11-25・67-2）: HP・攻撃力（通常攻撃1発）・クールタイム（通常攻撃の間隔。短いほど高い）・技威力（技1回の合計ダメージ）・技クールタイム・移動速度・視界。各1〜5段階。閾値は仮置き
+export const RADAR_AXES = ['HP', '攻撃力', 'クールタイム', '技威力', '技クールタイム', '移動速度', '視界'];
+export const RADAR_STEPS = { hit: [15, 20, 25, 30], aacd: [-1.5, -1.25, -1, -0.75], power: [30, 60, 100, 150], vision: [300, 330, 360, 390] };
+// 技1回の合計ダメージ（1人に全部当たった時。溜め・悪行で変わる技は一番弱い時）。技の数値を変えたら合わせる（role2）
+export const SKILL_POWER: Record<string, number> = {
+  hanamaru: 40 * 0.8, // 溜めなしの拳
+  whitecul: 20,
+  sayo: (3 / 0.3) * 12, // dur/every 回 × dmg
+  metan: (2.4 / 0.4) * 12, // dur/rehit 回 × dmg
+  mochiko: 6 * (15 / 1) * 6, // ファンネル n 機 × life/every 発 × dmg
+  aru: 60,
+  bii: 60,
+  ierutan: 0, // 味方の強化（ダメージなし）
+  zunko: 0, // ずんだ餅にする（ダメージなし）
+  kiritan: 6 * 4 * 3, // dmg × perTarget × volleys
+  himari: 160,
+  itako: 5 * 8 + 5 * 15, // 狐火 n 個が1回ずつ＋追尾 n 個
+  yurei: 50, // 指名手配でない時の最大（悪行で変わる）
+  sora: 29, // CT 明けすぐ（5秒溜め）の照射
+};
+// 通常攻撃の距離ラベル（67-3）: 近＝近接だけ、中＝射程150以下の弾、遠＝射程200以上。両方持つキャラは遠い方
+export const distLabel = (char: string) => { const r = aaRange(char); return r >= 200 ? '遠' : aaOf(char).some((m) => m.kind === 'shot') ? '中' : '近'; };
+export const charRadar = (char: string) => {
+  const d = CHARS[char], m = aaOf(char)[aaOf(char).length - 1];
+  return [step(charHp(char), STAT_STEPS.hp), step(charAtk(char) * m.dmg, RADAR_STEPS.hit), step(-m.cd, RADAR_STEPS.aacd), step(SKILL_POWER[char] ?? 0, RADAR_STEPS.power), step(-d.skill.ct, STAT_STEPS.ct), step(charSpeed(char), STAT_STEPS.speed), step(d.stat.vision, RADAR_STEPS.vision)];
+};
 export const charStats = (char: string) => {
   const d = CHARS[char];
   return {

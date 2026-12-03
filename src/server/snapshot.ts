@@ -53,6 +53,7 @@ export function sendSnapshots(room: GameRoom) {
         recall: p.recallAt === null ? null : (room.now - p.recallAt) / room.recallHold(p),
         assist: p.assist, tier: p.tier, ult: p.ult ? { tier: p.ult.tier, left: p.ult.pending ? null : p.ult.until - room.now } : null,
         ...(p === me && room.defending(p) ? { def: room.inDefense(p) ? true : p.defUntil - room.now } : {}), // 防衛（本人だけ。tune8b R4）。範囲の外で残っている間は残り秒（guard2）
+        ...(p === me && room.roleOn(p) ? { ra: true } : {}), // ロールの条件つきの効果が付いている（本人だけ。role2）
         boost: room.now < p.boostUntil, slow: room.now < p.slowUntil, weak: room.now < p.weakUntil, cdMax: room.atkCooldown(p),
         ...(C.KILL_MARK.show && me?.alive && p.alive && !p.assist && p.team !== me.team ? { km: killMark(room, me, p) } : {}), // 倒せる相手のマーク（fb1128。見ている本人から見た値。出さない間は送らない）
       })),

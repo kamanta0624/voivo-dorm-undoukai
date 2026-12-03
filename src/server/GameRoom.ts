@@ -87,6 +87,7 @@ export type Player = {
   defUntil: number; // 防衛の範囲を出た後も防衛が残る時刻（範囲に居る間は毎tick 今＋DEFENSE.linger。guard2）
   koAt: number; // 撃破された時刻（撃破の演出 KO_FX）
   hitAt: number; // 最後に被弾した時刻（Bot のリコール判断の「脅威あり」）
+  fightAt: number; // 最後に与ダメ・被ダメ（0でない）があった時刻（スピードのロール。role2）
   lowFight: boolean; lowUntil: number; // Bot: 低HPで脅威ありのときの攻撃(true)／逃亡(false)と、その決定を維持する時刻
   wiped: boolean; // 全滅で反省時間を足された（復活まで。fb1128）
   towerDmg: number; towerHits: number; // アシスト: 大将に与えたダメージの合計と、補正が始まってからの大将の反撃の回数（TOWER_COUNTER。fb1128）
@@ -309,7 +310,7 @@ export class GameRoom extends Room {
       assist: false, tier: 1, ult: null,
       goal: '', stuckX: 0, stuckY: 0, stuckSince: 0, penalty: new Map(), qAt: null, recallAt: null, qSeq: -Infinity,
       boostUntil: 0, inDx: 0, inDy: 0, slowUntil: 0, weakUntil: 0, defUntil: 0, eating: false, ok: false, koAt: 0,
-      hitAt: -Infinity, lowFight: false, lowUntil: -Infinity, recallBreaks: 0, recallBanUntil: -Infinity, wiped: false, towerDmg: 0, towerHits: 0,
+      hitAt: -Infinity, fightAt: -Infinity, lowFight: false, lowUntil: -Infinity, recallBreaks: 0, recallBanUntil: -Infinity, wiped: false, towerDmg: 0, towerHits: 0,
     };
     this.players.set(id, p);
     return p;
@@ -685,6 +686,7 @@ export class GameRoom extends Room {
     sp *= slow;
     for (const k of STATUS_ORDER) { const s = this.stat(p, k); if (s?.speed !== undefined) sp *= s.speed; } // 状態の移動倍率
     if (this.stat(p, 'safe')) sp *= C.SAFE.speed; // 復帰・リコールの後の無敵の間（tune8b 3章）
+    if (roleOf(p.char)?.name === 'speed' && this.roleOn(p)) sp *= C.SPEED_ROLE.mult;
     return sp;
   }
 
@@ -1074,6 +1076,7 @@ export class GameRoom extends Room {
   atkCooldown(p: Player) {
     let cd = this.aaModeOf(p, p.tgt ? Math.hypot(p.tgt.x - p.x, p.tgt.y - p.y) : null).cd * (this.powered(p) ? C.POWER_UP.cd : 1);
     if (!p.assist) for (const k of STATUS_ORDER) { const s = this.stat(p, k); if (s?.cd !== undefined) cd *= s.cd; }
+    if (roleOf(p.char)?.name === 'support' && this.roleOn(p)) cd *= C.SUPPORT_ROLE.cd;
     return cd;
   }
 
@@ -1118,6 +1121,7 @@ export class GameRoom extends Room {
     this.addToku(p.team, p, 'hit');
     let dmg = base * C.DAMAGE_MULT;
     if (t.k === 'boss' && roleOf(p.char)?.name === 'attacker') dmg *= C.ATTACKER_BOSS_MULT;
+    if (dmg > 0) p.fightAt = this.now; // 与ダメ（スピードのロール）
     if (aa) this.addFx({ x: t.x, y: t.y, team: t.o.team }, 'sweat', { target: thingId(t) });
     this.rec.aa = aa; // 試合の記録: 与ダメの内訳（通常攻撃／技。dmglog1）
     if (t.k === 'p') { this.killDef = this.src ? this.src.def : this.defending(p); try { this.damagePlayer(t.o, dmg, p.id, false, aa ? '通常攻撃' : p.assist ? '技' : CHARS[p.char]?.skill.name ?? '技'); } finally { this.killDef = null; } } // killDef: この当たりで倒した時の防衛
@@ -1131,15 +1135,27 @@ export class GameRoom extends Room {
     let k = pw;
     if (this.now < p.weakUntil) k *= this.modern ? C.SLOT_MODERN.game.penalty.atk : C.SLOT.penalty.weak; // スロットの罰の攻撃力低下
     for (const s in p.st) if (this.now < p.st[s].until && p.st[s].atk !== undefined) k *= p.st[s].atk!; // 与えるダメージの倍率の状態（ずんだ餅など）
+    if (roleOf(p.char)?.name === 'fighter' && this.roleOn(p)) k *= C.FIGHTER.atk; // ファイター（role2）
     return k;
   }
 
-  // 受ける側の軽減（重なるときは掛け算）: defense / balance（近くに味方がいない）。raw（罰のダメージ）は軽減しない。damagePlayer と killmark.ts が使う
+  // 受ける側の軽減（重なるときは掛け算）: defense / fighter（条件つき）。raw（罰のダメージ）は軽減しない。damagePlayer と killmark.ts が使う
   cutDmg(v: Player, dmg: number, raw: boolean) {
     const role = raw ? undefined : roleOf(v.char)?.name;
     if (role === 'defense') dmg *= 1 - C.DEFENSE_CUT;
-    if (role === 'balance' && ![...this.players.values()].some((a) => a !== v && a.team === v.team && a.alive && Math.hypot(a.x - v.x, a.y - v.y) <= C.BALANCE_ALONE_RADIUS)) dmg *= 1 - C.BALANCE_ALONE_CUT;
+    if (role === 'fighter' && this.roleOn(v)) dmg *= 1 - C.FIGHTER.cut;
     return dmg;
+  }
+
+  // ロールの条件つきの効果が今付いているか（fighter・speed・support。role2）。数えるのはプレイヤー・Bot だけ（アシスト・大将・コバコは数えない）
+  roleOn(p: Player) {
+    const role = roleOf(p.char)?.name;
+    if (!p.alive || p.assist) return false;
+    const near = (ally: boolean, r: number) => { let n = 0; for (const q of this.players.values()) if (q !== p && q.alive && !q.assist && (q.team === p.team) === ally && Math.hypot(q.x - p.x, q.y - p.y) <= r) n++; return n; };
+    if (role === 'fighter') return near(true, C.FIGHTER.r) === 0 && near(false, C.FIGHTER.r) >= C.FIGHTER.foes;
+    if (role === 'speed') return this.now - p.fightAt >= C.SPEED_ROLE.calm;
+    if (role === 'support') return near(true, C.SUPPORT_ROLE.r) > 0;
+    return false;
   }
 
   // 通常攻撃1回の元の値（attack と同じ決まり。倍率・軽減の前）。t: 相手（近接・弾のモードは今の距離で決まる）
@@ -1161,6 +1177,7 @@ export class GameRoom extends Room {
     }
     v.hp -= Math.round(dmg);
     v.hitAt = this.now;
+    if (!raw && Math.round(dmg) > 0) v.fightAt = this.now; // 被ダメ（スピードのロール）
     if (!v.bot && v.qAt !== null) v.recallAt = this.now; // 被弾: 押し続けている人間は溜め直し（0から）
     else this.cancelRecall(v); // Bot は中断
     if (attacker) v.lastHitBy.set(attacker, this.now);

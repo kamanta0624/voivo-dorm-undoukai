@@ -1,6 +1,6 @@
 // DOM の HUD（refac3 で main.ts から切り出し。中身は変えていない）: 一覧・バフ・徳・スロット・キルログ・バナー・通知・浮く文字・カットイン・開幕の演出・練習パネル。形は「関数(scene, …)」
 import { CONFIG as C } from '../shared/config';
-import { BOSS_CHAR } from '../shared/chars';
+import { BOSS_CHAR, CHARS as DEFS, ROLE_LABEL } from '../shared/chars';
 import { powerText, assistText } from '../shared/slot_modern';
 import { ModernFx } from './slot_modern_fx';
 import { buffSec, buffSecPrune } from './buffsec';
@@ -34,6 +34,7 @@ export function buffHud(sc: GameScene, s: any, mine: any, myTeam: number, sinceS
       if (n > 0) items.push([b[0], `${n}`, b[1]]);
     }
     if (mine.ult && mine.ult.left !== null) { const name = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, n = sec(name, mine.ult.left - sinceSnap); if (n > 0) items.push([name, `${n}`, true]); }
+    if (mine.ra) items.push([ROLE_LABEL[DEFS[mine.char]?.role ?? ''] ?? '', '', true]); // ロールの条件つきの効果（時間では消えないので秒は出さない。role2）
     if (mine.def === true) items.push(['防衛', '', true]); // 防衛（範囲の中は時間では消えないので秒は出さない。tune8b R4）
     else if (mine.def) { const n = sec('防衛', mine.def - sinceSnap); if (n > 0) items.push(['防衛', `${n}`, true]); } // 範囲を出た後の残り秒（guard2）
     if (s.teams?.[myTeam]?.wanted === s.me) items.push(['指名手配', `悪行${(mine.bad ?? 0).toFixed(1)}`, false]);
