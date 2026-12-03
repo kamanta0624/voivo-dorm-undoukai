@@ -1385,7 +1385,7 @@ export class GameScene extends Phaser.Scene {
     const role = DEFS[k].role;
     lobby.querySelector('.role')!.innerHTML = `ロール: ${role ? ROLE_LABEL[role] : 'なし'}<span class="dist">${distLabel(k)}</span>`;
     // 7軸のレーダー（67-2）: 論理 px の viewBox。軸の名前は外側
-    const v = charRadar(k), n = RADAR_AXES.length, W = 126, H = 64, cx = W / 2, cy = H / 2 + 1, R = 20;
+    const v = charRadar(k), n = RADAR_AXES.length, W = 126, H = 80, cx = W / 2, cy = H / 2 + 1, R = 27;
     const pt = (i: number, f: number) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return `${(cx + Math.cos(a) * R * f).toFixed(1)},${(cy + Math.sin(a) * R * f).toFixed(1)}`; };
     let svg = `<svg viewBox="0 0 ${W} ${H}">`;
     for (let l = 1; l <= 5; l++) svg += `<polygon points="${RADAR_AXES.map((_, i) => pt(i, l / 5)).join(' ')}" fill="none" stroke="#fff3" stroke-width="0.4"/>`;
