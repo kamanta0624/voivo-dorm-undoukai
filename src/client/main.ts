@@ -18,6 +18,7 @@ import { CHIP_PACK, unpackChips } from './mapchip/pack';
 import { HUD_LAYOUT, hudLayoutCss } from './hud_layout';
 import { GUMI, TEAM_GUMI, VOICES } from '../shared/commentary';
 import { ModernFx, CSS as MFX_CSS } from './slot_modern_fx';
+import { MfxCanvas } from './mfx_canvas';
 import { uf, ufCss } from './uifont';
 import { openResult, closeResult, resultOpen } from './result';
 import { powerText, assistText } from '../shared/slot_modern';
@@ -514,7 +515,8 @@ export class GameScene extends Phaser.Scene {
   hits: { x: number; y: number; ratio: number; big: boolean; t0: number; seed: number }[] = []; // 被ダメージの着弾エフェクト（中・大）
   labels = new Map<string, HTMLElement>();
   slotHtml = ['', ''];
-  mfx: (ModernFx | null)[] = [null, null]; mfxKey = ''; mfxIdleAt = [0, 0]; mfxView = ['', '']; mfxMask = ''; mfxMaskVis = ''; mfxSnap: any = null; mfxMyTeam = -1; mfxKeyNow = ''; mfxTm: any[] = [null, null]; mfxVis: { raw: { x: number; y: number }[][]; ver: number; wx: number; wy: number; svg: string } | null = null; mfxMine = -1; // モダンのスロット（mfxMask・mfxMaskVis: 最後に渡した演出の範囲。mfxVis: 視界の SVG の使い回し）（陣営ごと。演出は自陣だけ画面に出す）
+  mfx: (ModernFx | null)[] = [null, null]; mfxKey = ''; mfxIdleAt = [0, 0]; mfxView = ['', '']; mfxSnap: any = null; mfxMyTeam = -1; mfxKeyNow = ''; mfxTm: any[] = [null, null]; mfxMine = -1; // モダンのスロット（陣営ごと。演出は自陣だけ画面に出す）
+  mfxc!: MfxCanvas; // 演出（canvas。mfxarea1）
   lastSeenBoss: { x: number; y: number } | null = null; // 敵の大将を最後に見た位置
   ctl = new Controls((t, m) => { if (this.room) sendC2S(this.room, t, (t === 'qdown' ? { seq: this.pred.seq } : m) as never); }); // キーボード・タッチの入力 → サーバーへ送るコマンド。帰還（qdown）には送り終えた移動入力の番号を付ける
   stickId: number | null = null; // 仮想スティックを動かしている指（Touch.identifier）
@@ -606,6 +608,9 @@ export class GameScene extends Phaser.Scene {
     const mask = this.visG.createGeometryMask();
     mask.setInvertAlpha(true);
     this.fog = this.add.rectangle(0, 0, C.VIEW_W, C.VIEW_H, 0x000000, 0.85).setOrigin(0).setScrollFactor(0).setDepth(50).setMask(mask);
+    // スロットの演出（canvas。mfxarea1）: 霧と同じマスク（視界の外）。霧より上、ミニマップ・矢印より下
+    // 通常の演出もキルログ域は抜かない（62-3 A）: 別のマスクにすると毎フレーム drawcall が2回増える。通常の演出は画面の下（y 270 より下）にしか出ず、キルログ域と重ならない
+    this.mfxc = new MfxCanvas(this, mask, 99);
 
     // HUD（文字以外: ミニマップ・矢印）
     this.ui = this.add.graphics().setScrollFactor(0).setDepth(101);
@@ -1061,8 +1066,7 @@ export class GameScene extends Phaser.Scene {
       f.spin(now, m.reels, m.act);
       if (!own) return;
       const ch = f.syms[m.reels[0] - 1];
-      if (m.act === 'allSpin') f.allSpinFx(ch, m.sec); else f.reach(m.act, ch, m.sec, m.win);
-      this.mfxMask = ''; // 演出の範囲をすぐ合わせる
+      if (m.act === 'allSpin') this.mfxc.allSpinFx(ch, m.sec, f.chars); else this.mfxc.reach(m.act, ch, m.sec, m.win, f.chars); // 演出は canvas（mfxarea1）
     } else if (m.type === 'stop') { f.stop(m.reels, m.outcome); this.mfxIdleAt[m.team] = now + 600; }
   }
 
@@ -1094,24 +1098,6 @@ export class GameScene extends Phaser.Scene {
   mslotToast(team: number, text: string, bad = false) {
     const f = this.mfx[this.mfxMine] ?? this.mfx[0];
     f?.toast(team === this.mfxMine ? text : `${TEAM_NAME[team]}　${text}`, bad);
-  }
-
-  // モダンの演出の範囲を、実際の視界（polys: 画面の論理座標の多角形）とキルログ域に合わせる（演出が出ている間だけ）
-  // raw: 視界ポリゴン（ワールド座標。visPoly の配列）、wx・wy: カメラの左上。演出が出ている時だけ、視界かカメラか壁が変わった時だけ画面座標の SVG を組み立て直す
-  // （visPoly の配列は使い回されるが、壁が変わらない間は同じ配列なら中身も同じ）
-  mfxArea(raw: { x: number; y: number }[][], wx: number, wy: number) {
-    const f = this.mfx[this.mfxMine];
-    if (!f || (!f.normal.childElementCount && !f.special.childElementCount)) return;
-    const c = this.mfxVis;
-    if (!c || c.ver !== wallVer || c.wx !== wx || c.wy !== wy || c.raw.length !== raw.length || c.raw.some((p, i) => p !== raw[i]))
-      this.mfxVis = { raw: [...raw], ver: wallVer, wx, wy, svg: raw.map((p) => `<path d="M${p.map((q) => `${Math.round(q.x - wx)} ${Math.round(q.y - wy)}`).join('L')}Z" fill="black"/>`).join('') };
-    const vis = this.mfxVis!.svg;
-    const a = C.SLOT_MODERN.area.killLog, z = this.game.scale.zoom, kb = boxes.kills ?? { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }, fb = boxes.fx ?? kb; // 測った値（ResizeObserver）を使う
-    const kx = kb.width ? Math.min(a.x, (kb.left - fb.left) / z) : a.x, ky = kb.height ? Math.min(a.y, (kb.top - fb.top) / z) : a.y;
-    const kill = { x: kx, y: ky, w: Math.max(a.x + a.w, kb.width ? (kb.right - fb.left) / z : 0) - kx, h: Math.max(a.y + a.h, kb.height ? (kb.bottom - fb.top) / z : 0) - ky }; // 設定の外枠と今のキルログの和
-    const key = JSON.stringify(kill);
-    if (vis === this.mfxMaskVis && key === this.mfxMask) return;
-    this.mfxMask = key; this.mfxMaskVis = vis; f.setArea(vis, kill);
   }
 
   // キャラの顔アイコン（陣営色の縁）
@@ -1456,6 +1442,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   update(time: number, dtMs: number) {
+    this.mfxc.update(performance.now()); // スロットの演出（canvas。mfxarea1）
     if (this.fxFit > 0) { // #fx をキャンバスに重ねる（リサイズ・拡大率の変更の後だけ測る。毎フレーム測ると強制レイアウトになる）
       this.fxFit--;
       alignCanvas(); // 実画素の境目にそろえる（ドットを均一に）
@@ -1862,7 +1849,6 @@ export class GameScene extends Phaser.Scene {
         eyes.forEach((e, k) => { const pts = polys[k]; for (let i = 0, n = pts.length; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; vg.fillTriangle(e.x, e.y, a.x, a.y, b.x, b.y); } });
         this.visDrawn = { ver: wallVer, polys };
       }
-      if (this.mfxMine >= 0) this.mfxArea(polys, wv.x, wv.y);
       for (const [k, v] of this.visCache) if (!this.visUsed.has(k)) this.visPool.push(v);
       [this.visCache, this.visUsed] = [this.visUsed, this.visCache]; this.visUsed.clear(); // 使い回しはこのフレームで使った分だけ残す
       if (this.perf) { const q = this.perf, ray = performance.now() - t0; q.n++; q.ray += ray; q.rayMax = Math.max(q.rayMax, ray); q.frame += dtMs; q.frameMax = Math.max(q.frameMax, dtMs); (window as any).perf = q; }
