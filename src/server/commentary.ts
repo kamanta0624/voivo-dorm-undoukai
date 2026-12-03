@@ -568,9 +568,9 @@ export class Director {
         active: () => !!(p.st.charge || room.stat(p, 'rush')),
         zone: () => p.st.charge ? foes(room.inRectAhead(p, p.sk.a, room.speedOf(p) * S.speed * S.dur, S.w)) : room.stat(p, 'rush') ? foes(room.enemyThings(p.team).filter((t) => inDashShape(S, t.x, t.y, p.x, p.y, p.sk.a, t.r))) : [],
       };
-      case 'bii': { // オーバードライブ: 予約した敵（終了まで被弾しなければ回避）
-        const ov = () => room.ents.find((e) => e.kind === 'overload' && e.owner === p.id);
-        return { active: () => !!ov(), zone: () => ((ov()?.marks ?? []) as { id: string }[]).filter((m) => m.id.startsWith('p:')).map((m) => m.id.slice(2)).filter((id) => !room.players.get(id)?.assist) };
+      case 'bii': { // 分身: 攻撃の前の分身の半径 r に入っている敵（攻撃まで被弾しなければ回避）
+        const cl = () => room.ents.filter((e) => e.kind === 'biiClone' && e.owner === p.id && !e.hit);
+        return { active: () => cl().length > 0, zone: () => foes(room.enemyThings(p.team).filter((t) => cl().some((e) => { const c = room.body({ k: 'e', o: e, x: e.x, y: e.y, r: e.r }); return room.bodyDist(t, c.x, c.y) <= S.r; }))) };
       }
       case 'metan': return { active: () => !!room.stat(p, 'drill'), zone: () => (room.stat(p, 'drill') ? foes(room.inRectAhead(p, room.aimOf(p), S.len, S.w)) : []) };
       case 'sayo': return { active: () => !!room.stat(p, 'dance'), zone: () => (room.stat(p, 'dance') ? foes(room.inBodyCircle(p, S.r)) : []) };

@@ -5,7 +5,6 @@ import { CONFIG as C, Rect, Pt, wallRects, seeRects, roomLayout, roomKindAt, isB
 import { CHARS, PICKABLE, E2E_BOTS, BOSS_CHAR, visionRadius, eyeRadius, roleOf, charHp, charSpeed, charAtk, aaRange, aaMode, moveWalls } from '../shared/chars';
 import { lineOfSight, inRect, moveBody, pushOut, cage } from '../shared/geom';
 import { SKILLS, STATUS_ORDER, ENTS } from './skills';
-import { reserveBiiContacts } from './skills/bii';
 import { findPath } from './pathfind';
 import { stepPlayer } from '../shared/netcode';
 import MAP from '../shared/map.json';
@@ -504,7 +503,6 @@ export class GameRoom extends Room {
   }
 
   finishContactTick() {
-    if (this.phase === 'playing') for (const e of this.ents) if (e.kind === 'overload') reserveBiiContacts(this, e);
     this.contactTick = null;
   }
 
