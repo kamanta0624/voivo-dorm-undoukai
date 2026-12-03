@@ -1099,9 +1099,11 @@ export class GameScene extends Phaser.Scene {
   // モダンの演出の範囲を、実際の視界（polys: 画面の論理座標の多角形）とキルログ域に合わせる（演出が出ている間だけ）
   // raw: 視界ポリゴン（ワールド座標。visPoly の配列）、wx・wy: カメラの左上。演出が出ている時だけ、視界かカメラか壁が変わった時だけ画面座標の SVG を組み立て直す
   // （visPoly の配列は使い回されるが、壁が変わらない間は同じ配列なら中身も同じ）
-  mfxArea(raw: { x: number; y: number }[][], wx: number, wy: number) {
+  // （mfxarea1: 画面に掛からない視界は描いても何も変わらないので省く。味方が画面の外で動くたびに作り直していた）
+  mfxArea(all: { x: number; y: number }[][], wx: number, wy: number, ww: number, wh: number) {
     const f = this.mfx[this.mfxMine];
     if (!f || (!f.normal.childElementCount && !f.special.childElementCount)) return;
+    const raw = all.filter((p) => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const q of p) { if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; } return x1 >= wx && x0 <= wx + ww && y1 >= wy && y0 <= wy + wh; });
     const c = this.mfxVis;
     if (!c || c.ver !== wallVer || c.wx !== wx || c.wy !== wy || c.raw.length !== raw.length || c.raw.some((p, i) => p !== raw[i]))
       this.mfxVis = { raw: [...raw], ver: wallVer, wx, wy, svg: raw.map((p) => `<path d="M${p.map((q) => `${Math.round(q.x - wx)} ${Math.round(q.y - wy)}`).join('L')}Z" fill="black"/>`).join('') };
@@ -1862,7 +1864,7 @@ export class GameScene extends Phaser.Scene {
         eyes.forEach((e, k) => { const pts = polys[k]; for (let i = 0, n = pts.length; i < n; i++) { const a = pts[i], b = pts[(i + 1) % n]; vg.fillTriangle(e.x, e.y, a.x, a.y, b.x, b.y); } });
         this.visDrawn = { ver: wallVer, polys };
       }
-      if (this.mfxMine >= 0) this.mfxArea(polys, wv.x, wv.y);
+      if (this.mfxMine >= 0) this.mfxArea(polys, wv.x, wv.y, wv.width, wv.height);
       for (const [k, v] of this.visCache) if (!this.visUsed.has(k)) this.visPool.push(v);
       [this.visCache, this.visUsed] = [this.visUsed, this.visCache]; this.visUsed.clear(); // 使い回しはこのフレームで使った分だけ残す
       if (this.perf) { const q = this.perf, ray = performance.now() - t0; q.n++; q.ray += ray; q.rayMax = Math.max(q.rayMax, ray); q.frame += dtMs; q.frameMax = Math.max(q.frameMax, dtMs); (window as any).perf = q; }
