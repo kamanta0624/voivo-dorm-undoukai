@@ -1371,12 +1371,12 @@ export class GameScene extends Phaser.Scene {
     document.getElementById('okbtn')!.textContent = this.selMode === 'sortie' ? (this.practice ? '開始' : '出撃') : this.selMode === 'go' ? '出撃済み' : 'OK?';
     setText(lobby.querySelector<HTMLElement>('.ttl')!, this.practice ? '練習: 自分を選ぶ' : ''); // ゲーム名は出さない（67）。練習の案内だけ
     lobby.querySelectorAll<HTMLElement>('.card').forEach((el) => el.classList.toggle('mine', el.dataset.k === k)); // 枠の強調は表示中のキャラ
-    // 説明（67）: 選んでいる間（browse）は出さない。選んだ後（OK?・出撃）は技の名前と説明だけ（ロールの説明・パッシブは出さない）。変わった時だけ書く
-    const skKey = k && this.selMode !== 'browse' ? k : '', skEl = lobby.querySelector<HTMLElement>('.sk')!;
+    // 技（67）: 技名はレーダーの下に、選ぶ前から出す。技の説明は選んだ後（OK?・出撃）だけ。ロールの説明・パッシブは出さない。変わった時だけ書く
+    const skKey = k ? `${k}:${this.selMode === 'browse' ? 0 : 1}` : '', skEl = lobby.querySelector<HTMLElement>('.sk')!;
     if (skEl.dataset.k !== skKey) {
       skEl.dataset.k = skKey;
       const esc = (t: string) => t.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-      skEl.innerHTML = skKey ? `<b>技: ${esc(DEFS[skKey].skill.name)}</b><p>${esc(DEFS[skKey].desc)}</p>` : '';
+      skEl.innerHTML = k ? `<b>技: ${esc(DEFS[k].skill.name)}</b>${this.selMode === 'browse' ? '' : `<p>${esc(DEFS[k].desc)}</p>`}` : '';
     }
     if (!k || lobby.dataset.k === k) return;
     lobby.dataset.k = k;
