@@ -2,7 +2,7 @@
 import Phaser from 'phaser';
 import { Room } from '@colyseus/sdk';
 import { CONFIG as C, wallRects, seeRects, seeThrough, roomLayout } from '../shared/config';
-import { CHARS as DEFS, PICKABLE, BOSS_CHAR, visionRadius, eyeRadius, walkOf, charStats, moveWalls, aaRange, ROLE_LABEL } from '../shared/chars';
+import { CHARS as DEFS, PICKABLE, BOSS_CHAR, visionRadius, eyeRadius, walkOf, moveWalls, aaRange, ROLE_LABEL, RADAR_AXES, charRadar, distLabel } from '../shared/chars';
 import { cage, lineOfSight } from '../shared/geom';
 import { solarPct } from '../shared/solar';
 import { CLIENT_SKILLS, STATUS_VIEW, ENT_VIEW, SKILL_COLORS, DOT_EXTRA, FX_VIEW, SHOT_VIEW, SELF_VIEW } from './skills';
@@ -207,9 +207,9 @@ html.touch #ver{left:calc(env(safe-area-inset-left) + 2px)!important;bottom:calc
 #lobby .sk b{color:#ffe066}
 #lobby .sk p{margin:0}
 #lobby .sk .pv{color:#9fe8ff}
-#lobby .st{display:flex;align-items:center;gap:calc(var(--z) * 3px);height:calc(var(--z) * 8px)}
-#lobby .st b{width:calc(var(--z) * 54px);font-weight:bold;white-space:nowrap;overflow:hidden}
-#lobby .st i{display:inline-block;width:calc(var(--z) * 11px);height:calc(var(--z) * 4px);margin-right:1px;background:var(--c);border-radius:1px}
+#lobby .stats svg{display:block;width:100%;height:auto} /* 7軸のレーダー（role2。viewBox は論理 px） */
+#lobby .role .dist{display:inline-block;margin-left:calc(var(--z) * 3px);padding:0 .6em;border-radius:999px;background:#2d6cdf;color:#fff;font-weight:800}
+#lobby .ttl:empty{display:none}
 #lobby .selbar{position:absolute;left:0;right:0;bottom:0;height:46%;background:linear-gradient(transparent,#000d 18%);transition:transform .35s;z-index:1}
 #lobby:not(.browse) .selbar{transform:translateY(105%)}
 #lobby .cards{display:flex;gap:calc(var(--z) * 2px);height:100%;box-sizing:border-box;padding:calc(var(--z) * 10px) calc(var(--z) * 4px) calc(var(--z) * 4px);overflow-x:auto;overflow-y:hidden;scrollbar-width:none;cursor:grab;touch-action:none}
@@ -374,10 +374,10 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #lobby .opt{pointer-events:auto;cursor:pointer;font:bold calc(var(--z) * 10.5px) sans-serif;padding:calc(var(--z) * 3px) calc(var(--z) * 9px);min-height:44px;border-radius:999px;border:calc(var(--z) * 1px) solid #fffa;background:#ffffff26;color:#fff}
 #lobby .opt.off{color:#fff8}
 #lobby #cmbtn::before{content:'♪ '}#lobby #sidebtn::before{content:'⇄ '}
-#lobby #totitle{left:2%;top:calc(2% + var(--z) * 17px);transition:transform .35s;font-size:calc(var(--z) * 10.5px);padding:0 calc(var(--z) * 9px);height:max(44px, var(--z) * 20px);box-sizing:border-box;border-radius:calc(var(--z) * 2px);background:#1e2f66;border:calc(var(--z) * 1px) solid #6f8fe0}
+#lobby #totitle{left:2%;top:2%;transition:transform .35s;font-size:calc(var(--z) * 7.5px);padding:0 calc(var(--z) * 6px);height:max(32px, var(--z) * 14px);box-sizing:border-box;border-radius:calc(var(--z) * 2px);background:#1e2f66;border:calc(var(--z) * 1px) solid #6f8fe0}
 #lobby #totitle::before{content:'◀ '}
 #lobby:not(.browse) #totitle{transform:translateY(calc(-100% - var(--z) * 40px))} /* キャラを選んだ後は画面の外へ（立ち絵と被るため） */
-#lobby.browse .info{top:calc(2% + var(--z) * 17px + max(44px, var(--z) * 20px) + var(--z) * 2px)} /* 選んでいる間は「タイトルへ」（左上のゲーム名の下）の下へ。立ち絵の頭と被らないように（tachie2） */
+#lobby.browse .info{top:calc(2% + max(32px, var(--z) * 14px) + var(--z) * 2px)} /* 選んでいる間は「タイトルへ」（左上）の下へ。立ち絵の頭と被らないように（tachie2）。ゲーム名の表記は無くした（67） */
 #fx .totitle{position:absolute;left:50%;top:66%;transform:translateX(-50%);display:none;font:bold calc(var(--z) * 7px) sans-serif;padding:.3em 1.2em;border-radius:4px;border:1px solid #fff8;background:#000a;color:#fff;cursor:pointer;pointer-events:auto}
 `, (q) => q.includes('#fx') && !q.includes('#lobby')); // 戦闘画面（#fx）の文字だけ UI_FONT_SCALE（選択画面 #lobby は対象外）
 document.head.appendChild(css);
@@ -636,7 +636,7 @@ export class GameScene extends Phaser.Scene {
     // 待機画面（キャラ選択）: 背後に選んだキャラの立ち絵・名前・ロール・ステータス、下半分に選択バー、右上に味方の選択状況
     const lobby = document.createElement('div');
     lobby.id = 'lobby';
-    lobby.innerHTML = `<img class="crate"><img class="tachie"><div class="ttl">${TITLE}</div><div class="info"><div class="nm"></div><div class="role"></div><div class="stats"></div><div class="sk"></div></div><div class="rcol"><div id="roster"></div><div class="opts"><button id="cmbtn" class="opt"></button><button id="sidebtn" class="opt"></button></div></div>`
+    lobby.innerHTML = `<img class="crate"><img class="tachie"><div class="ttl"></div><div class="info"><div class="nm"></div><div class="role"></div><div class="stats"></div><div class="sk"></div></div><div class="rcol"><div id="roster"></div><div class="opts"><button id="cmbtn" class="opt"></button><button id="sidebtn" class="opt"></button></div></div>`
       + '<div class="selbar"><div class="cards"></div></div><button id="okbtn" class="big">OK?</button><button id="backsel" class="big">↩️</button><div class="grace"></div><button id="totitle" class="big">タイトルへ</button>';
     fx.appendChild(lobby);
     // 実況（キャラ選択画面だけ）: 押すたびに No.7 → 琴詠ニア → なし → No.7。なし＝音声と字幕をまとめて切る。端末に保存（cmOff・cmVoice。観戦でも同じ）
@@ -1369,25 +1369,29 @@ export class GameScene extends Phaser.Scene {
     const lobby = document.getElementById('lobby')!, k = this.selChar;
     lobby.className = this.selMode + (this.practice ? ' practice' : '');
     document.getElementById('okbtn')!.textContent = this.selMode === 'sortie' ? (this.practice ? '開始' : '出撃') : this.selMode === 'go' ? '出撃済み' : 'OK?';
-    setText(lobby.querySelector<HTMLElement>('.ttl')!, this.practice ? '練習: 自分を選ぶ' : TITLE); // 右隣の「タイトルへ」と重ならない長さ
+    setText(lobby.querySelector<HTMLElement>('.ttl')!, this.practice ? '練習: 自分を選ぶ' : ''); // ゲーム名は出さない（67）。練習の案内だけ
     lobby.querySelectorAll<HTMLElement>('.card').forEach((el) => el.classList.toggle('mine', el.dataset.k === k)); // 枠の強調は表示中のキャラ
+    // 説明（67）: 選んでいる間（browse）は出さない。選んだ後（OK?・出撃）は技の名前と説明だけ（ロールの説明・パッシブは出さない）。変わった時だけ書く
+    const skKey = k && this.selMode !== 'browse' ? k : '', skEl = lobby.querySelector<HTMLElement>('.sk')!;
+    if (skEl.dataset.k !== skKey) {
+      skEl.dataset.k = skKey;
+      const esc = (t: string) => t.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+      skEl.innerHTML = skKey ? `<b>技: ${esc(DEFS[skKey].skill.name)}</b><p>${esc(DEFS[skKey].desc)}</p>` : '';
+    }
     if (!k || lobby.dataset.k === k) return;
     lobby.dataset.k = k;
     const ti = lobby.querySelector<HTMLImageElement>('.tachie')!; ti.onload = () => this.lobbyTachieFit(); ti.src = TACHIE(k, 'select');
     lobby.querySelector('.nm')!.textContent = CHARS[k].name;
     const role = DEFS[k].role;
-    lobby.querySelector('.role')!.textContent = `ロール: ${role ? ROLE_LABEL[role] : 'なし'}`;
-    const st = charStats(k), bars = (n: number, c: string) => [1, 2, 3, 4, 5].map((i) => `<i style="--c:${i <= n ? c : LOBBY_COLOR.empty}"></i>`).join('');
-    const line = (label: string, n: number, c: string) => `<div class="st"><b>${label}</b>${bars(n, c)}</div>`;
-    const modeColor = (kind: string) => (kind === 'shot' ? LOBBY_COLOR.shot : LOBBY_COLOR.melee);
-    lobby.querySelector('.stats')!.innerHTML = line('HP', st.hp, LOBBY_COLOR.stat)
-      + st.aa.map((m) => line(`攻撃（${m.name}）`, m.atk, modeColor(m.kind))).join('')
-      + line('速度', st.speed, LOBBY_COLOR.stat)
-      + st.aa.map((m) => line(`射程（${m.name}）`, m.range, modeColor(m.kind))).join('')
-      + line('技CT', st.ct, LOBBY_COLOR.stat);
-    // 技名（技の定義の name）と説明文・パッシブ（chars.ts の desc・passive）
-    const d = DEFS[k], esc = (t: string) => t.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
-    lobby.querySelector('.sk')!.innerHTML = `<b>技: ${esc(d.skill.name)}</b><p>${esc(d.desc)}</p>${d.passive ? `<p class="pv">パッシブ: ${esc(d.passive)}</p>` : ''}`;
+    lobby.querySelector('.role')!.innerHTML = `ロール: ${role ? ROLE_LABEL[role] : 'なし'}<span class="dist">${distLabel(k)}</span>`;
+    // 7軸のレーダー（67-2）: 論理 px の viewBox。軸の名前は外側
+    const v = charRadar(k), n = RADAR_AXES.length, W = 126, H = 64, cx = W / 2, cy = H / 2 + 1, R = 20;
+    const pt = (i: number, f: number) => { const a = -Math.PI / 2 + (i * 2 * Math.PI) / n; return `${(cx + Math.cos(a) * R * f).toFixed(1)},${(cy + Math.sin(a) * R * f).toFixed(1)}`; };
+    let svg = `<svg viewBox="0 0 ${W} ${H}">`;
+    for (let l = 1; l <= 5; l++) svg += `<polygon points="${RADAR_AXES.map((_, i) => pt(i, l / 5)).join(' ')}" fill="none" stroke="#fff3" stroke-width="0.4"/>`;
+    RADAR_AXES.forEach((name, i) => { const [x, y] = pt(i, 1).split(','), [tx, ty] = pt(i, 1.18).split(','); svg += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="#fff3" stroke-width="0.4"/><text x="${tx}" y="${+ty + 1.8}" font-size="5" fill="#fff" text-anchor="${+tx > cx + 1 ? 'start' : +tx < cx - 1 ? 'end' : 'middle'}">${name}</text>`; }); // 左右の軸の名前は外へ寄せる（下の2つが重ならないように）
+    svg += `<polygon points="${v.map((x, i) => pt(i, x / 5)).join(' ')}" fill="${LOBBY_COLOR.stat}66" stroke="${LOBBY_COLOR.stat}" stroke-width="0.8"/></svg>`;
+    lobby.querySelector('.stats')!.innerHTML = svg;
   }
 
   // 1点からの視界ポリゴン（壁タイルで遮る）。結果は「4px刻みの判定点を手前から全部調べて最初に壁に入った点」と同一

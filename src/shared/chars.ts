@@ -124,6 +124,32 @@ export const STAT_STEPS = {
   range: [60, 150, 210, 250],
 };
 const step = (v: number, th: number[]) => 1 + th.filter((t) => v >= t).length;
+// 選択画面のレーダー（7軸。本人 2026-11-25・67-2）: HP・攻撃力（通常攻撃1発）・クールタイム（通常攻撃の間隔。短いほど高い）・技威力（技1回の合計ダメージ）・技クールタイム・移動速度・視界。各1〜5段階。閾値は仮置き
+export const RADAR_AXES = ['HP', '攻撃力', 'クールタイム', '技威力', '技クールタイム', '移動速度', '視界'];
+export const RADAR_STEPS = { hit: [15, 20, 25, 30], aacd: [-1.5, -1.25, -1, -0.75], power: [30, 60, 100, 150], vision: [300, 330, 360, 390] };
+// 技1回の合計ダメージ（1人に全部当たった時。溜め・悪行で変わる技は一番弱い時）。技の数値を変えたら合わせる（role2）
+export const SKILL_POWER: Record<string, number> = {
+  hanamaru: 40 * 0.8, // 溜めなしの拳
+  whitecul: 20,
+  sayo: (3 / 0.3) * 12, // dur/every 回 × dmg
+  metan: (2.4 / 0.4) * 12, // dur/rehit 回 × dmg
+  mochiko: 6 * (15 / 1) * 6, // ファンネル n 機 × life/every 発 × dmg
+  aru: 60,
+  bii: 60,
+  ierutan: 0, // 味方の強化（ダメージなし）
+  zunko: 0, // ずんだ餅にする（ダメージなし）
+  kiritan: 6 * 4 * 3, // dmg × perTarget × volleys
+  himari: 160,
+  itako: 5 * 8 + 5 * 15, // 狐火 n 個が1回ずつ＋追尾 n 個
+  yurei: 50, // 指名手配でない時の最大（悪行で変わる）
+  sora: 29, // CT 明けすぐ（5秒溜め）の照射
+};
+// 通常攻撃の距離ラベル（67-3）: 近＝近接だけ、中＝射程150以下の弾、遠＝射程200以上。両方持つキャラは遠い方
+export const distLabel = (char: string) => { const r = aaRange(char); return r >= 200 ? '遠' : aaOf(char).some((m) => m.kind === 'shot') ? '中' : '近'; };
+export const charRadar = (char: string) => {
+  const d = CHARS[char], m = aaOf(char)[aaOf(char).length - 1];
+  return [step(charHp(char), STAT_STEPS.hp), step(charAtk(char) * m.dmg, RADAR_STEPS.hit), step(-m.cd, RADAR_STEPS.aacd), step(SKILL_POWER[char] ?? 0, RADAR_STEPS.power), step(-d.skill.ct, STAT_STEPS.ct), step(charSpeed(char), STAT_STEPS.speed), step(d.stat.vision, RADAR_STEPS.vision)];
+};
 export const charStats = (char: string) => {
   const d = CHARS[char];
   return {
