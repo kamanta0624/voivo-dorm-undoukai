@@ -16,8 +16,8 @@ import itako from './itako';
 import yurei from './yurei';
 import sora from './sora';
 
-// 場の物の種類: update=毎tick（種類ごとにこの表の順で全部の物を更新）、fog=敵の視界の外では送らない、down=攻撃で HP が0になって消えた時（任意）
-export type EntKind = { update(room: GameRoom, e: Ent, dt: number): void; fog: boolean; down?(room: GameRoom, e: Ent): void };
+// 場の物の種類: update=毎tick（種類ごとにこの表の順で全部の物を更新）、fog=敵の視界の外では送らない、down=攻撃で HP が0になって消えた時（任意）、eye=陣営の視界に足す半径（任意。クライアントの EntView.eye と同じ値）
+export type EntKind = { update(room: GameRoom, e: Ent, dt: number): void; fog: boolean; down?(room: GameRoom, e: Ent): void; eye?(e: Ent): number };
 export type Skill = {
   use(room: GameRoom, p: Player, a: number): void | false; // 発動。a: 技の向き。CT は共通処理が入れる（false を返したら入れない。技処理が room の p.skillReadyAt を入れる）
   arrow?(room: GameRoom, p: Player): { R: number; a?: number; L?: number }; // 矢印で向きを決める技（人間は押す→矢印→離して発動）。R: 矢印の長さ（自動照準の射程）、L: 表示だけの矢印の長さ（なければ R）、a: タメ中の今の向き（タメ中だけ。あれば向きを変えられる）

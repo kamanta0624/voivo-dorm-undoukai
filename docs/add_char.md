@@ -49,7 +49,7 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 | `attack(room, p, a)` | 通常攻撃（Space・オートアタック）の上書き。true を返すと通常の攻撃をしない（CT は通常どおり入る） | |
 | `oneShot(room, p, t)` | 倒せる相手のマーク（fb1128。killmark.ts）で使う「技1発」の元のダメージ（倍率・軽減の前）。多段は `markHits` 回分、きりたんは `markSplit` 人で割るなど技ごとに決める。無ければ技は数えない（通常攻撃3回だけで判定） | ダメージのある技 |
 | `statuses` | この技が付ける状態の key の一覧（移動倍率を掛ける順になる） | 状態を付けるとき |
-| `ents` | この技が出す場の物の種類: `{ update(room, e, dt), fog, down? }` | 場の物を出すとき |
+| `ents` | この技が出す場の物の種類: `{ update(room, e, dt), fog, down?, eye? }` | 場の物を出すとき |
 
 使える道具（`room` の）: `hitThing`・`inCircle`・`inRectAhead`・`inArc`・`enemyThings`・`reach`・`nearFoe`・`push`・`breakWalls`・`shoot`・`addFx`・`addToku`・`aimOf`・`moveIntent`・`speedOf`・`stat`・`effect`・`targetable`・`pickTarget(p, 射程)`・`attack`・`skill`・`removeEnt`・`bodies`・`obstacles`・`cageOf` ほか。
 
@@ -76,9 +76,11 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 
 - 出す: `room.ents.push({ id: room.nextId++, kind, team, owner, x, y, r, body, hp?, ...種類ごとの値 })`
 - `body`: `'unit'`（ユニット扱い: 自動照準の優先・はじき可・壁から押し出す）／`null`（攻撃対象にならない。弾・ホーミング弾など）
-- 更新は `ents.<kind>.update`（種類ごと、index の順）。`fog: true` なら敵の視界の外では送らない。`down(room, e)` は攻撃で HP が0になって消えた直後に呼ばれる（任意。ビィの分身が次の分身を出す）
+- 更新は `ents.<kind>.update`（種類ごと、index の順）。`fog: true` なら敵の視界の外では送らない。`down(room, e)` は攻撃で HP が0になって消えた直後に呼ばれる（任意。ビィの分身が次の分身を出す）。`eye(e)` は居る間に陣営の視界に足す半径（任意。visibleTo＝スナップショットの出し分け・自動照準・Bot に効く。クライアントの `ents.<kind>.eye` にも同じ値を書く＝霧・ミニマップの資材。ビィの分身）
+- 場の物の位置から敵を自動照準で選ぶ時は、本人の Player を `Object.create(own)` で包んで x・y だけ差し替え `room.pickTarget(…, Infinity)` に渡す（照準のモード・陣営の視界・見通しは本人と同じ選び方。server/skills/bii.ts の分身）
 - 狙った敵を追う物は id（`thingId`）で持ち、毎tick `enemyThings` から引き直す（倒れた・対象にならない状態になったら外れる。client/skills/kiritan.ts のホーミング弾）
-- 描画: client/skills の `ents.<kind>` に `{ layer: 'ground' | 'fx', draw(g, e, time, 陣営色) }`
+- 描画: client/skills の `ents.<kind>` に `{ layer: 'ground' | 'fx', eye?(e), draw(g, e, time, 陣営色) }`（eye: 味方の場の物の視界の半径。サーバーの eye と同じ値）
+- 構え中（矢印を出している間）の本人だけの予告: client/skills の `aim(g, { me, a, walls, time })`（a: 矢印の向き、walls: moveWalls の前の壁。サーバーと同じ計算で出る所を描く。client/skills/bii.ts の分身の影）
 - スナップショットで送るのは id・kind・team・x・y・r・body・hp・a と `v`（描画用の値。技処理が `e.v` に入れる。今使っている技は無い。tune9b 前のビィの予約の位置で使っていた）。大きさは `r` を描画に使う（花丸パンチのタメのレベル）
 - ドットの画像を ent で描くときは `draw` の中で `g.scene.add.image` を作って id で持ち、client/skills の `frame` で見えなくなったものを消す（client/skills/bii.ts の分身）
 

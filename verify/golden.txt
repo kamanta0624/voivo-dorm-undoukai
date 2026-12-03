@@ -1,5 +1,5 @@
-match seed=1 teams=[["hanamaru","whitecul","sayo","metan"],["mochiko","aru","bii","ierutan"]] lines=120 sha256=cc21388b888b6b11e7c6ad0da2c15eafc34c915f013043c3bb93599986b965e0
+match seed=1 teams=[["hanamaru","whitecul","sayo","metan"],["mochiko","aru","bii","ierutan"]] lines=120 sha256=7cc510d142d596a3c56f09203a45c8ecaa2a58283536ce36419f4a1f436f6058
 match seed=2 teams=[["zunko","kiritan","himari","aru"],["hanamaru","whitecul","sayo","metan"]] lines=120 sha256=9dab029d014213a72e843b06ce740613072ed3959d91cc06c35ea0a568c01cd7
-match seed=3 teams=[["itako","yurei","mochiko","bii"],["ierutan","zunko","itako","yurei"]] lines=120 sha256=fdce182f5d771936a0eb10dcfcfdf0b7d6bc8e51eddf27e4dc6c57c4d7fc6345
-match seed=4 teams=[["sora","hanamaru","bii","kiritan"],["himari","yurei","sora","metan"]] lines=120 sha256=da263bbc55f38495a9498bdf2286f774cdc2b8226860bf5027ad476b2828169f
-all sha256=3d32bf0a295c0799acc0c6846181bf8d5ea9bb1c2bc6370a6a7f504ef92e3a7d
+match seed=3 teams=[["itako","yurei","mochiko","bii"],["ierutan","zunko","itako","yurei"]] lines=120 sha256=b760ce6c71913191ae1da166af280bc678414d66986705a8c7983148ec3f8b17
+match seed=4 teams=[["sora","hanamaru","bii","kiritan"],["himari","yurei","sora","metan"]] lines=120 sha256=fea0e1495dc700ade1dd9bbe555e29adbf3092393368b92ae64967a290abe72d
+all sha256=5c2b82e6ceda842994a2c2f093f377a0d753208b318277f1458f231711639a57
