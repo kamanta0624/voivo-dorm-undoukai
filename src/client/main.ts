@@ -149,7 +149,7 @@ const css = document.createElement('style');
 css.textContent = ufCss(`
 #fx .cut{position:absolute;left:0;right:0;bottom:0;height:62%;background:linear-gradient(transparent,#000a 30%,#000a 85%,transparent);animation:cutfade var(--d) linear forwards}
 #fx .cut img{position:absolute;bottom:0;height:100%}
-#fx .cut .me{left:${50 - C.KO_CUTIN_GAP / 2}%;animation:hop var(--d) linear forwards}
+#fx .cut .mine{left:${50 - C.KO_CUTIN_GAP / 2}%;animation:hop var(--d) linear forwards} /* 自キャラ。.me は HUD の自分の情報パネル（#fx .me は display:none）と重なって出ていなかった（zunko2） */
 #fx .cut .foe{left:${50 + C.KO_CUTIN_GAP / 2}%;animation:push var(--d) ease-out forwards}
 #fx .cut .foe.gray{filter:grayscale(1) brightness(.8);animation:push var(--d) ease-out forwards,grayin var(--d) ease-out forwards} /* 倒された側が灰色になる: 灰色の絵を重ねて opacity で（filter を動かさない。dom1） */
 @keyframes cutfade{0%{opacity:0}8%{opacity:1}85%{opacity:1}100%{opacity:0}}
@@ -1122,10 +1122,10 @@ export class GameScene extends Phaser.Scene {
   // 余白の表示: 対戦中は自キャラの色と立ち絵（既定は右の余白、ゲーム画面側に寄せて下揃え。はみ出す分は画面の端側で切る）。それ以外は既定の色だけ
   sideChar: string | null = null;
   sideSel = ''; // 余白の立ち絵の通常の絵（select）の URL
-  reactTimer = 0; reactJoyAt = -Infinity; reactKoBy = new Map<string, number>(); reactTapN = [0, 0, 0, 0]; // 反応: 通常の絵に戻すタイマー、最後に「喜ぶ」を出した時刻、この試合で倒された相手（id → 回数）
+  reactTimer = 0; reactJoyAt = -Infinity; reactKoBy = new Map<string, number>(); // 反応: 通常の絵に戻すタイマー、最後に「喜ぶ」を出した時刻、この試合で倒された相手（id → 回数）
   // 余白の立ち絵の反応（react1）: 出来事・タップの部位（0〜3）に割り当てた差分に、REACT.ms の間だけ差し替える。差分がなければ何もしない（false）
   react(ev: 'kill' | 'sad' | 'relief' | 'surprise' | 'angry' | 'joy' | number) {
-    const k = this.sideChar, R = k ? CHARS[k].react : undefined, t = R ? (typeof ev === 'number' ? R.tap[ev] : R[ev]) : null, name = Array.isArray(t) ? t[this.reactTapN[ev as number]++ % t.length] : t;
+    const k = this.sideChar, R = k ? CHARS[k].react : undefined, t = R ? (typeof ev === 'number' ? R.tap[ev] : R[ev]) : null, name = Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] : t; // 複数あれば出るたびにランダム（zunko2）
     if (!k || !R || !name) return false;
     side.querySelector('img')!.src = TACHIE(k, `r${R.diffs.indexOf(name)}`);
     clearTimeout(this.reactTimer);
@@ -1159,7 +1159,7 @@ export class GameScene extends Phaser.Scene {
       this.sideChar = k;
       document.body.style.background = (k && CHARS[k]?.bg) || SIDE_BG;
       side.style.display = k ? 'block' : 'none';
-      clearTimeout(this.reactTimer); this.reactTimer = 0; this.reactTapN = [0, 0, 0, 0];
+      clearTimeout(this.reactTimer); this.reactTimer = 0;
       if (k) {
         const im = side.querySelector('img')!; im.onload = () => { if (im.src === this.sideSel) { measureOpaque(im); this.sideFit(); } }; im.src = TACHIE(k, 'select'); this.sideSel = im.src;
         for (const i of CHARS[k].react?.diffs.keys() ?? []) new Image().src = TACHIE(k, `r${i}`); // 反応の差分を先に読む（自キャラの分だけ）

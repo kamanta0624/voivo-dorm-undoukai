@@ -13,7 +13,9 @@ for key, c in chars.items():
     d = os.path.join(SRC, dirs[N(c['dir'])])
     files = {N(f): f for f in os.listdir(d)}
     os.makedirs(f'{OUT}/{key}', exist_ok=True)
+    own = lambda name: not c.get('psd') or N(name) + '.png' in files # psd があるキャラの PNG に無い名前は tools/zunko_psd.py が合成する（zunko2）
     for slot in ('select', 'ko', 'koed'):
-        if c[slot]: shutil.copyfile(os.path.join(d, files[N(c[slot]) + '.png']), f'{OUT}/{key}/{slot}.png')
-    for i, name in enumerate(c.get('react', {}).get('diffs', [])): shutil.copyfile(os.path.join(d, files[N(name) + '.png']), f'{OUT}/{key}/r{i}.png') # 余白の立ち絵の反応の差分（react1。加工しない）
+        if c[slot] and own(c[slot]): shutil.copyfile(os.path.join(d, files[N(c[slot]) + '.png']), f'{OUT}/{key}/{slot}.png')
+    for i, name in enumerate(c.get('react', {}).get('diffs', [])):
+        if own(name): shutil.copyfile(os.path.join(d, files[N(name) + '.png']), f'{OUT}/{key}/r{i}.png') # 余白の立ち絵の反応の差分（react1。加工しない）
     print(key, c['select'], c['ko'], c['koed'] or '-')
