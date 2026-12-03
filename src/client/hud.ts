@@ -168,7 +168,7 @@ export function cutin(sc: GameScene, me: string, foe: string, how: string) {
   const el = document.createElement('div');
   el.className = 'cut';
   el.style.setProperty('--d', `${C.CUTIN_MS}ms`);
-  el.innerHTML = `<img class="me" src="${TACHIE(me, 'ko')}"><img class="foe" src="${TACHIE(foe, 'select')}"><img class="foe gray" src="${TACHIE(foe, 'select')}"><div class="how"><b>撃破</b><span>${CHARS[foe].name}</span><span>${how}</span></div>`;
+  el.innerHTML = `<img class="mine" src="${TACHIE(me, 'ko')}"><img class="foe" src="${TACHIE(foe, 'select')}"><img class="foe gray" src="${TACHIE(foe, 'select')}"><div class="how"><b>撃破</b><span>${CHARS[foe].name}</span><span>${how}</span></div>`;
   fx.appendChild(el);
   setTimeout(() => el.remove(), C.CUTIN_MS);
 }
