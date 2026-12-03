@@ -15,12 +15,16 @@ type Item = { objs: Phaser.GameObjects.GameObject[]; upd(now: number): boolean; 
 
 export class MfxCanvas {
   items: Item[] = [];
-  constructor(public scene: Phaser.Scene, public maskN: Phaser.Display.Masks.GeometryMask, public maskS: Phaser.Display.Masks.GeometryMask, public depth: number) {}
+  layN: Phaser.GameObjects.Layer; layS: Phaser.GameObjects.Layer; // 通常・特別の演出の層。マスクは層に1回だけ付ける（絵ごとに付けると、絵ごとに視界の形を描き直して draw が増える）
+  constructor(public scene: Phaser.Scene, maskN: Phaser.Display.Masks.GeometryMask, maskS: Phaser.Display.Masks.GeometryMask, public depth: number) {
+    this.layN = scene.add.layer().setDepth(depth).setMask(maskN);
+    this.layS = scene.add.layer().setDepth(depth).setMask(maskS);
+  }
 
   active() { return this.items.length > 0; }
   // 歩くドット: walk1 と walk2 を 1/6 秒ごとに切り替える（ph: 半コマずらす）。left・top・w・h は論理解像度（DOM の .mfx-w と同じ箱）
   private walker(k: string, left: number, top: number, w: number, h: number, ph: boolean, sp: boolean, flip = false) {
-    const im = this.scene.add.image(left, top, `${k}_walk1`).setOrigin(0).setDisplaySize(w, h).setScrollFactor(0).setDepth(this.depth).setFlipX(flip).setMask(sp ? this.maskS : this.maskN);
+    const im = this.scene.make.image({ x: left, y: top, key: `${k}_walk1` }, false).setOrigin(0).setDisplaySize(w, h).setScrollFactor(0).setFlipX(flip); (sp ? this.layS : this.layN).add(im);
     return { im, frame: (now: number, t0: number) => { const f = (Math.floor((now - t0) / STEP) + (ph ? 1 : 0)) % 2 ? `${k}_walk2` : `${k}_walk1`; if (im.texture.key !== f) im.setTexture(f); } };
   }
   private add(objs: Phaser.GameObjects.GameObject[], upd: (now: number) => boolean, act: string) {
@@ -63,7 +67,7 @@ export class MfxCanvas {
   private bang(text: string, color: string | null, rb: boolean) {
     const n = rb ? 4 : 1, ts: Phaser.GameObjects.Text[] = [];
     for (let j = 0; j < n; j++) {
-      const t = this.scene.add.text(0, 0, text, { fontFamily: 'sans-serif', fontStyle: '900', fontSize: '16px', color: color ?? '#fff', stroke: '#000', strokeThickness: 1.2 }).setScrollFactor(0).setDepth(this.depth + 0.01 * j).setMask(this.maskN);
+      const t = this.scene.make.text({ x: 0, y: 0, text, style: { fontFamily: 'sans-serif', fontStyle: '900', fontSize: '16px', color: color ?? '#fff', stroke: '#000', strokeThickness: 1.2 } }, false).setScrollFactor(0); this.layN.add(t); // 層の中は足した順に描く（虹の4枚は後のものが上）
       if (rb) { // 幅 Tw の文字に、幅 2Tw の虹（繰り返し）を位置 p（0・150・100・50%）で敷く
         const Tw = t.width, off = [0, 1.5, 1, 0.5][j] * Tw, g = t.context.createLinearGradient(-off, 0, -off + 4 * Tw, 0);
         for (let k = 0; k < 2; k++) RB.forEach((c, i) => g.addColorStop(Math.min(1, (k * 5 + i) / 10), c));
