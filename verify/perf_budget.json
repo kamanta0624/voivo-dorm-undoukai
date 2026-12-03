@@ -95,12 +95,6 @@
    "match": "getParentBounds",
    "max": 1,
    "reason": "Phaser の ScaleManager が0.5秒ごとに親の大きさを読む（ライブラリの中）。本人了承 2026-11-28 17:07"
-  },
-  {
-   "rule": "motion",
-   "match": ".mfxl>div.mfx-fx",
-   "maxFrac": 0.5,
-   "reason": "演出の範囲のマスク（mfxArea が視界の形の SVG を作り直す）。視界に合わせる仕様で、見た目を変えずには直せない。本人了承 2026-11-28 17:07"
   }
  ],
  "ref": {

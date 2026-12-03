@@ -58,15 +58,15 @@ async function run(engine: 'chromium' | 'webkit') {
   await measure('立ち止まる');
   await measure('歩く', async () => { for (const k of ['d', 's', 'a', 'w', 'd']) await keys(k, 1000); });
   // スロットの演出: 次の保留を演出つきに差し替え、演出が出てから測る（演出は3秒）
-  const slotFx = async (name: string, act: string, win: boolean, sel: string) => {
+  const slotFx = async (name: string, act: string, win: boolean, mark: string) => { // mark: 出ている演出の種類（canvas の演出の目印 window.mfxActs。mfxarea1）
     await send('e2eSlot', { team: myTeam, win, act });
-    if (!(await page.waitForFunction((q) => !!document.querySelector(q), sel, { timeout: 30000 }).then(() => true, () => false))) { errors.push(`場面「${name}」の演出が出ない（e2eSlot が演出の種類 act を受けない古い版など）`); return; }
+    if (!(await page.waitForFunction((q) => ((window as any).mfxActs ?? []).includes(q), mark, { timeout: 30000 }).then(() => true, () => false))) { errors.push(`場面「${name}」の演出が出ない（e2eSlot が演出の種類 act を受けない古い版など）`); return; }
     await measure(name);
   };
-  await slotFx('リーチ ちびキャラ', 'chibi', false, '.mfxl .mfx-fx img');
-  await slotFx('リーチ 魚群', 'fish', false, '.mfxl .mfx-fx img');
-  await slotFx('リーチ 特別な魚群', 'fishSp', false, '.mfxl .mfx-fx img');
-  await slotFx('全回転→当選・パワーアップ', 'allSpin', true, '.mfxl .mfx-w.rb'); // 全回転は虹の回転をやめ、ちびキャラ（「!!」が虹色）に（fb1130 N3・N9）
+  await slotFx('リーチ ちびキャラ', 'chibi', false, 'chibi');
+  await slotFx('リーチ 魚群', 'fish', false, 'fish');
+  await slotFx('リーチ 特別な魚群', 'fishSp', false, 'fishSp');
+  await slotFx('全回転→当選・パワーアップ', 'allSpin', true, 'rb'); // 全回転は虹の回転をやめ、ちびキャラ（「!!」が虹色）に（fb1130 N3・N9）
   await measure('スロット 罰', async () => { await send('e2eSlot', { team: myTeam, pen: true }); }); // classic はその場で回る（罰の通知・減速）
   await measure('技のクールタイム中', async () => { await send('e2eReady'); await send('skill'); });
   await measure('被撃破・反省中', async () => { await send('e2eClearUlt'); await send('e2eKill'); });

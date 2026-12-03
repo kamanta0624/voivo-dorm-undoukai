@@ -72,6 +72,7 @@ export function modernHud(sc: GameScene, s: any, t: number, k: number, tm: any, 
   if (key !== sc.mfxKey) {
     sc.mfxKey = key; sc.mfxMine = myTeam; sc.slotHtml = ['', '']; sc.mfxView = ['', '']; sc.mfxMask = ''; sc.mfxTm = [null, null];
     $('.mfxl').replaceChildren();
+    sc.mfxc?.clear(); // canvas の演出も消す（mfxarea1）
     sc.mfx = [0, 1].map((team) => {
       const el = $(`.tk .s${team}`), cs = s.roster.filter((r: any) => r.team === team).map((r: any) => r.char), ass = Object.keys(C.ASSIST.units);
       el.innerHTML = '<div class="tkg"></div><div class="mh"></div>';
