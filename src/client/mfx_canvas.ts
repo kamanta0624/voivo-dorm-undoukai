@@ -1,5 +1,5 @@
 // モダンのスロットの演出（リーチ・全回転）を Phaser の canvas に描く（mfxarea1・62）。見た目は slot_modern_fx.ts の reach（DOM）と同じ位置・大きさ・動き
-// 範囲は霧と同じ視界のマスク（反転）で切り抜く: 通常の演出は「視界＋キルログ域」の外、特別な演出（fishSp）は視界の外。DOM のマスク（SVG）の作り直しは無くした
+// 範囲は霧と同じ視界のマスク（反転）で切り抜く（通常・特別とも視界の外。通常の演出は画面の下にしか出ないのでキルログ域とは重ならない。62-3 A）。DOM のマスク（SVG）の作り直しは無くした
 // 試合だけで使う。slot.html は今の DOM（slot_modern_fx.ts の reach）のまま
 import Phaser from 'phaser';
 import { CONFIG as C } from '../shared/config';
@@ -15,10 +15,10 @@ type Item = { objs: Phaser.GameObjects.GameObject[]; upd(now: number): boolean; 
 
 export class MfxCanvas {
   items: Item[] = [];
-  layN: Phaser.GameObjects.Layer; layS: Phaser.GameObjects.Layer; // 通常・特別の演出の層。マスクは層に1回だけ付ける（絵ごとに付けると、絵ごとに視界の形を描き直して draw が増える）
-  constructor(public scene: Phaser.Scene, maskN: Phaser.Display.Masks.GeometryMask, maskS: Phaser.Display.Masks.GeometryMask, public depth: number) {
-    this.layN = scene.add.layer().setDepth(depth).setMask(maskN);
-    this.layS = scene.add.layer().setDepth(depth).setMask(maskS);
+  layN: Phaser.GameObjects.Layer; layS: Phaser.GameObjects.Layer; // 通常・特別の演出の層。マスクは霧と同じ物を層に1回だけ付ける（同じマスクが続くと Phaser は掛け直さず、霧と一緒に描くので drawcall が増えない）
+  constructor(public scene: Phaser.Scene, mask: Phaser.Display.Masks.GeometryMask, public depth: number) {
+    this.layN = scene.add.layer().setDepth(depth).setMask(mask);
+    this.layS = scene.add.layer().setDepth(depth).setMask(mask);
   }
 
   active() { return this.items.length > 0; }

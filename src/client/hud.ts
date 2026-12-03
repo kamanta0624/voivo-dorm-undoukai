@@ -70,7 +70,7 @@ export function modernHud(sc: GameScene, s: any, t: number, k: number, tm: any, 
   if (s !== sc.mfxSnap) { sc.mfxSnap = s; sc.mfxMyTeam = s.players.find((p: any) => p.id === s.me)?.team ?? -1; sc.mfxKeyNow = `${sc.mfxMyTeam}:${s.roster.map((r: any) => `${r.team}${r.char}`).join()}`; }
   const myTeam = sc.mfxMyTeam, key = sc.mfxKeyNow;
   if (key !== sc.mfxKey) {
-    sc.mfxKey = key; sc.mfxMine = myTeam; sc.slotHtml = ['', '']; sc.mfxView = ['', '']; sc.mfxMask = ''; sc.mfxTm = [null, null];
+    sc.mfxKey = key; sc.mfxMine = myTeam; sc.slotHtml = ['', '']; sc.mfxView = ['', '']; sc.mfxTm = [null, null];
     $('.mfxl').replaceChildren();
     sc.mfxc?.clear(); // canvas の演出も消す（mfxarea1）
     sc.mfx = [0, 1].map((team) => {
