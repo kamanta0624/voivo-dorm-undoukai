@@ -71,6 +71,7 @@ export type Player = {
   aim: string; tgt: Thing | null; // 照準モードと、今狙っている対象
   inputs: { seq: number; dx: number; dy: number; rt?: number }[]; ack: number; // 人間の入力待ちと、処理済みの入力番号
   rtts?: number[]; rttN?: number; rttAt?: number | null; rttNext?: number; // 人間: サーバーが測った往復の遅延（秒、直近 NET_RTT_KEEP 回）・送った計測の番号と時刻・次に送る時刻（sync1。lagcomp.ts）
+  qOver?: number; // 人間: 入力待ちが2以上のまま続いた tick 数（aarewind2 E）
   viewT?: number; // 人間: 最後に処理した入力の描画時刻（クライアントの画面のサーバー時刻 elapsed。近接AAの巻き戻し判定）
   skillReadyAt: number; st: Record<string, Status>; sk: Record<string, any>; // st: 状態（key → 期限と効果）、sk: 技処理の持ち物（server/skills が使う）
   assist: boolean; tier: number; ult: Ult | null; // assist: アシストユニット（復活しない）、tier: アシストの強さ（POWER_* の添字）
@@ -251,6 +252,25 @@ export class GameRoom extends Room {
     this.setup();
     const clk = this.clock as unknown as { now: () => number; currentTime: number }; clk.now = () => performance.now(); clk.currentTime = clk.now(); // now は Colyseus の型では protected。 tick の dt・Colyseus のタイマーは単調な時計で（Colyseus の Clock は Node では Date.now で動き、OS の時刻合わせで時計が戻ると elapsed・now が戻った。2026-11-28 21:20 の -2.145 秒。verify/clockstep.ts）
     this.setSimulationInterval((dtMs) => { for (let i = 0; i < this.speed; i++) this.tick(dtMs / 1000, i === this.speed - 1); }, 1000 / C.TICK_HZ);
+  }
+
+  // tick の回し方（aarewind2 D2）: 次の tick の時刻まで寝て、時刻が来ていたら 1 tick 進める。dt は固定（delay）。Colyseus の setInterval(50) は遅れを取り戻さず、公開版で平均 51.5ms だった（入力は 50ms ごとに届くので待ちが溜まる）
+  // 遅れた分は続けて進めて取り戻す（1回に5 tick まで。それ以上遅れたら捨てて今から数え直す）。例外は onUncaughtException へ（Colyseus の包みと同じ）
+  setSimulationInterval(onTick?: (dtMs: number) => void, delay = 1000 / C.TICK_HZ) {
+    const self = this as unknown as { _simulationInterval?: ReturnType<typeof setTimeout> }; // Colyseus が部屋を閉じる時に止める持ち場所（型では private）
+    clearTimeout(self._simulationInterval);
+    self._simulationInterval = undefined;
+    if (!onTick) return;
+    let next = performance.now() + delay;
+    const loop = () => {
+      this.clock.tick();
+      let ran = 0;
+      for (; ran < 5 && performance.now() >= next; ran++) { next += delay; try { onTick(delay); } catch (e) { this.onUncaughtException(e, 'setSimulationInterval'); } }
+      if (ran === 5) next = performance.now() + delay;
+      if (self._simulationInterval === undefined) return; // tick の中で部屋が閉じた
+      self._simulationInterval = setTimeout(loop, Math.max(0, next - performance.now()));
+    };
+    self._simulationInterval = setTimeout(loop, delay);
   }
 
   // 試合の初期状態（部屋を作ったときと、リザルトから待機画面に戻ったとき）
@@ -709,7 +729,10 @@ export class GameRoom extends Room {
           m.queue.add(p.inputs.length); if (p.inputs.length > C.NET_CATCHUP) m.catchup++;
         }
         p.budget = Math.min(C.NET_INPUT_BUDGET, p.budget + dt / C.NET_STEP); // 入力の予算（sec1）: 経過時間ぶん（50ms の tick で +1）足し、処理するごとに -1。tick ごとの +1 だと、サーバーの tick が 50ms より遅れた分だけ正常な入力も待ちにあふれる
-        for (let i = p.inputs.length > C.NET_CATCHUP ? 2 : 1; i > 0 && p.inputs.length && p.budget >= 1; i--) {
+        p.qOver = p.inputs.length >= 2 ? (p.qOver ?? 0) + 1 : 0; // 入力待ちの縮め（aarewind2 E）: 待ちが2以上のまま NET_QUEUE_TRIM tick 続いたら、1つ余分に処理する（通信の詰まりで溜まった待ちが残り、自分の動きが遅れ続けるのを戻す）
+        const trim = C.NET_QUEUE_TRIM > 0 && p.qOver >= C.NET_QUEUE_TRIM;
+        if (trim) p.qOver = 0;
+        for (let i = p.inputs.length > C.NET_CATCHUP || trim ? 2 : 1; i > 0 && p.inputs.length && p.budget >= 1; i--) {
           p.budget--;
           const m = p.inputs.shift()!;
           this.setInput(p.id, m.dx, m.dy, m.seq <= p.qSeq);
@@ -755,7 +778,7 @@ export class GameRoom extends Room {
       p.tgt = this.pickTarget(p);
       const lt = this.lagT(p), rt = lt === null ? null : this.pickTarget(p, undefined, lt);
       if (rt && this.meleeAt(p, rt)) p.tgt = rt;
-      else if (C.NET_REWIND_TGT && lt !== null && p.tgt && this.meleeAt(p, p.tgt)) p.tgt = null; // aarewind1 C（枝だけ）: 巻き戻した相手が近接で届かないなら、今の位置の相手へは振らない（狙いは今・判定は巻き戻しのずれで空振りになるため）
+      else if (C.NET_REWIND_TGT && lt !== null && p.tgt && this.meleeAt(p, p.tgt)) p.tgt = null; // aarewind1 C: 巻き戻した相手が近接で届かないなら、今の位置の相手へは振らない（狙いは今・判定は巻き戻しのずれで空振りになるため）
       if (p.tgt && !locked && this.now >= p.cooldownUntil && !this.effect(p, 'noAuto') && !this.noAuto.has(p.id) && (p.bot || p.recallAt === null)) this.attack(p.id, this.aimAt(p, p.tgt));
     }
   }

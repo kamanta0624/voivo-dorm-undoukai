@@ -69,11 +69,12 @@ export const CONFIG = {
   NET_INTERP_DELAY: 0.2, // 他キャラはこの秒数だけ過去の位置を補間して描く（通信の揺らぎを吸収）。2026-11-21 0.25→0.2（lagcomp1。0.1・0.15 は揺らぎ100msで他キャラが飛ぶ）
   NET_REWIND_SLACK: 0.1, // 巻き戻しの許容（sync1）: 巻き戻しは「サーバーが測ったその人の往復の遅延（直近 NET_RTT_KEEP 回の最大）＋NET_INTERP_DELAY＋これ」まで（tick の刻み・入力の待ちの分）。仮置き
   NET_RTT_KEEP: 5, // 往復の遅延の計測（毎秒）を何回分持つか（sync1）
-  NET_REWIND_TGT: false, // aarewind1 C（枝だけの試し）: true で、人間の近接AAは巻き戻した相手が届く時だけ振る
+  NET_REWIND_TGT: true, // aarewind1 C: 人間の近接AAは巻き戻した相手が届く時だけ振る（false で前の動き。verify/aarewind1.ts・aarewind2.ts が比べるのに使う）
   NET_REWIND_MAX: 0.35, // 近接の通常攻撃の巻き戻し判定の上限(秒)。人間の近接AAは、相手の位置をその人の画面の時刻（入力に載せた描画時刻）まで戻して測る。仮置き
   NET_OFFSET_DRIFT: 0.0005, // 時計合わせの追従量（受信ごと、秒）
   NET_EXTRAPOLATE: 0.1, // 補間の材料が届いていないとき、直前の速度で先を推測する上限(秒)
   NET_HIST_MAX: 100, // 予測の入力履歴の上限
+  NET_QUEUE_TRIM: 100, // 入力待ちの縮め（aarewind2 E）: 待ちが2以上のまま、この tick 数（100＝5秒）続いたら1つ余分に処理する。0 で無効。10・20 は公開版相当の揺れで他の人から見た止まりが増える（verify/aarewind2_result.md 3章）
   NET_CATCHUP: 3, // サーバー側の入力待ちがこれを超えたら1tickに2つ処理して追いつく
   NET_QUEUE_MAX: 20, // サーバー側の入力待ちの上限
   NET_INPUT_BUDGET: 20, // 入力の予算の上限（sec1）: プレイヤーごとに経過時間ぶん（50ms の tick で +1）足し、入力を1つ処理すると -1。予算が無ければ処理せず待ちに残す（連打しても平均で通常より速くならない。得をするのは止まっていた分まで）。NET_QUEUE_MAX 以上にする（小さいと、待機画面の間や長い詰まりで貯まった待ちが縮まらず、入力の遅れがずっと残る）。引き継ぎ書の仮置きは 4
