@@ -6,7 +6,7 @@ import { Predictor, Interp } from '../src/shared/netcode';
 
 const SEC = Number(process.argv[2]) || 120;
 const FOE_SPEED = 170 * 1.6; // さよの疾風乱舞
-const base = { NET_CATCHUP: C.NET_CATCHUP, NET_REWIND_MAX: C.NET_REWIND_MAX, NET_REWIND_TGT: C.NET_REWIND_TGT };
+const base = { NET_CATCHUP: C.NET_CATCHUP, NET_REWIND_MAX: C.NET_REWIND_MAX, NET_REWIND_TGT: false, NET_QUEUE_TRIM: 0 }; // 「今」は 72b で直す前（C なし・E なし）
 const mean = (a: number[]) => (a = a.filter(Number.isFinite)).length ? a.reduce((s, v) => s + v, 0) / a.length : NaN;
 const pct = (a: number[], q: number) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : NaN; };
 
