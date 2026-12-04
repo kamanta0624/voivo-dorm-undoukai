@@ -755,6 +755,7 @@ export class GameRoom extends Room {
       p.tgt = this.pickTarget(p);
       const lt = this.lagT(p), rt = lt === null ? null : this.pickTarget(p, undefined, lt);
       if (rt && this.meleeAt(p, rt)) p.tgt = rt;
+      else if (C.NET_REWIND_TGT && lt !== null && p.tgt && this.meleeAt(p, p.tgt)) p.tgt = null; // aarewind1 C（枝だけ）: 巻き戻した相手が近接で届かないなら、今の位置の相手へは振らない（狙いは今・判定は巻き戻しのずれで空振りになるため）
       if (p.tgt && !locked && this.now >= p.cooldownUntil && !this.effect(p, 'noAuto') && !this.noAuto.has(p.id) && (p.bot || p.recallAt === null)) this.attack(p.id, this.aimAt(p, p.tgt));
     }
   }

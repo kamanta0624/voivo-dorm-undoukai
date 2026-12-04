@@ -69,6 +69,7 @@ export const CONFIG = {
   NET_INTERP_DELAY: 0.2, // 他キャラはこの秒数だけ過去の位置を補間して描く（通信の揺らぎを吸収）。2026-11-21 0.25→0.2（lagcomp1。0.1・0.15 は揺らぎ100msで他キャラが飛ぶ）
   NET_REWIND_SLACK: 0.1, // 巻き戻しの許容（sync1）: 巻き戻しは「サーバーが測ったその人の往復の遅延（直近 NET_RTT_KEEP 回の最大）＋NET_INTERP_DELAY＋これ」まで（tick の刻み・入力の待ちの分）。仮置き
   NET_RTT_KEEP: 5, // 往復の遅延の計測（毎秒）を何回分持つか（sync1）
+  NET_REWIND_TGT: false, // aarewind1 C（枝だけの試し）: true で、人間の近接AAは巻き戻した相手が届く時だけ振る
   NET_REWIND_MAX: 0.35, // 近接の通常攻撃の巻き戻し判定の上限(秒)。人間の近接AAは、相手の位置をその人の画面の時刻（入力に載せた描画時刻）まで戻して測る。仮置き
   NET_OFFSET_DRIFT: 0.0005, // 時計合わせの追従量（受信ごと、秒）
   NET_EXTRAPOLATE: 0.1, // 補間の材料が届いていないとき、直前の速度で先を推測する上限(秒)
