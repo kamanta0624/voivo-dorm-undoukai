@@ -356,11 +356,11 @@ export const CONFIG = {
   // チームのマクロ（botai1・botai2）。名前は「土台+層」（例 'rush+uae'）。土台 std＝今の割り振り（交互に資材集め・攻め）、rush＝全員攻め、farm＝全員資材集め。本番・練習は std（層なし）
   // botai3: steal＝std の割り振りで、資材役はコバコの資材と敵陣の裏側の資材を優先、counter＝全員で自陣の大将のそばに構え、敵が BOT_COUNTER.trigger 人以上撤退中になったら全員で攻め続ける（味方が全滅したら構えに戻る）、split＝2人は counter・2人は攻め
   // 層: u＝パワーアップ中は攻め、a＝味方のアシストに同行（近い Bot から escort 人）、e＝残り endSec 秒で大将HP%がリードしていたら全員で守り、w＝味方の誰かが撤退中の間は帰還・逃げをやめて攻め切る（そろって撤退する）
-  BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon', 'kobako', 'kbdef', 'kbdefw', 'kbdefs', 'kbdef2'] as const,
+  BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon', 'kobako', 'kbdef', 'kbdefw', 'kbdef2', 'kbdefn'] as const,
   BOT_COUNTER: { trigger: 2 },
   BOT_ANTI_KOBAKO: { chase: 10 }, // コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されたら1人が復活地点へ向かい、復活後 chase 秒（仮）までコバコを追う（見えた敵はいつもどおり戦う）
-  // マクロ kbdef（kbdef1。コバコ狩り対策）: 守り役 guards 人がコバコの持ち場（BOT_KOBAKO.spots）で狩りを阻む・コバコを奪う、残りは徳稼ぎ（資材）。持ち場の近く gankR に敵が見えた／守り役が倒れたら救援、敵アシストが出たら処理へ。戦力差（生存キャラ1・アシストは強さ ★〜★★★★ で assistW 人。★1も1人（本人））が push 以上か味方がパワーアップ中なら全員で攻め上がる。wipe: 攻め上がりを味方が全滅するまで続ける、spawn: コバコが倒れている間は守り役が2人とも復活地点へ。値は仮置き
-  BOT_KBDEF: { gankR: 300, assistW: [1, 1, 1.5, 2], variants: { kbdef: { guards: 2, push: 1, wipe: false, spawn: false }, kbdefw: { guards: 2, push: 1, wipe: true, spawn: false }, kbdefs: { guards: 2, push: 1, wipe: false, spawn: true }, kbdef2: { guards: 2, push: 2, wipe: false, spawn: false } } as Record<string, { guards: number; push: number; wipe: boolean; spawn: boolean }> },
+  // マクロ kbdef（kbdef1。コバコ狩り対策）: 守り役 guards 人がコバコの持ち場（BOT_KOBAKO.spots）で狩りを阻む・コバコを奪う（常に持ち場。持ち場から leash より離れたら交戦・コバコ追いをやめて戻る）。守り役が倒れた・パワーアップしたら、持ち場に一番近い味方が継ぐ。残りは徳稼ぎ（資材）。持ち場の近く gankR に敵が見えた／守り役が倒れたら救援、敵アシストが出たら処理へ。戦力差（生存キャラ1・アシストは強さ ★〜★★★★ で assistW 人。★1も1人（本人））が push 以上なら守り役以外で攻め上がる。パワーアップしたキャラは本人だけ攻め上がる（本人）。wipe: 攻め上がりを守り役以外が全滅するまで続ける。kbdefn: 全員の攻め上がりなし。値は仮置き
+  BOT_KBDEF: { gankR: 300, leash: 250, assistW: [1, 1, 1.5, 2], variants: { kbdef: { guards: 2, push: 1, wipe: false }, kbdefw: { guards: 2, push: 1, wipe: true }, kbdef2: { guards: 2, push: 2, wipe: false }, kbdefn: { guards: 2, push: Infinity, wipe: false } } as Record<string, { guards: number; push: number; wipe: boolean }> },
   BOT_KOBAKO: { spots: ['entrance', 'smoking'].map((id) => center(ROOMS.find((r) => r.id === id)!)) }, // マクロ kobako の狩り役の持ち場（コバコの出現場所。玄関・ウッドデッキ）。狩り役は持ち場1つに1人
 
   BOT_SORA: { recallHp: 0.7, prep: 15, spotStep: 32, spotNear: 12, scoutStop: 260 }, // マクロ soracannon（botai4。実験用、本番は使わない）: recallHp=そら役が帰還を始めるHP割合、prep=発射の準備を始める残り秒、spotStep=撃つ場所を探す格子(px)、spotNear=撃つ場所に着いたとみなす距離、scoutStop=偵察役が敵の大将の手前で止まる距離。値は仮置き // counter の逆襲に入る敵の撤退中の人数（仮置き）

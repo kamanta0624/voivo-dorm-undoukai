@@ -131,7 +131,7 @@ export class GameRoom extends Room {
   counterMode = ['hold', 'hold']; counterN = [0, 0]; counterBoss = [0, 0];
   akb: (string | null)[] = [null, null]; // コバコ狩り対策（integ1b。kobako 以外の作戦）: 陣営ごとの向かう Bot の id
   kb: ({ hunters: (string | null)[]; handoffs: { t: number; spot: number; from: string; to: string | null }[] } | null)[] = [null, null]; // マクロ kobako（botai5・kobako1。演習戦の相手の作戦・botsim で使う）: 持ち場（BOT_KOBAKO.spots の順）ごとの狩り役の id と引き継ぎの記録
-  kd: ({ guards: (string | null)[]; push: boolean; pushN: number; gank: Pt | null; gankN: number } | null)[] = [null, null]; // マクロ kbdef（kbdef1）: 持ち場ごとの守り役の id、攻め上がり中か・回数、救援先・回数
+  kd: ({ guards: (string | null)[]; push: boolean; pushN: number; gank: Pt | null; gankN: number; handN: number } | null)[] = [null, null]; // マクロ kbdef（kbdef1）: 持ち場ごとの守り役の id、攻め上がり中か・回数、救援先・回数、守り役の引き継ぎ回数
   sc: ({ abort: boolean; fired: boolean; charge: number | null; foeHp: number | null; dmg: number; deaths: number; noSpot: boolean; foeLib: boolean; koAt: number } | null)[] = [null, null]; // マクロ soracannon（botai4）の状態と記録: abort=作戦をやめて std へ、fired=発射した、charge・foeHp=発射時のチャージと敵の大将の残りHP、dmg=そら砲の大将ダメージ、deaths=そら役の撤退回数、noSpot=撃つ場所が無かった、foeLib=敵の大将が library にいた // マクロ counter・split: 構え(hold)／逆襲(attack)、逆襲に入った回数と逆襲中の大将ダメージ（記録用）
   rec = new MatchRec(); // 試合の記録部（常時ON。要約は rec.summary()）
   maxClients = C.MAX_CLIENTS;

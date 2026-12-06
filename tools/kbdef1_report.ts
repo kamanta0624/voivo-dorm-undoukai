@@ -1,8 +1,8 @@
-// kbdef1 の集計: logs/kbdef1/*.jsonl → markdown の表（kbdef 系の行動案と std 対 kobako）。実行: npx tsx tools/kbdef1_report.ts [--only kbdefw]
+// kbdef1 の集計: logs/kbdef1/*.jsonl（1回目は --dir logs/kbdef1_r1） → markdown の表（kbdef 系の行動案と std 対 kobako）。実行: npx tsx tools/kbdef1_report.ts [--only kbdefw]
 // 比較基準: live-20261206-3 の 狩り対通常で狩り側 71.9%（通常側 28.1%）
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 
-const DIR = 'logs/kbdef1', ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null, ms: any[] = [];
+const DIR = process.argv.includes('--dir') ? process.argv[process.argv.indexOf('--dir') + 1] : 'logs/kbdef1', ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null, ms: any[] = [];
 if (existsSync(DIR)) for (const f of readdirSync(DIR).filter((f) => f.endsWith('.jsonl')).sort()) for (const l of readFileSync(`${DIR}/${f}`, 'utf8').split('\n')) if (l.trim()) ms.push(JSON.parse(l));
 const wilson = (w: number, n: number) => { if (!n) return [0, 1]; const z = 1.96, p = w / n, d = 1 + (z * z) / n, c = p + (z * z) / (2 * n), h = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n)); return [(c - h) / d, (c + h) / d]; };
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`, r1 = (x: number) => (Math.round(x * 10) / 10).toFixed(1), r2 = (x: number) => x.toFixed(2);
@@ -11,8 +11,8 @@ const games = ms.filter((m) => side(m) >= 0 && m.teams[1 - side(m)].macro === 'k
 const score = (m: any, t: number) => (m.winner === t ? 1 : m.winner === 2 ? 0.5 : 0);
 
 const out = [`試合数 ${games.length}（${DIR}${ONLY ? `、${ONLY} のみ` : ''}、物理はすべて中、陣営を入れ替えて半分ずつ）。比較基準: live-20261206-3 の狩り対通常で通常側 28.1%（狩り側 71.9%）\n`,
-  '| 作戦 | 試合 | 対 kobako 勝率 | 95%区間 | キル 自／相手 | K/D | 大将ダメージ 自／相手 | 稼いだ徳 | 減った徳 | コバコ撃破 自／相手 | pushN | gankN |',
-  '|---|---|---|---|---|---|---|---|---|---|---|---|'];
+  '| 作戦 | 試合 | 対 kobako 勝率 | 95%区間 | キル 自／相手 | K/D | 大将ダメージ 自／相手 | 稼いだ徳 | 減った徳 | コバコ撃破 自／相手 | pushN | gankN | 引き継ぎ |',
+  '|---|---|---|---|---|---|---|---|---|---|---|---|---|'];
 const macros = [...new Set(games.map((m) => m.teams[side(m)].macro))];
 for (const mc of macros) {
   const gs = games.filter((m) => m.teams[side(m)].macro === mc);
@@ -24,10 +24,10 @@ for (const mc of macros) {
     ad('bMe', m.teams[t].bossDmg.player + m.teams[t].bossDmg.assist); ad('bOp', m.teams[1 - t].bossDmg.player + m.teams[1 - t].bossDmg.assist);
     ad('tg', sum(t, (c) => c.tokuGain)); ad('tl', sum(t, (c) => c.tokuLoss));
     ad('kbMe', m.events.filter((e: any) => e.type === 'koba' && e.team === t).length); ad('kbOp', m.events.filter((e: any) => e.type === 'koba' && e.team === 1 - t).length);
-    ad('push', m.teams[t].kd?.pushN ?? 0); ad('gank', m.teams[t].kd?.gankN ?? 0);
+    ad('push', m.teams[t].kd?.pushN ?? 0); ad('hand', m.teams[t].kd?.handN ?? 0); ad('gank', m.teams[t].kd?.gankN ?? 0);
   }
   const n = gs.length, ci = wilson(w, n), a = (k: string) => r1((S[k] ?? 0) / n);
-  out.push(`| ${mc} | ${n} | ${pct(w / n)} | ${pct(ci[0])}〜${pct(ci[1])} | ${a('kMe')}／${a('kOp')} | ${r2((S.kMe ?? 0) / Math.max(1, S.dMe ?? 0))} | ${a('bMe')}／${a('bOp')} | ${a('tg')} | ${a('tl')} | ${a('kbMe')}／${a('kbOp')} | ${mc === 'std' ? '-' : a('push')} | ${mc === 'std' ? '-' : a('gank')} |`);
+  out.push(`| ${mc} | ${n} | ${pct(w / n)} | ${pct(ci[0])}〜${pct(ci[1])} | ${a('kMe')}／${a('kOp')} | ${r2((S.kMe ?? 0) / Math.max(1, S.dMe ?? 0))} | ${a('bMe')}／${a('bOp')} | ${a('tg')} | ${a('tl')} | ${a('kbMe')}／${a('kbOp')} | ${mc === 'std' ? '-' : a('push')} | ${mc === 'std' ? '-' : a('gank')} | ${mc === 'std' ? '-' : a('hand')} |`);
 }
 
 // kbdef 系の陣営のキャラ別・4人組み合わせ別（対 kobako 勝率、出場数つき）

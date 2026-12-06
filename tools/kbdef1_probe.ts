@@ -1,5 +1,5 @@
 // kbdef1 調査: kbdef 対 kobako で、守り役を置いてもコバコ狩りを止められない理由を探る（作戦・挙動は変えない。部屋のメソッドを包んで記録するだけ）
-// 実行: npx tsx tools/kbdef1_probe.ts [--n 20]  → logs/kbdef1_probe.json と表（標準出力）。キャラの選び方は botai.ts --plan kbdef1 と同じ
+// 実行: npx tsx tools/kbdef1_probe.ts [--n 20] [--macro kbdef]  → logs/kbdef1_probe.json と表（標準出力）。キャラの選び方は botai.ts --plan kbdef1 と同じ
 import { randomInt } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { CONFIG as C } from '../src/shared/config';
@@ -8,7 +8,7 @@ import { kdInit } from '../src/server/bot';
 import { PICKABLE, CHARS } from '../src/shared/chars';
 import { roomAt } from '../src/server/commentary';
 
-const N = (() => { const i = process.argv.indexOf('--n'); return i > 0 ? Number(process.argv[i + 1]) : 20; })(), DT = 1 / C.TICK_HZ;
+const MAC = (() => { const i = process.argv.indexOf('--macro'); return i > 0 ? process.argv[i + 1] : 'kbdef'; })(), N = (() => { const i = process.argv.indexOf('--n'); return i > 0 ? Number(process.argv[i + 1]) : 20; })(), DT = 1 / C.TICK_HZ;
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const hyp = (a: any, b: any) => Math.hypot(a.x - b.x, a.y - b.y), r0 = (x: number) => Math.round(x);
 const NEAR = C.ATTACK_RANGE + C.PLAYER_RADIUS; // コバコに「着いた」＝近接が届く距離
@@ -25,7 +25,7 @@ async function match(seed: number, kdTeam: number) {
     r.setSimulationInterval = () => {}; r.lock = () => {}; r.unlock = () => {};
     Object.defineProperty(r, 'clients', { value: [] });
     r.onCreate(); r.notice = () => {};
-    r.macros = kdTeam === 0 ? ['kbdef', 'kobako'] : ['kobako', 'kbdef'];
+    r.macros = kdTeam === 0 ? [MAC, 'kobako'] : ['kobako', MAC];
     r.startMatch();
     { // botai.ts --plan kbdef1 と同じ選び方
       const TOP = ['zunko', 'mochiko', 'whitecul', 'aru', 'sayo', 'metan', 'kiritan'], rest = PICKABLE.filter((c) => !TOP.includes(c));
@@ -82,16 +82,18 @@ async function match(seed: number, kdTeam: number) {
 }
 
 GameRoom.logFile = ''; GameRoom.matchlogDir = ''; GameRoom.matchlogSource = 'bot';
-for (let i = 0; i < N; i++) await match(randomInt(2 ** 32), i % 2);
+// 公開サーバーに人間・観戦者がいる間は回さない（botai.ts と同じ。試合の前に見る）
+const busy = async () => { try { const s: any = await (await fetch(`http://localhost:${C.PORT}/status`, { signal: AbortSignal.timeout(3000) })).json(); return !!s.rooms?.some((r: any) => r.humans > 0 || r.spec > 0); } catch { return true; } };
+for (let i = 0; i < N; i++) { while (await busy()) await new Promise((r) => setTimeout(r, 60000)); await match(randomInt(2 ** 32), i % 2); }
 mkdirSync('logs', { recursive: true });
-writeFileSync('logs/kbdef1_probe.json', JSON.stringify({ kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
+writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
 
 // 表
 const cnt = (a: any[], f: (x: any) => string) => { const m: Record<string, number> = {}; for (const x of a) m[f(x)] = (m[f(x)] ?? 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}（${Math.round((v / a.length) * 100)}%）`).join('、'); };
 const pctT = (m: Record<string, number>) => { const s = Object.values(m).reduce((a, b) => a + b, 0); return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round((v / s) * 100)}%`).join('、'); };
 const avg = (a: number[]) => (a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : '-');
 const out: string[] = [];
-out.push(`試合 ${N}（kbdef 勝ち ${wins}）、コバコ撃破 ${kos.length}`);
+out.push(`${MAC} 試合 ${N}（${MAC} 勝ち ${wins}）、コバコ撃破 ${kos.length}`);
 out.push(`倒した陣営: ${cnt(kos, (k) => k.team)}`);
 out.push(`倒した役: ${cnt(kos, (k) => k.role)}`);
 out.push(`倒した Bot の通常攻撃: ${cnt(kos, (k) => (k.melee ? '近接' : '弾'))}`);

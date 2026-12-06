@@ -35,19 +35,28 @@ export function kdInit(room: GameRoom, t: number) {
   const v = C.BOT_KBDEF.variants[room.macros[t].split('+')[0]];
   if (!v) { room.kd[t] = null; return; }
   const g = [...room.players.values()].filter((q) => q.team === t && q.bot && !q.assist && !SKILLS[q.char]?.botRole).slice(0, v.guards).map((q) => q.id);
-  room.kd[t] = { guards: C.BOT_KOBAKO.spots.map((_, i) => g[i] ?? null), push: false, pushN: 0, gank: null, gankN: 0 };
+  room.kd[t] = { guards: C.BOT_KOBAKO.spots.map((_, i) => g[i] ?? null), push: false, pushN: 0, gank: null, gankN: 0, handN: 0 };
 }
 
-// マクロ kbdef: 攻め上がりと救援先を決める
+// マクロ kbdef: 守り役の引き継ぎ、攻め上がりと救援先を決める
 function kdUpdate(room: GameRoom, t: number) {
   const kd = room.kd[t], v = C.BOT_KBDEF.variants[room.macros[t].split('+')[0]];
   if (!kd || !v) return;
   const all = [...room.players.values()], K = C.BOT_KBDEF;
+  // 引き継ぎ（kbdef1 2回目）: 守り役が倒れた・パワーアップした（または空き）なら、持ち場に一番近い、生きていてパワーアップしていない守り役でない味方（botRole・アシスト除く）が継ぐ。いなければ空き
+  C.BOT_KOBAKO.spots.forEach((s, i) => {
+    const q = room.players.get(kd.guards[i] ?? '');
+    if (q && q.alive && !(q.ult && !q.ult.pending)) return;
+    const next = all.filter((u) => u.team === t && u.bot && !u.assist && u.alive && !u.ult && !kd.guards.includes(u.id) && !SKILLS[u.char]?.botRole).sort((a, b) => Math.hypot(a.x - s.x, a.y - s.y) - Math.hypot(b.x - s.x, b.y - s.y))[0];
+    if (!next && !q) return;
+    if (next) kd.handN++;
+    kd.guards[i] = next?.id ?? null;
+  });
   const power = (tm: number) => all.filter((q) => q.team === tm && q.alive).reduce((s, q) => s + (q.assist ? K.assistW[Math.min(q.tier, K.assistW.length - 1)] : 1), 0);
-  const adv = power(t) - power(1 - t), ult = all.some((q) => q.team === t && !q.assist && q.alive && q.ult && !q.ult.pending);
-  const mine = all.filter((q) => q.team === t && !q.assist);
-  if (!kd.push && (adv >= v.push || ult)) { kd.push = true; kd.pushN++; }
-  else if (kd.push && (v.wipe ? mine.every((q) => !q.alive) : adv < v.push && !ult)) kd.push = false;
+  const adv = power(t) - power(1 - t); // 全員の攻め上がりは戦力差だけ（パワーアップしたキャラは本人だけ攻め上がる。本人）
+  const mine = all.filter((q) => q.team === t && !q.assist && !kd.guards.includes(q.id));
+  if (!kd.push && adv >= v.push) { kd.push = true; kd.pushN++; }
+  else if (kd.push && (v.wipe ? mine.every((q) => !q.alive) : adv < v.push)) kd.push = false;
   // 救援先: 敵が近くに見える持ち場（コバコが倒れていれば復活地点に近い方）＞ 守り役が倒れている持ち場
   const obs = room.obstacles(), spots = C.BOT_KOBAKO.spots;
   const foeNear = (s: Pt) => all.some((e) => e.team !== t && !e.assist && e.alive && !room.effect(e, 'hidden') && Math.hypot(e.x - s.x, e.y - s.y) <= K.gankR && room.visibleTo(t, e.x, e.y, obs));
@@ -119,6 +128,9 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     if (room.now >= p.lowUntil) { p.lowFight = !!enemy && enemy.hp <= p.hp * (ph?.fleeRatio ?? C.BOT_FLEE_RATIO); p.lowUntil = room.now + C.BOT_FLEE_COMMIT; }
     if (!p.lowFight || !enemy) { const r = C.RECALL_ROOMS[p.team]; room.rec.bot(p, 'flee'); return go({ x: r.x + r.w / 2, y: r.y + r.h / 2 }, 'flee'); }
   }
+  // マクロ kbdef（kbdef1 2回目）: 守り役は持ち場から leash より離れたら、交戦・コバコ・荷物をやめて戻る（撤退後の食事中は除く）
+  const kd = room.kd[p.team], kv = C.BOT_KBDEF.variants[room.macros[p.team].split('+')[0]], gi = kd ? kd.guards.indexOf(p.id) : -1;
+  if (kv && gi >= 0 && !p.eating && dist(C.BOT_KOBAKO.spots[gi]) > C.BOT_KBDEF.leash) { room.rec.bot(p, 'kbguard'); return go(C.BOT_KOBAKO.spots[gi], 'kbguard'); }
   if (SKILLS[p.char]?.botPlan?.(room, p, obs)) return; // キャラ専用の動き（ユーレイちゃん: 指名手配の敵へ向かって撃ち、離れる）
   if (enemy) { room.rec.bot(p, 'fight'); return botFight(room, p, enemy, C.PLAYER_RADIUS, obs); }
   if (p.eating) { const f = best(room.items.filter((i) => i.kind === 'heal' && inRect(i.x, i.y, C.RECALL_ROOMS[p.team])), (i) => `item:${i.id}`); if (f) { room.rec.bot(p, 'eat'); return go(f, `item:${f.id}`); } }
@@ -144,21 +156,22 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   // 3. 見えている荷物を拾いに行く（触れると拾う）
   const box = best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
-  // マクロ kbdef（kbdef1）: 攻め上がり中でなければ、守り役は持ち場でコバコを追う／待つ（spawn: コバコが倒れている間は復活地点へ）。徳稼ぎは敵アシストの処理＞救援＞資材
-  const kd = room.kd[p.team], kv = C.BOT_KBDEF.variants[room.macros[p.team].split('+')[0]];
-  if (kd && kv && !kd.push && !SKILLS[p.char]?.botRole) {
-    const gi = kd.guards.indexOf(p.id);
+  // マクロ kbdef（kbdef1）: 守り役は常に持ち場でコバコを追う（持ち場から leash 以内）／待つ。徳稼ぎ（パワーアップ中を除く）は攻め上がり中でなければ敵アシストの処理＞救援＞資材
+  const ulting = !!p.ult && !p.ult.pending;
+  if (kd && kv && !SKILLS[p.char]?.botRole) {
     if (gi >= 0) {
       room.rec.bot(p, 'kbguard');
-      if (c && room.visibleTo(p.team, c.x, c.y, obs)) {
+      if (c && room.visibleTo(p.team, c.x, c.y, obs) && Math.hypot(c.x - C.BOT_KOBAKO.spots[gi].x, c.y - C.BOT_KOBAKO.spots[gi].y) <= C.BOT_KBDEF.leash) {
         p.goal = `c:${c.id}`;
         if (dist(c) <= C.ATTACK_RANGE + C.PLAYER_RADIUS - 4 && lineOfSight(p.x, p.y, c.x, c.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(c.y - p.y, c.x - p.x), true); }
         return room.botGoto(p, c, obs);
       }
-      const at = kv.spawn && !c ? room.courierSpawnAt().at : C.BOT_KOBAKO.spots[gi];
+      const at = C.BOT_KOBAKO.spots[gi];
       if (dist(at) > 24) return go(at, 'kbguard');
       return room.setInput(p.id, 0, 0);
     }
+  }
+  if (kd && kv && !kd.push && !ulting && !SKILLS[p.char]?.botRole) {
     const ea = enemyAssist(room, p);
     if (ea) { room.rec.bot(p, 'gank'); p.goal = `p:${ea.id}`; return botFight(room, p, ea, C.PLAYER_RADIUS, obs); }
     if (kd.gank) { room.rec.bot(p, 'gank'); if (dist(kd.gank) > 24) return go(kd.gank, 'gank'); return room.setInput(p.id, 0, 0); }
@@ -183,6 +196,7 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   if (role === 'counter') role = room.counterMode[p.team] === 'attack' ? 'raid' : 'guard'; // counter: 構えは守り、逆襲は攻め
   if (room.sc[p.team]?.abort) role = [...room.players.values()].filter((q) => q.team === p.team && !q.assist).indexOf(p) % 2 === 0 ? 'gather' : 'raid'; // soracannon をやめた後は std の役割
   if (allIn) role = 'raid';
+  else if (kd && kv && !!p.ult && !p.ult.pending) role = 'ultraid'; // kbdef: パワーアップしたキャラは本人だけ攻め上がる（本人）
   else if (kd?.push) role = 'raid'; // kbdef の攻め上がり
   else if (fl) {
     const pct = (t: number) => room.bosses[t].hp / C.BOSS_HP;
