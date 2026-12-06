@@ -178,26 +178,34 @@ for (const scenario of ['normal', 'stacked', 'chase', 'crossing'] as const) {
   r.recordHist(); assert.equal(r.rewound([t], 1.05).length, 0); assert.equal(r.rewound([t], 1.1).length, 1);
   console.log('PASS assist appearance');
 }
-// ビィの分身の接触（bii4・bii5。tune9b で消えた旧ビィの overload の検証の差し替え）: 最速の敵（さよの疾風乱舞×ロール×復帰後の加速）が tick 50/100/150ms の1歩で止まった分身をまたいでも、またぐ前後のどちらかで触れている（1歩 ≤ 接触の幅）
-const BII_SPEED = CHARS.bii.skill.speed; CHARS.bii.skill.speed = 0; // 分身は走らない（この検証の間だけ速さ0。下の catchup の後で戻す）
-const clone0 = (r: GameRoom) => { r.skill('a', 0); return r.ents.find((e) => e.kind === 'biiClone')!; };
+// ビィの接触: 双方の通常速度・重複加速、tick 50/100/150ms で交差を走査。すべて接触を取得。
 for (const dt of [.05, .1, .15]) {
-  const { r, a, b } = room(); a.char = 'bii'; b.char = 'sayo'; const e = clone0(r);
-  const step = CHARS.sayo.stat.speed * CHARS.sayo.skill.speed * 1.1 * 1.2 * dt, width = 2 * (CHARS.bii.skill.touch + C.BODY_BOX.w / 2); // 接触の幅: 分身の体の中心から touch ＋敵の体の半径の左右
-  Object.assign(b, { x: e.x - step / 2, y: e.y }); const hp0 = b.hp; r.updateEnts(dt);
-  assert.ok(b.hp < hp0, `dt ${dt}: またいだ所で当たらない`); assert.ok(step <= width);
-  console.log('PASS clone contact reproduction', { dtMs: dt * 1000, step: +step.toFixed(1), width });
+  const { r, a, b } = room(); a.char = b.char = 'bii';
+  for (const p of [a, b]) { p.boostUntil = Infinity; p.ult = { tier: 0, until: Infinity, pending: false }; r.skill(p.id); }
+  const step = r.speedOf(a) * dt, reach = C.PLAYER_RADIUS + CHARS.bii.skill.touch;
+  a.x = 1500 - step / 2; b.x = 1500 + step / 2;
+  r.updateEnts(0);
+  const e = r.ents.find((e) => e.kind === 'overload' && e.owner === a.id)!;
+  const before = e.marks.length;
+  r.beginContactTick(); a.x += step; b.x -= step; r.updateEnts(dt); r.finishContactTick();
+  const missed = before === 0 && e.marks.length === 0;
+  assert.equal(missed, false);
+  console.log('PASS contact reproduction', { dtMs: dt * 1000, speed: r.speedOf(a), relativeStep: step * 2, reach, missed });
 }
-// 50ms tick の catchup で2歩進んでも、分身に触れる
+// 50ms tick のcatchupによる2stepの交差でも接触を取得する。
 {
-  const { r, a, b } = room(); a.char = 'bii'; b.char = 'sayo'; const e = clone0(r);
-  b.inputs = Array.from({ length: C.NET_CATCHUP + 1 }, (_, seq) => ({ seq, dx: -1, dy: 0 }));
-  const step = r.speedOf(b) * C.NET_STEP * 2; Object.assign(b, { x: e.x + step / 2, y: e.y }); const hp0 = b.hp;
-  r.updatePlayers(C.NET_STEP); r.updateEnts(C.NET_STEP);
-  assert.ok(b.x < e.x); assert.ok(b.hp < hp0); assert.equal(r.measure!.client('b').catchup, 1);
-  console.log('PASS clone contact catchup reproduction', { tickMs: 50, steps: 2, step });
+  const { r, a, b } = room(); a.char = b.char = 'bii';
+  for (const p of [a, b]) {
+    p.boostUntil = Infinity;
+    p.ult = { tier: 0, until: Infinity, pending: false }; r.skill(p.id);
+    p.inputs = Array.from({ length: C.NET_CATCHUP + 1 }, (_, seq) => ({ seq, dx: p === a ? 1 : -1, dy: 0 }));
+  }
+  const step = r.speedOf(a) * C.NET_STEP * 2; a.x = 1500 - step / 2; b.x = 1500 + step / 2;
+  r.updateEnts(0); r.beginContactTick(); r.updatePlayers(C.NET_STEP); r.updateEnts(C.NET_STEP); r.finishContactTick();
+  const e = r.ents.find((e) => e.kind === 'overload' && e.owner === a.id)!;
+  assert.ok(a.x > b.x); assert.equal(e.marks.length, 1); assert.equal(r.measure!.client('a').catchup, 1);
+  console.log('PASS contact catchup reproduction', { tickMs: 50, steps: 2, relativeStep: step * 2, missed: false });
 }
-CHARS.bii.skill.speed = BII_SPEED;
 C.NET_MEASURE = false; { const { r } = room(); assert.equal(r.measure, null); } C.NET_MEASURE = true;
 const h = new Histogram(); for (let i = 0; i < 100000; i++) h.add(i); assert.equal(h.buckets.length, LIMITS.length + 1);
 console.log('ALL PASS netmeasure');

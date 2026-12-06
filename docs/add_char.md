@@ -85,8 +85,8 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 狙った敵を追う物は id（`thingId`）で持ち、毎tick `enemyThings` から引き直す（倒れた・対象にならない状態になったら外れる。client/skills/kiritan.ts のホーミング弾）
 - 描画: client/skills の `ents.<kind>` に `{ layer: 'ground' | 'fx', eye?(e), draw(g, e, time, 陣営色) }`（eye: 味方の場の物の視界の半径。サーバーの eye と同じ値）
 - 構え中（矢印を出している間）の本人だけの予告: client/skills の `aim(g, { me, a, walls, time })`（a: 矢印の向き、walls: moveWalls の前の壁。サーバーと同じ計算で出る所を描く。client/skills/bii.ts の分身の影）
-- スナップショットで送るのは id・kind・team・x・y・r・body・hp・a と `v`（描画用の値。技処理が `e.v` に入れる。今使っている技は無い。tune9b 前のビィの予約の位置で使っていた）。大きさは `r` を描画に使う（花丸パンチのタメのレベル）
-- ドットの画像を ent で描くときは `draw` の中で `g.scene.add.image` を作って id で持ち、client/skills の `frame` で見えなくなったものを消す（client/skills/bii.ts の分身）
+- スナップショットで送るのは id・kind・team・x・y・r・body・hp・a と `v`（描画用の値。技処理が `e.v` に入れる。ビィの予約の位置で使う）。大きさは `r` を描画に使う（花丸パンチのタメのレベル）
+- ドットの画像を ent で描くときは `draw` の中で `g.scene.add.image` を作って id で持ち、client/skills の `frame` で見えなくなったものを消す（client/skills/bii.ts の残像）
 
 ## 技が共通処理に影響するとき（chars3 で足したもの）
 - 大将の拠点移動を止める: `Boss.holdUntil` に時刻を入れると、その時刻まで拠点移動（予告・無敵）を始めない（そらのビーム）
