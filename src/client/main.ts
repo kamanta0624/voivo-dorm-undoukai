@@ -985,8 +985,10 @@ export class GameScene extends Phaser.Scene {
   // 通常攻撃のエフェクト: 近接の斬撃（攻撃者の向き・射程・角度）と、当たった側の汗
   aaFx(f: any) {
     if (f.kind === 'slash') {
-      const sp = this.add.image(f.x, f.y - 8, this.slashTex(f.arc)).setRotation(f.a - 0.4).setScale(f.r / SLASH_R).setDepth(21);
-      this.tweens.add({ targets: sp, rotation: f.a + 0.2, alpha: 0, duration: C.SLASH_MS, ease: 'Quad.easeOut', onComplete: () => sp.destroy() });
+      const far = f.cx !== undefined, R = far ? C.ATTACK_RANGE : f.r; // 円の近接（area）: 近接と同じ大きさの斬撃を、刃が円の中心に来る所に出す（ビィの爪の衝撃波。tune_hb2）
+      const a = far ? Math.atan2(f.cy - f.y, f.cx - f.x) : f.a, ox = far ? f.cx - Math.cos(a) * R : f.x, oy = far ? f.cy - Math.sin(a) * R : f.y;
+      const sp = this.add.image(ox, oy - 8, this.slashTex(f.arc)).setRotation(a - 0.4).setScale(R / SLASH_R).setDepth(21);
+      this.tweens.add({ targets: sp, rotation: a + 0.2, alpha: 0, duration: C.SLASH_MS, ease: 'Quad.easeOut', onComplete: () => sp.destroy() });
     } else {
       const sp = this.add.image(f.x + 9, f.y - 30, 'sweat').setDepth(21);
       this.sweatFx.push({ target: f.target, sp, born: this.time.now });

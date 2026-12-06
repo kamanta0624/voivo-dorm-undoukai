@@ -160,7 +160,7 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
   for (const ch of PICKABLE) {
     const [hp, atk, sp, vis] = TABLE[ch];
     const { r, A } = mk(ch, 'sayo');
-    const t = mk(ch, 'kiritan'); t.B.hp = 9999; t.A.tgt = null; const h0 = t.B.hp; t.r.attack('a'); for (let i = 0; i < 10; i++) t.r.updateShots(0.05); // 対象なし＝遠い扱い（ずん子・きりたんは遠距離）。相手はロールなし（被ダメ軽減なし）
+    const t = mk(ch, 'kiritan'); t.B.hp = 9999; t.A.tgt = CHARS[ch].aa[0].area ? { k: 'p', o: t.B, x: t.B.x, y: t.B.y, r: C.PLAYER_RADIUS } : null /* 円の近接（area）は狙った敵の足元（tune_hb2） */; const h0 = t.B.hp; t.r.attack('a'); for (let i = 0; i < 10; i++) t.r.updateShots(0.05); // 対象なし＝遠い扱い（ずん子・きりたんは遠距離）。相手はロールなし（被ダメ軽減なし）
     const m = aaMode(ch, null), st = charStats(ch);
     const hit = Math.round(atk * m.dmg * C.DAMAGE_MULT), dealt = h0 - t.B.hp;
     const stOk = st.hp === step(hp, STAT_STEPS.hp) && st.speed === step(sp, STAT_STEPS.speed) && st.aa.every((x, i) => x.atk === step((atk * CHARS[ch].aa[i].dmg) / CHARS[ch].aa[i].cd, STAT_STEPS.atk));
@@ -1550,8 +1550,9 @@ console.log('--- 猫使ビィ（オーバードライブ。tune_hb1 で tune9b �
   const s0 = mk('bii', 'metan'); const sp0 = s0.r.speedOf(s0.A); s0.r.skill('a');
   const sp1 = s0.r.speedOf(s0.A); s0.A.cooldownUntil = 0; s0.r.attack('a', 0);
   ok(`発動で${B.dur}秒、移動×${B.speed}・通常攻撃しない`, Math.abs(sp1 / sp0 - B.speed) < 1e-9 && s0.A.cooldownUntil === 0, { sp0, sp1 });
-  { const q = mk('bii', 'metan'); Object.assign(q.B, { x: 1552 + 120 }); q.A.tgt = null; q.r.attack('a', 0); const sh = q.r.shots.length; const q2 = mk('bii', 'metan'); Object.assign(q2.B, { x: 1552 + 120 }); q2.r.skill('a'); q2.A.cooldownUntil = 0; q2.r.attack('a', 0);
-    ok('通常攻撃は中距離の弾（あいえるたんと同じ。射程150・間隔1秒・1倍。tune_hb2）、オーバードライブ中は撃たない', aaMode('bii', null).kind === 'shot' && aaMode('bii', null).range === 150 && sh === 1 && q2.r.shots.length === 0, { sh, sh2: q2.r.shots.length }); }
+  { const q = mk('bii', 'metan'); Object.assign(q.B, { x: 1552 + 120, hp: 9999 }); q.A.tgt = { k: 'p', o: q.B, x: q.B.x, y: q.B.y, r: C.PLAYER_RADIUS }; q.r.attack('a', 0); const f = q.r.fx.find((x: any) => x.kind === 'slash');
+    const q2 = mk('bii', 'metan'); Object.assign(q2.B, { x: 1552 + 120, hp: 9999 }); q2.r.skill('a'); q2.A.cooldownUntil = 0; q2.r.attack('a', 0);
+    ok('通常攻撃は爪の衝撃波（近接の斬撃を、射程150の狙った敵の足元の直径40の円に。間隔1秒・1倍。tune_hb2）、オーバードライブ中は出さない', aaMode('bii', null).kind === 'melee' && aaMode('bii', null).range === 150 && 9999 - q.B.hp === Math.round(charAtk('bii') * C.DAMAGE_MULT) && q.r.shots.length === 0 && f?.cx === 1552 + 120 && f.cr === 20 && !f.color && q2.B.hp === 9999, { d: 9999 - q.B.hp, f }); }
   s0.A.bot = true; s0.A.dx = 1; s0.A.dy = 0; Object.assign(s0.B, { x: -999, y: -999, alive: false, respawnAt: 1e9 }); // 1人で右へ走る
   const counts: number[] = []; for (let i = 0; i < 20; i++) { run(s0, 0.05); counts.push(ents(s0.r, 'biiDecoy').length); }
   const ds = ents(s0.r, 'biiDecoy'), gaps = ds.slice(1).map((d: any, i: number) => +(d.x - ds[i].x).toFixed(1));
