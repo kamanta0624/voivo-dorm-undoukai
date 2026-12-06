@@ -26,7 +26,7 @@ const T = C.TILE;
 const withE2e = <X>(f: () => X): X => { const s0 = process.env.E2E_HOOKS; process.env.E2E_HOOKS = '1'; try { return f(); } finally { if (s0 === undefined) delete process.env.E2E_HOOKS; else process.env.E2E_HOOKS = s0; } };
 
 // 吹雪は予告（role1）の後に出る: 予告の秒数だけ進めて出す（結果画面は ended）
-const blz = (r: any) => { r.now += WB_WARN; for (const p of r.players.values()) if (p.char === 'whitecul') (r.phase === 'ended' ? SKILLS.whitecul.ended : SKILLS.whitecul.tick)!(r, p, 0.05); };
+const blz = (r: any) => { r.now += WB_WARN; r.updateEnts(0.05); }; // 吹雪の予告を明けさせる（予告は場の物。role1）
 function mk(a: string, b?: string) {
   const r: any = new (GameRoom as any)();
   r.setSimulationInterval = () => {}; r.lock = () => {}; r.unlock = () => {};
@@ -2955,12 +2955,12 @@ console.log('--- role1（花丸のハンマー・吹雪の予告・きりたん�
   ok('花丸: 円にかかる壊せる壁を1段階進め、徳は1回だけ下がる', z.r.wallStage(90, 24) === 1 && Math.abs(z.r.teams[0].toku - (t0 + 2 * C.TOKU.hit + C.TOKU.wall)) < 1e-9, { stage: z.r.wallStage(90, 24), toku: z.r.teams[0].toku - t0 });
 }
 {
-  // 吹雪の予告: 予告の間はダメージなし。範囲は予告した時の場所・向きのまま（予告の間に動いても）。予告の間に倒されたら出ない
+  // 吹雪の予告: 予告の間はダメージなし。範囲は予告した時の場所・向きのまま（予告の間に動いても）。予告の間に倒されても出る
   const z = mk('whitecul', 'sayo'); Object.assign(z.B, { x: 1552 + 100, y: 900, hp: 9999 }); z.A.face = 0; z.A.tgt = null; z.r.skill('a');
-  const warn = z.r.fx.some((f: any) => f.color === 'blizzardWarn'), h0 = z.B.hp; z.A.y += 200; z.r.now += WB_WARN - 0.05; SKILLS.whitecul.tick!(z.r, z.A, 0.05); const h1 = z.B.hp; z.r.now += 0.05; SKILLS.whitecul.tick!(z.r, z.A, 0.05);
+  const warn = z.r.fx.some((f: any) => f.color === 'blizzardWarn'), h0 = z.B.hp; z.A.y += 200; z.r.now += WB_WARN - 0.05; z.r.updateEnts(0.05); const h1 = z.B.hp; z.r.now += 0.05; z.r.updateEnts(0.05);
   ok(`吹雪: ${WB_WARN.toFixed(3)}秒（そらの発射の遅れの最短）の予告の後に出る。範囲は予告した時の場所のまま（WhiteCUL が動いても）`, warn && Math.abs(WB_WARN - CHARS.sora.skill.delay[1]) < 1e-12 && h0 === 9999 && h1 === 9999 && z.B.hp === 9999 - Math.round(CHARS.whitecul.skill.dmg * C.DAMAGE_MULT), { h0, h1, h2: z.B.hp });
-  const k = mk('whitecul', 'sayo'); Object.assign(k.B, { x: 1552 + 100, y: 900, hp: 9999 }); k.A.face = 0; k.A.tgt = null; k.r.skill('a'); k.r.now += 0.1; k.r.damagePlayer(k.A, 9999, 'b'); k.A.alive = true; k.A.koAt = k.r.now; blz(k.r);
-  ok('吹雪: 予告の間に倒されたら出ない', k.B.hp === 9999);
+  const k = mk('whitecul', 'sayo'); Object.assign(k.B, { x: 1552 + 100, y: 900, hp: 9999 }); k.A.face = 0; k.A.tgt = null; k.r.skill('a'); k.r.now += 0.1; k.r.damagePlayer(k.A, 9999, 'b'); const dead = !k.A.alive; blz(k.r);
+  ok('吹雪: 予告の間に WhiteCUL が倒されても出る', dead && k.B.hp === 9999 - Math.round(CHARS.whitecul.skill.dmg * C.DAMAGE_MULT), { dead, hp: k.B.hp });
 }
 {
   // きりたん砲: 撃った時の相手を毎秒120°まで曲がって追う。1発22
