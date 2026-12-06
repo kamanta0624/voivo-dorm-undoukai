@@ -15,7 +15,7 @@ const NEAR = C.ATTACK_RANGE + C.PLAYER_RADIUS; // コバコに「着いた」＝
 const AT_POST = 100; // 持ち場にいるとみなす距離
 const melee = (ch: string) => (CHARS as any)[ch]?.aa?.[0]?.kind !== 'shot';
 
-const steals: Record<string, number> = {}, tokuRaw: Record<string, number> = {}, tokuEff: Record<string, number> = {}, assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
+const escKo = { n: 0, withEsc: 0 }, amb = { kills: 0, deaths: 0 }, steals: Record<string, number> = {}, tokuRaw: Record<string, number> = {}, tokuEff: Record<string, number> = {}, assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
 let pushT = 0, playT = 0, wins = 0;
 
 async function match(seed: number, kdTeam: number) {
@@ -35,7 +35,7 @@ async function match(seed: number, kdTeam: number) {
       kdInit(r, kdTeam);
     }
     const kbT = 1 - kdTeam, P = (id: string | null) => (id ? r.players.get(id) : null);
-    const guards = () => r.kd[kdTeam].guards as (string | null)[], hunters = () => r.kb[kbT].hunters as (string | null)[];
+    const guards = () => (r.kd[kdTeam]?.guards ?? r.ke[kdTeam]?.esc ?? []) as (string | null)[], pushOn = () => !!(r.kd[kdTeam]?.push ?? r.tr[kdTeam]?.on), hunters = () => r.kb[kbT].hunters as (string | null)[];
     const roleOf = (q: any) => !q || q.assist ? 'assist' : q.team === kdTeam ? (guards().includes(q.id) ? 'guard' : 'kdOther') : (hunters().includes(q.id) ? 'hunter' : 'kbOther');
     const state = (q: any) => (!q ? 'none' : !q.alive ? 'dead' : r.rec.botState.get(q.id) ?? '?');
     const snap = (q: any, i: number, c: any, team: number) => q ? { char: q.char, alive: q.alive, state: state(q), post: r0(hyp(q, C.BOT_KOBAKO.spots[i])), toC: c ? r0(hyp(q, c)) : null, seesC: c ? r.visibleTo(team, c.x, c.y, r.obstacles()) : null } : null;
@@ -45,15 +45,15 @@ async function match(seed: number, kdTeam: number) {
     r.spawnCourier = () => {
       sp(); const c = r.couriers[0], end = r.courierSpawnAt().end;
       const nearest = (ids: (string | null)[]) => Math.min(...ids.map(P).filter((q: any) => q?.alive).map((q: any) => hyp(q, c)), Infinity);
-      spawn = { t: r.now, spot: end ? 'smoking' : 'entrance', guardD: r0(nearest(guards())), hunterD: r0(nearest(hunters())), guardAt: null as number | null, hunterAt: null as number | null, g: snap(P(guards()[end ? 1 : 0]), end ? 1 : 0, c, kdTeam), h: snap(P(hunters()[end ? 1 : 0]), end ? 1 : 0, c, kbT), push: r.kd[kdTeam].push };
+      spawn = { t: r.now, spot: end ? 'smoking' : 'entrance', guardD: r0(nearest(guards())), hunterD: r0(nearest(hunters())), guardAt: null as number | null, hunterAt: null as number | null, g: snap(P(guards()[end ? 1 : 0]), end ? 1 : 0, c, kdTeam), h: snap(P(hunters()[end ? 1 : 0]), end ? 1 : 0, c, kbT), push: pushOn() };
       spawns.push(spawn);
     };
     const rc = r.rec.courier.bind(r.rec); r.rec.courier = (room: any, p: any) => { killer = p; rc(room, p); };
     const ko = r.koCourier.bind(r);
     r.koCourier = (c: any, team: number) => {
       if (r.couriers.includes(c)) {
-        const kd = r.kd[kdTeam];
-        kos.push({ seed, t: r0(r.now), team: team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(killer), char: killer?.char, melee: melee(killer?.char), room: roomAt(c.x, c.y), since: spawn ? Math.round((r.now - spawn.t) * 10) / 10 : null, spawnSpot: spawn?.spot ?? 'start', push: kd.push,
+        if (team !== kdTeam && r.ke[kdTeam]) { escKo.n++; if (guards().some((id) => { const q = P(id); return q?.alive && hyp(q, c) <= C.BOT_KBESC.threat; })) escKo.withEsc++; }
+        kos.push({ seed, t: r0(r.now), team: team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(killer), char: killer?.char, melee: melee(killer?.char), room: roomAt(c.x, c.y), since: spawn ? Math.round((r.now - spawn.t) * 10) / 10 : null, spawnSpot: spawn?.spot ?? 'start', push: pushOn(),
           guards: guards().map((id, i) => snap(P(id), i, c, kdTeam)), hunters: hunters().map((id, i) => snap(P(id), i, c, kbT)) });
       }
       const n0 = r.items.length; ko(c, team); if (r.items.length > n0) dropBy.set(r.items[r.items.length - 1].id, team);
@@ -68,7 +68,8 @@ async function match(seed: number, kdTeam: number) {
     const rb = r.rec.boss.bind(r.rec); r.rec.boss = (room: any, p: any, dmg: number) => { const k = `${p.team === kdTeam ? 'kbdef' : 'kobako'}:${p.assist ? 'アシスト' : p.ult && !p.ult.pending ? 'パワーアップ中のキャラ' : 'キャラ'}`; bossD[k] = (bossD[k] ?? 0) + dmg; rb(room, p, dmg); };
     const rk = r.rec.ko.bind(r.rec);
     r.rec.ko = (room: any, v: any, k: any) => {
-      const a = roleOf(v), b = roleOf(k);
+      const a = roleOf(v), b = roleOf(k), inAmb = (q: any) => !!q && !!r.ke[kdTeam] && !r.couriers.length && r.ke[kdTeam].amb.some((g: string[]) => g.includes(q.id));
+      if (inAmb(k) && v.team !== kdTeam) amb.kills++; if (inAmb(v) && k?.team !== kdTeam) amb.deaths++;
       if ((a === 'guard' && b === 'hunter') || (a === 'hunter' && b === 'guard')) duels.push({ winner: b, wChar: k.char, lChar: v.char, room: roomAt(v.x, v.y) });
       rk(room, v, k);
     };
@@ -81,7 +82,7 @@ async function match(seed: number, kdTeam: number) {
         if (Math.abs(dr) > 1e-9 || Math.abs(de) > 1e-9) { const key = `${tm(t)}:その他（反省・スロット）`; tokuRaw[key] = (tokuRaw[key] ?? 0) + dr; tokuEff[key] = (tokuEff[key] ?? 0) + de; }
       });
       if (r.phase !== 'playing') continue;
-      playT += DT; if (r.kd[kdTeam].push) pushT += DT;
+      playT += DT; if (pushOn()) pushT += DT;
       const c = r.couriers[0];
       if (c && spawn && r.now - spawn.t < 30) {
         if (spawn.guardAt === null && guards().map(P).some((q: any) => q?.alive && hyp(q, c) <= NEAR)) spawn.guardAt = Math.round((r.now - spawn.t) * 10) / 10;
@@ -99,7 +100,7 @@ GameRoom.logFile = ''; GameRoom.matchlogDir = ''; GameRoom.matchlogSource = 'bot
 const busy = async () => { try { const s: any = await (await fetch(`http://localhost:${C.PORT}/status`, { signal: AbortSignal.timeout(3000) })).json(); return !!s.rooms?.some((r: any) => r.humans > 0 || r.spec > 0); } catch { return true; } };
 for (let i = 0; i < N; i++) { while (await busy()) await new Promise((r) => setTimeout(r, 60000)); await match(randomInt(2 ** 32), i % 2); }
 mkdirSync('logs', { recursive: true });
-writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ steals, tokuRaw, tokuEff, assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
+writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ escKo, amb, steals, tokuRaw, tokuEff, assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
 
 // 表
 const cnt = (a: any[], f: (x: any) => string) => { const m: Record<string, number> = {}; for (const x of a) m[f(x)] = (m[f(x)] ?? 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}（${Math.round((v / a.length) * 100)}%）`).join('、'); };
@@ -120,6 +121,8 @@ for (const [nm, a] of [['守り役', gs], ['狩り役', hs]] as const) for (cons
 out.push(`倒した瞬間に kbdef が攻め上がり中: ${kos.filter((k) => k.push).length}/${kos.length}。試合時間のうち攻め上がり中 ${Math.round((pushT / playT) * 100)}%`);
 out.push(`守り役の時間の内訳（持ち場100px以内＝atPost、それ以外は Bot の状態）: ${pctT(away)}`);
 out.push(`狩り役の時間の内訳: ${pctT(awayH)}`);
+if (escKo.n) out.push(`護衛: kobako が倒したコバコ ${escKo.n}回のうち、護衛がコバコの近く（${C.BOT_KBESC.threat}px以内）に生きていた ${escKo.withEsc}回（${Math.round((escKo.withEsc / escKo.n) * 100)}%）`);
+out.push(`待ち伏せ組（コバコが倒れている間）: 敵の撃破 1試合 ${(amb.kills / N).toFixed(2)}、倒された ${(amb.deaths / N).toFixed(2)}`);
 out.push(`荷物の横取り（相手が倒したコバコの荷物を拾った、1試合平均）: kbdef ${((steals.kbdef ?? 0) / N).toFixed(2)}、kobako ${((steals.kobako ?? 0) / N).toFixed(2)}`);
 out.push(`荷物を拾った陣営: ${cnt(picks, (p) => p.team)}。役: ${cnt(picks, (p) => p.role)}`);
 for (const tm of ['kbdef', 'kobako']) {
