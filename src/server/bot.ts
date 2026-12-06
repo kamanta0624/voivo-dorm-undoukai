@@ -293,7 +293,7 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
       if (dist(c) <= C.ATTACK_RANGE + C.PLAYER_RADIUS - 4 && lineOfSight(p.x, p.y, c.x, c.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(c.y - p.y, c.x - p.x), true); }
       return room.botGoto(p, c, obs);
     }
-    const at = anti ? room.courierSpawnAt().at : C.BOT_KOBAKO.spots[spot];
+    const at = anti || fl.includes('p') ? room.courierSpawnAt().at : C.BOT_KOBAKO.spots[spot]; // 層 p（kobako+p。botloop のルール改良 r1）: 狩り役2人とも次の出現場所で待つ（持ち場1人ずつでなく2人組で守り役に数的有利を作る）
     if (dist(at) > 24) return go(at, st);
     return room.setInput(p.id, 0, 0);
   }

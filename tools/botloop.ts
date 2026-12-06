@@ -40,7 +40,10 @@ const SPACE: Record<string, P[]> = {
 };
 const SIDES = Object.keys(SPACE); // 交互に改良する側
 type Set_ = Record<string, number>;
-type Champ = { sides: Record<string, Set_>; past: Record<string, Set_[]>; cycle: number };
+type Champ = { sides: Record<string, Set_>; past: Record<string, Set_[]>; cycle: number; macro?: Record<string, string> };
+// ルール（コード）の改良案: logs/botloop/rules.json の [{ side, macro, note }]。その側の番が来たら数値の候補より先に、作戦名 macro（例 kobako+p）を同じ基準で評価する。採用ならその側の作戦を差し替え
+const RULES = `${DIR}/rules.json`;
+const mcOf = (champ: Champ, side: string) => champ.macro?.[side] ?? side;
 
 const ref = (path: string): [any, string] => { const k = path.split('.'); let o: any = C; for (const x of k.slice(0, -1)) o = o[x]; return [o, k[k.length - 1]]; };
 const base = (path: string) => { const [o, k] = ref(path); return o[k] as number; };
@@ -89,7 +92,7 @@ async function match(seed: number, macros: string[], sets: Set_[], rec: boolean)
     r.macros = [...macros];
     r.startMatch();
     // kobako でない陣営のキャラは勝率上位7から。3試合に1試合は上位外を1〜2人混ぜる（tools/botai.ts の kbdef1 と同じ）
-    for (const [t, mc] of macros.entries()) if (mc !== 'kobako') {
+    for (const [t, mc] of macros.entries()) if (mc.split('+')[0] !== 'kobako') {
       const TOP = ['zunko', 'mochiko', 'whitecul', 'aru', 'sayo', 'metan', 'kiritan'], rest = PICKABLE.filter((c) => !TOP.includes(c));
       const draw = (a: string[], k: number) => { const b = [...a], o: string[] = []; while (o.length < k && b.length) o.push(b.splice(Math.floor(Math.random() * b.length), 1)[0]); return o; };
       const mix = Math.random() < 1 / 3 ? 1 + Math.floor(Math.random() * 2) : 0;
@@ -110,23 +113,23 @@ async function match(seed: number, macros: string[], sets: Set_[], rec: boolean)
 
 // 対の評価: 種ごとに「候補 対 相手」と「今のチャンピオン 対 相手」を同じ種・同じ陣営・同じ相手で。陣営は種で交互、相手は5試合に1試合 std・1試合 相手側の過去のチャンピオン
 let games = 0, gameSec = 0;
-async function pairs(n: number, side: string, cand: Set_, champ: Champ, rec: boolean) {
+async function pairs(n: number, side: string, cand: Set_, champ: Champ, rec: boolean, candMc = mcOf(champ, side)) {
   const d: number[] = [], sc: number[][] = [];
   const opp = SIDES.find((s) => s !== side)!;
   for (let i = 0; i < n; i++) {
     const seed = randomInt(2 ** 32), me = i % 2, k = seed % 5, past = champ.past[opp] ?? [];
-    const [om, os] = k === 0 ? ['std', {}] : k === 1 && past.length ? [opp, past[seed % past.length]] : [opp, champ.sides[opp]];
-    const one = async (s: Set_, rc: boolean) => {
+    const [om, os] = k === 0 ? ['std', {}] : k === 1 && past.length ? [mcOf(champ, opp), past[seed % past.length]] : [mcOf(champ, opp), champ.sides[opp]];
+    const one = async (s: Set_, rc: boolean, mc: string) => {
       for (;;) {
         await waitFree();
-        const ms = me ? [om, side] : [side, om], ss = me ? [os, s] : [s, os], t = performance.now();
+        const ms = me ? [om, mc] : [mc, om], ss = me ? [os, s] : [s, os], t = performance.now();
         const w = await match(seed, ms, ss, rc);
         if (w === null) { log('人が来たので試合を捨てた'); continue; }
         games++; gameSec += (performance.now() - t) / 1000;
         return w === me ? 1 : w === 2 ? 0.5 : 0;
       }
     };
-    const a = await one(cand, false), b = await one(champ.sides[side], rec);
+    const a = await one(cand, false, candMc), b = await one(champ.sides[side], rec, mcOf(champ, side));
     d.push(a - b); sc.push([a, b]);
   }
   const m = d.reduce((x, y) => x + y, 0) / n, sd = Math.sqrt(d.reduce((x, y) => x + (y - m) ** 2, 0) / Math.max(1, n - 1));
@@ -154,7 +157,7 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`, pt = (x: number) => `${x 
 function daily(champ: Champ, hist: any[]) {
   const days = [...new Set(hist.map((h) => h.at.slice(0, 10)))].sort().reverse();
   const o = ['# Bot 自動改良ループの毎日のまとめ（tools/botloop.ts が毎周書き直す）', '', `更新 ${new Date().toISOString()}。周 ${champ.cycle}。予選 ${PRE} 対で差 +5pt 以上 → 本選 ${MAIN} 対で差の95%区間の下限 > 0 なら採用`, '', '## 今のチャンピオン（既定値からの変更だけ）', ''];
-  for (const s of SIDES) o.push(`- ${s}: ${Object.entries(champ.sides[s]).map(([k, v]) => `${k}=${v}（既定 ${base(k)}）`).join('、') || '既定値のまま'}`);
+  for (const s of SIDES) o.push(`- ${s}（作戦 ${mcOf(champ, s)}）: ${Object.entries(champ.sides[s]).map(([k, v]) => `${k}=${v}（既定 ${base(k)}）`).join('、') || '既定値のまま'}`);
   for (const day of days) {
     const hs = hist.filter((h) => h.at.startsWith(day));
     o.push('', `## ${day}（${hs.length}周）`, '', '| 周 | 側 | 数値 | 変更 | 予選 候補／今 | 本選 候補／今 | 差の95%区間 | 結果 | 1試合の秒 |', '|---|---|---|---|---|---|---|---|---|');
@@ -184,18 +187,21 @@ GameRoom.logFile = ''; GameRoom.matchlogSource = 'bot';
 const champ: Champ = existsSync(CHAMP) ? JSON.parse(readFileSync(CHAMP, 'utf8')) : { sides: Object.fromEntries(SIDES.map((s) => [s, {}])), past: Object.fromEntries(SIDES.map((s) => [s, []])), cycle: 0 };
 log(`始める: 周 ${champ.cycle} から、予選 ${PRE} 対・本選 ${MAIN} 対`);
 for (let c = 0; c < CYCLES; c++) {
-  const hist = readHist(), side = SIDES[champ.cycle % SIDES.length], cand = candidate(side, champ, hist);
+  const hist = readHist(), side = SIDES[champ.cycle % SIDES.length], rules: any[] = existsSync(RULES) ? JSON.parse(readFileSync(RULES, 'utf8')) : [];
+  const ri = rules.findIndex((r) => r.side === side), rule = ri >= 0 ? rules.splice(ri, 1)[0] : null;
+  const cand = rule ? { path: `作戦:${rule.note}`, from: mcOf(champ, side) as any, to: rule.macro } : candidate(side, champ, hist);
+  if (rule) writeFileSync(RULES, JSON.stringify(rules, null, 1));
   champ.cycle++;
   if (!cand) { log(`${side}: 候補なし（試し尽くした）`); writeFileSync(CHAMP, JSON.stringify(champ, null, 1)); continue; }
   const t0 = Date.now(), g0 = games, s0 = gameSec, champKey = JSON.stringify(champ.sides[side]);
-  const set = { ...champ.sides[side], [cand.path]: cand.to };
+  const set = rule ? { ...champ.sides[side] } : { ...champ.sides[side], [cand.path]: cand.to }, candMc = rule ? rule.macro : mcOf(champ, side);
   log(`周 ${champ.cycle}: ${side} の ${cand.path} ${cand.from}→${cand.to}`);
-  const pre = await pairs(PRE, side, set, champ, true);
+  const pre = await pairs(PRE, side, set, champ, true, candMc);
   log(`  予選 候補 ${pct(pre.cand)} 今 ${pct(pre.champ)} 差 ${pt(pre.diff)}`);
-  const main = pre.diff >= PROMISE ? await pairs(MAIN, side, set, champ, true) : null;
+  const main = pre.diff >= PROMISE ? await pairs(MAIN, side, set, champ, true, candMc) : null;
   if (main) log(`  本選 候補 ${pct(main.cand)} 今 ${pct(main.champ)} 差 ${pt(main.diff)}（${pt(main.lo)}〜${pt(main.hi)}）`);
   const adopted = !!main && main.lo > 0;
-  if (adopted) { (champ.past[side] ??= []).push(champ.sides[side]); champ.sides[side] = Object.fromEntries(Object.entries(set).filter(([k, v]) => v !== base(k))); }
+  if (adopted) { (champ.past[side] ??= []).push(champ.sides[side]); champ.sides[side] = Object.fromEntries(Object.entries(set).filter(([k, v]) => v !== base(k))); if (rule) (champ.macro ??= {})[side] = rule.macro; }
   const h = { at: new Date().toISOString(), cycle: champ.cycle, side, ...cand, champKey, pre, main, adopted, sec: Math.round((Date.now() - t0) / 1000), games: games - g0, secPerGame: games > g0 ? Math.round(((gameSec - s0) / (games - g0)) * 10) / 10 : null, therm: therm() };
   appendFileSync(HIST, JSON.stringify(h) + '\n');
   writeFileSync(CHAMP, JSON.stringify(champ, null, 1));
