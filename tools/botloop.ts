@@ -4,7 +4,7 @@
 // 記録: logs/botloop/history.jsonl（1周1行）、run.log（標準出力）、m/（チャンピオン側の試合の記録部の jsonl。7日で消す）、docs/botloop_daily.md（毎周書き直す）
 // 止まる: 公開サーバーに人・観戦者／e2e（試合を捨てて空くまで待ち、続きから）、公開側の botsim の最中。ゲームの仕様は変えない（Bot の数値だけ。src/server/bot.ts の teamPatch で陣営ごとに差し替え）
 // 実行: caffeinate -i nohup nice -n 10 npx tsx tools/botloop.ts >> logs/botloop/run.log 2>&1 &（--cycles N: N周で終わる、--pre・--main: 対の数）
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { setPriority, homedir } from 'node:os';
@@ -171,7 +171,7 @@ function daily(champ: Champ, hist: any[]) {
 
 function commit(msg: string) {
   for (let i = 0; i < 5; i++) {
-    try { execSync(`git add -f ${CHAMP} && git add ${DAILY} && git commit -q -m ${JSON.stringify(msg + '\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>')} -- ${CHAMP} ${DAILY}`, { stdio: 'pipe' }); return; }
+    try { execSync(`git add -f ${CHAMP} && git add ${DAILY}`, { stdio: 'pipe' }); execFileSync('git', ['commit', '-q', '-m', `${msg}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, '--', CHAMP, DAILY], { stdio: 'pipe' }); return; }
     catch (e: any) { if (!String(e.stderr ?? e).includes('index.lock')) { log(`コミットできない: ${String(e.stderr ?? e).slice(0, 200)}`); return; } execSync('sleep 3'); }
   }
 }
