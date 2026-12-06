@@ -20,9 +20,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Side = { phys: string; macro: string };
 const S = (phys: string, macro: string): Side => ({ phys, macro });
 // 全部を今の本番（中・std）と戦わせる（総当たりはしない。本人）。物理はすべて中
-const KBDEF = ['kbdef', 'kbdefw', 'kbdefs', 'kbdef2']; // kbdef1: コバコ狩り対策の行動案（CONFIG.BOT_KBDEF.variants）
+const KBDEF = ['kbdef', 'kbdefw', 'kbdefs', 'kbdef2'], ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null; // kbdef1: コバコ狩り対策の行動案（CONFIG.BOT_KBDEF.variants）
 const VS: [string, string][] = PLANNAME === 'kbdef1' // kbdef1: 行動案と基準の std を kobako（コバコ狩り）と戦わせる
-  ? [...KBDEF, 'std'].map((m): [string, string] => [m, 'kobako'])
+  ? [...KBDEF, 'std'].filter((m) => !ONLY || m === ONLY).map((m): [string, string] => [m, 'kobako']) // --only <作戦>: その案だけ回す（本測定の追加）
   : PLANNAME.startsWith('botai5') // botai5（botai5b は引き継ぎの往復を直した後の取り直し）: kobako（コバコ狩り）対 既存の作戦
   ? ['std', 'rush', 'farm', 'steal', 'counter', 'split'].map((o): [string, string] => ['kobako', o])
   : PLANNAME === 'botai4' // [自分, 相手]。botai4: soracannon 対 rush・rush+w・std・steal、基準のそら入り std（std+s）対 rush、じゃんけん（counter 対 rush・std、rush 対 std。各 JANKEN 試合）
