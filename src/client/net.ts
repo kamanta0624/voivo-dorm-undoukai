@@ -6,7 +6,7 @@ import { ClientMeasure } from '../shared/netmeasure';
 import { sendC2S, type Snapshot } from '../shared/protocol';
 import { mergeSnap } from './snapmerge';
 import { resultOpen, setAfterClose } from './result';
-import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary } from './main';
+import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary, charVoice } from './main';
 
 // 接続後: 再接続・切断の扱いと、サーバーからのメッセージの受け取り（refac3 で main.ts の create から切り出し。中身は変えていない）
 export function connect(sc: GameScene) {
@@ -77,6 +77,7 @@ export function connect(sc: GameScene) {
     // 単発の出来事（撃破・キルログ・アシスト・大将に当てた）は、他キャラ・fx と同じ時刻（補間の時刻が at に来てから）で出す（sync1）。koed・recalled は自キャラ（予測で今を描く）の出来事なので届いた時に出す
     const atSnap = (m: any, f: () => void) => sc.evQueue.push({ at: m?.at, f });
     room.onMessage('kill', (k: any) => atSnap(k, () => sc.killLog(k.kc ?? BOSS_CHAR[k.kt], k.kt, k.vc, k.vt)));
+    room.onMessage('vo', (m: any) => atSnap(m, () => charVoice.say(m.char, m.ev, m.self, m.d))); // キャラボイス（サーバーが聞こえる人にだけ送る。voiceplay1）
     room.onMessage('wipe', (m: any) => atSnap(m, () => sc.wipeBanner(m.team))); // 全滅の行（F9）
     room.onMessage('assist', (m: any) => atSnap(m, () => sc.notify(`${TEAM_NAME[m.team]}のアシスト: ${charName(m.char)}（${C.ASSIST_TAGS[m.tier]}）`))); // 召喚の通知（両陣営）
     room.onMessage('slot', (m: any) => sc.slotWin(m.team, m.chain, m.kind, m.tier, m.char));

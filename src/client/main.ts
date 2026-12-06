@@ -12,6 +12,7 @@ import MAP from '../shared/map.json';
 import { Controls } from './input';
 import CHARS_JSON from '../shared/chars.json';
 import { Commentary } from './commentary';
+import { CharVoice } from './voice';
 import { type SnapState } from './snapmerge';
 import { paintMap, CHIP_FILES, Pics } from './mapchip/paint';
 import { CHIP_PACK, unpackChips } from './mapchip/pack';
@@ -104,7 +105,6 @@ const PW_STILL: Record<string, string> = {};
 let sideLeft = false; // 立ち絵を左の余白に出す（端末に保存）
 // 立ち絵ごとの、絵の描かれている左右の範囲（画像の幅に対する割合）。読み込んだ時に1回だけ測る（画像は加工しない）
 const OPAQUE = new Map<string, [number, number]>();
-let VOICE_TABLE: Promise<any> | null = null; // 出撃セリフの一覧（public/voice/sortie.json。npm run voice:audio）。最初に使う時に1回だけ読む
 function measureOpaque(img: HTMLImageElement) {
   if (OPAQUE.has(img.src) || !img.naturalWidth) return;
   const w = img.naturalWidth, h = img.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -436,6 +436,7 @@ export const setCls = (el: Element, c: string, on: boolean) => { if (el.classLis
 // 実況（音声＋字幕）。音声の読み込みは待たない（失敗しても実況なしで続行）
 export const commentary = new Commentary(fx);
 commentary.load();
+export const charVoice = new CharVoice(() => commentary.on); // キャラボイス（自キャラ＋自キャラの視界内。voiceplay1）
 // スマホ（指で操作する端末）: タッチUIを出し、ブラウザのスクロール・拡大・長押しメニュー・選択を止める
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 const AIM_SHORT: Record<string, string> = { nearest: '近い', lowhp: 'HP', boss: '大将', courier: 'コバコ' };
@@ -1209,13 +1210,7 @@ export class GameScene extends Phaser.Scene {
     const char = s.me && s.roster.find((r: any) => r.id === s.me)?.char;
     if (this.sortieSaid || !char) return;
     this.sortieSaid = true;
-    (VOICE_TABLE ??= fetch('voice/sortie.json').then((r) => r.json()).catch(() => ({}))).then((t: Record<string, { src: string; text: string }[]>) => {
-      const list = t[char];
-      if (!list?.length) return;
-      const a = new Audio(list[Math.floor(Math.random() * list.length)].src); // プレイヤーキャラのセリフの字幕は出さない（lobby2）
-      a.volume = C.VOICE_VOLUME;
-      a.play().catch(() => {});
-    });
+    charVoice.say(char, 'sortie', true); // 字幕は出さない（lobby2）
   }
 
   killLog(kc: string, kt: number, vc: string, vt: number) { return Hud.killLog(this, kc, kt, vc, vt); } // 中身は hud.ts（refac3）

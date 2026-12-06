@@ -625,7 +625,14 @@ export class GameRoom extends Room {
       const k = this._killer;
       f.stage = 'killer';
       f.killer = k && { id: k.id, char: k.char, team: k.team, assist: k.assist, x: k.x, y: k.y };
-    } else if (f.stage === 'killer' || f.stage === 'timeup') f.stage = 'win';
+      if (k) this.voice(k, 'win', true); // 止めを刺したキャラの勝ちボイス（カメラが寄るので全員に。voiceplay1）
+    } else if (f.stage === 'killer' || f.stage === 'timeup') {
+      f.stage = 'win';
+      if (f.winner === 0 || f.winner === 1) for (const c of this.clients) { // 自キャラの勝ち・負けボイス（本人だけ。止めを刺した本人は言い済み）
+        const me = this.players.get(this.owners.get(c.sessionId) ?? '');
+        if (me && me !== this._killer) c.send('vo', { char: me.char, ev: me.team === f.winner ? 'win' : 'lose', self: true, d: 0, at: this.elapsed });
+      }
+    }
     else return this.endMatch(f.winner, f.kind);
     this.cm.finale(f, this._killer);
   }
@@ -1218,6 +1225,8 @@ export class GameRoom extends Room {
     for (const c of this.clients) if (this.owners.get(c.sessionId) === v.id) c.send('koed', { kc: killer?.char ?? (raw ? null : BOSS_CHAR[1 - v.team]), kt: killer?.team ?? 1 - v.team, how, kid: killer?.id ?? null, unseen: !!killer && v.engage?.seen.get(killer.id) === false, sec: v.engage ? this.now - v.engage.at : null }); // kid: 倒した人、unseen: 倒した人が最初に当てた時に見えていなかった、sec: 交戦の始まりから倒されるまで（react1）
     for (const c of this.clients) c.send('kill', { kc: killer?.char ?? null, kt: killer?.team ?? 1 - v.team, vc: v.char, vt: v.team, at: this.elapsed }); // キルログ用（kc なし＝大将の反撃）
     this.cm.kill(v, killer, how, raw);
+    if (killer) this.voice(killer, 'kill'); // キャラボイス: 倒した側 → 倒された側の順（voiceplay1）
+    this.voice(v, 'koed');
     if (killer) killer.rage += C.RAGE_KILL;
     // 徳: 相手をKOすると下がる。指名手配中の相手なら上がる（アシストを倒したときは数えない）
     if (killer && !v.assist) { const wanted = this.teams[v.team].wanted === v.id; if (wanted || !(this.killDef ?? this.defending(killer))) this.addToku(killer.team, killer, wanted ? 'wantedKo' : 'ko'); } // 防衛が付いていた撃破は徳の減少・悪行の増加なし（指名手配犯の + はそのまま。tune8b R4）
@@ -1671,6 +1680,23 @@ export class GameRoom extends Room {
     eyes.push({ x: b.x, y: b.y, r: visionRadius() });
     for (const e of this.ents) { const r = e.team === team && ENTS[e.kind].eye?.(e); if (r) eyes.push({ x: e.x, y: e.y, r }); } // 視界を持つ場の物
     return eyes.some((e) => e.r > 0 && Math.hypot(e.x - x, e.y - y) <= e.r && lineOfSight(e.x, e.y, x, y, obs));
+  }
+
+  // キャラボイス（voiceplay1）: 話すキャラ s が聞く人のキャラ（観戦者は実況追従の視点のフォーカス）自身か、そのキャラ単独の視界（壁で遮る）に体の一部が見えている人へ送る
+  // d: 聞く人の視界の半径に対する距離（0〜1。クライアントの距離の減衰）。all: 全員に d=0 で（決着演出の止めのキャラ）
+  voice(s: Player, ev: string, all = false) {
+    for (const c of this.clients) {
+      const me = this.players.get(this.owners.get(c.sessionId) ?? '');
+      const l = me ?? (this.specView.get(c.sessionId) === 'focus' ? this.players.get(this.cm.focus ?? '') : undefined);
+      let d = 0;
+      if (!all && l !== s) {
+        if (!l) continue;
+        const r = eyeRadius(l.char, l.alive ? null : this.now - l.koAt, l.assist, l.alive && this.powered(l));
+        if (!(r > 0 && this.bodyPts({ k: 'p', o: s, x: s.x, y: s.y, r: C.PLAYER_RADIUS }).some((q) => Math.hypot(q.x - l.x, q.y - l.y) <= r && lineOfSight(l.x, l.y, q.x, q.y, this.seeWalls)))) continue;
+        d = Math.min(1, Math.hypot(s.x - l.x, s.y - l.y) / r);
+      }
+      c.send('vo', { char: s.char, ev, self: s === me, d, at: this.elapsed });
+    }
   }
 
   // 「戻る」を押した人数（Botは押した扱い）／全人数
