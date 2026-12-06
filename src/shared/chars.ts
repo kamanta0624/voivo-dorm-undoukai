@@ -72,7 +72,7 @@ export const CHARS: Record<string, CharDef> = {
   sora: def({
     stat: { hp: 84, atk: 33.6, speed: 170, vision: 300 }, desc: '試合開始・復活・発射の5秒後から力を溜め、発射するとその場で止まって正面へビームを照射。キャラを貫き、壁は削って壊れたら進む。溜めるほど強く遠くまで届き、爆発も起きる。4分25秒を超えて溜めると照射も長くなる（倒されると溜め直し）', role: 'attacker', walk: 'hover',
     aa: [{ ...MELEE, name: 'パンチ', dmg: 0.85, cd: 1.25 }],
-    skill: { name: 'ソーラーキャノン', ct: 5, turn: Math.PI / 30, w: 16, every: 0.25, beamShare: 0.6, boomFrom: 10, keys: [[5, 29, 200, 0, 0.5], [10, 45, 300, 0, 0.5], [25, 80, 450, 40, 0.5], [265, 110, 550, 60, 0.5], [285, 250, Math.ceil(Math.hypot(C.MAP_W, C.MAP_H)), 200, 5]], bossMax: 1200, grow: 1, glow: [25, 265], botMin: 10, delay: [0.5, 0.25 + (16 / 2 + C.PLAYER_RADIUS) / 187], delayAt: 20 }, // 2026-11-27 hitbox1: 100%（第3行）を30→25秒、270→265、最大を294→285（試合開始の CT 5秒と合わせ、撃たずに溜めれば試合時計の4分30秒・4分50秒）。delay[1] の 16=w、187=whitecul.stat.speed
+    skill: { name: 'ソーラーキャノン', ct: 5, turn: Math.PI / 30, w: 16, every: 0.25, beamShare: 0.6, boomFrom: 10, keys: [[5, 29, 200, 0, 0.5], [10, 45, 300, 0, 0.5], [15 /* integ1c: 100% 25→15 秒 */, 80, 450, 40, 0.5], [265, 110, 550, 60, 0.5], [285, 250, Math.ceil(Math.hypot(C.MAP_W, C.MAP_H)), 200, 5]], bossMax: 1200, grow: 1, glow: [15 /* integ1c: 100% に合わせ 25→15 */, 265], botMin: 10, delay: [0.5, 0.25 + (16 / 2 + C.PLAYER_RADIUS) / 187], delayAt: 20 }, // 2026-11-27 hitbox1: 100%（第3行）を30→25秒、270→265、最大を294→285（試合開始の CT 5秒と合わせ、撃たずに溜めれば試合時計の4分30秒・4分50秒）。delay[1] の 16=w、187=whitecul.stat.speed
   }),
   kiritan: def({
     stat: { hp: 100, atk: 20, speed: 136, vision: 300 }, desc: '1回目で射程内の敵をロックオン、2回目でロックした全員へホーミング弾を撃ち込む', role: 'attacker' /* role2 */,

@@ -2176,13 +2176,13 @@ console.log('--- 九州そら（ソーラーキャノン）');
   c.A.skillReadyAt = 0; c.A.sk.charge = 40; c.A.sk.koAt = c.A.koAt; c.r.skill('a'); const c0 = c.A.sk.charge, p0 = Math.round(solarPct(c0)); run(c, S.ct - 0.5); const cCt = c.A.sk.charge, inCt = c.A.skillReadyAt > c.r.now; run(c, 1.5); const cAfter = c.A.sk.charge;
   ok(`チャージ: 試合開始・復活・発射の後は CT${S.ct}秒（撃てず溜まらない）、明けてから0秒で溜まる。撤退で0から、発射で0`, Math.abs(ready0 - S.ct) < 0.06 && Math.abs(c10 - (10 - S.ct)) < 0.11 && koCt > S.ct - 0.15 && cKo === 0 && Math.abs(cKo2 - (2 + 0.05 - 0.05 * 2)) < 0.15 && c0 === 0 && inCt && cCt === 0 && Math.abs(cAfter - 1) < 0.11, { ready0, c10, koCt, cKo, cKo2, c0, cCt, cAfter })
   ok('技ボタンの％: 発射後・撤退後は0%', p0 === 0 && pKo === 0, { p0, pKo });
-  { // ％: 25秒の総ダメージを100%。0〜5秒は比例、5秒以降は総ダメージ÷25秒の総ダメージ（威力と同じ solarAt）
+  { // ％: 100%の秒（K[2]。integ1c で15秒）の総ダメージを100%。0〜5秒は比例、5秒以降は総ダメージ÷その総ダメージ（威力と同じ solarAt）
     const want = (c: number) => Math.round(((c < 5 ? (c / 5) * solarAt(5, 1) : solarAt(c, 1)) / solarAt(F, 1)) * 100);
     const got = [0, 2.5, 5, 10, 20, F, L, M].map((c) => ({ c, got: Math.round(solarPct(c)), want: want(c) }));
     ok(`技ボタンの％: 威力と同じ補間から出る（0秒0%・${F}秒100%・それ以降も同じ式で100%超え）`, got.every((g) => g.got === g.want) && got[0].got === 0 && got[5].got === 100 && got[7].got > got[6].got && got[6].got > 100, got);
   }
   ok('チャージの光の状態を送る（チャージ秒）', c.r.statusView(c.A).solarCharge === c.A.sk.charge);
-  ok(`キーフレームの間は線形補間（${F}秒の100%＝${K[2][1]}、${M}秒が最大）、5秒より前は5秒の値。100%は25秒、265秒、最大は285秒`, F === 25 && L === 265 && M === 285 && solarAt(F, 1) === 80 && Math.abs(solarAt(17.5, 1) - 62.5) < 1e-9 && solarAt(0, 1) === K[0][1] && solarAt(M, 2) === K[K.length - 1][2] && solarAt(400, 3) === K[K.length - 1][3]);
+  ok(`キーフレームの間は線形補間（${F}秒の100%＝${K[2][1]}、${M}秒が最大）、5秒より前は5秒の値。100%は15秒（integ1c で 25→15）、265秒、最大は285秒`, F === 15 && L === 265 && M === 285 && solarAt(F, 1) === 80 && Math.abs(solarAt(12.5, 1) - 62.5) < 1e-9 && solarAt(0, 1) === K[0][1] && solarAt(M, 2) === K[K.length - 1][2] && solarAt(400, 3) === K[K.length - 1][3]);
   // 照射秒: チャージ265秒までは0.5秒、265秒から最大（289秒）まで0.5秒→5秒へ線形に伸びる。本人が止まる時間も同じ
   ok(`照射秒: チャージ${L}秒以下は0.5秒、${L}〜${M}秒で0.5→5秒（線形）、${M}秒以降は5秒`, [5, F, 100, L].every((c) => DUR(c) === 0.5) && Math.abs(DUR((L + M) / 2) - 2.75) < 1e-9 && DUR(M) === 5 && DUR(400) === 5, [5, L, (L + M) / 2, M, 400].map(DUR));
   const ends = [5, L, (L + M) / 2, M].map((ch) => { const z = mk('sora'); fire(z, ch, 0); let n = 0; while (z.A.st.solar && n < 200) { run(z, 0.05); n++; } return +(n * 0.05).toFixed(2); });
