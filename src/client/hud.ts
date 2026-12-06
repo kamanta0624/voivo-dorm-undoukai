@@ -35,7 +35,7 @@ export function buffHud(sc: GameScene, s: any, mine: any, myTeam: number, sinceS
     }
     if (mine.ult && mine.ult.left !== null) { const name = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, n = sec(name, mine.ult.left - sinceSnap); if (n > 0) items.push([name, `${n}`, true]); }
     if (mine.gr) items.push(['奮戦', '', true]); // 全キャラ共通の仕組み（時間では消えないので秒は出さない。role1）
-    if (mine.fo > 0) items.push(['集中', mine.fo >= 1 ? 'MAX' : `${Math.round(mine.fo * 100)}%`, true]);
+    if (mine.fo > 0) items.push([mine.fo >= 1 ? '集中！' : '集中', '', true]); // 数字は出さない。溜まりきったら「集中！」（書き換えは2回だけ。live-20261206 の関門）
     if (mine.sr) items.push(['疾走', '', true]);
     if (mine.def === true) items.push(['防衛', '', true]); // 防衛（範囲の中は時間では消えないので秒は出さない。tune8b R4）
     else if (mine.def) { const n = sec('防衛', mine.def - sinceSnap); if (n > 0) items.push(['防衛', `${n}`, true]); } // 範囲を出た後の残り秒（guard2）
