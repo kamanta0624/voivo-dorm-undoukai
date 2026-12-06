@@ -112,7 +112,21 @@ export function startSpin(room: GameRoom, team: number, result?: CHold['outcome'
   if (h.outcome === 'win') { const g = h.target!, k = 1 + syms.findIndex((x) => (x.kind === 'ult' ? g.kind === 'ult' && g.id === x.id : x.kind === 'assist' ? g.kind === 'assist' && g.char === x.char : g.kind === 'seven')); h.reels = [k, k, k]; }
   else if (h.outcome === 'pen') h.reels = [-1, -1, -1];
   else { const a = Math.floor(Math.random() * n), x = pool[a], y = pool[(a + 1 + Math.floor(Math.random() * (n - 1))) % n]; h.reels = h.act ? [x, x, y] : [x, y, r()]; }
-  Object.assign(sl, { start: room.now, reels: h.reels, win: h.outcome === 'win', pen: h.outcome === 'pen', chain: 0, tier: 0, top: 0, payoutAt: null, holdUntil: 0, cur: h, reachSent: false });
+  Object.assign(sl, { start: room.now, reels: h.reels, win: h.outcome === 'win', pen: h.outcome === 'pen', chain: 0, tier: 0, top: 0, payoutAt: null, holdUntil: 0, cur: h, reachSent: false, pre: undefined });
+}
+
+// チャンスアップの抽選（当たりのレベルを決める。徳を使う）。返すのは通った回数
+function chanceTop(room: GameRoom, team: number) {
+  const t = room.teams[team];
+  let top = 0; while (top < C.SLOT.chance.n && Math.random() < (room.slotChance ?? chanceRate(t.toku))) { top++; t.toku -= chanceCost(t.toku); }
+  return top;
+}
+// 1人だけの魚群（gyogun2。G11・G14 案1）: 魚群の演出の当たりで、対象が特定のキャラのパワーアップなら、リーチの始めにチャンスアップを引く（Q1 の推し）。強さが GYOGUN.oneTier 以上ならそのキャラを返す（魚群の群れをそのキャラだけに差し替える。Q2 の推し）
+function fishOne(room: GameRoom, team: number): string | null {
+  const sl = room.teams[team].slot, h = sl.cur!, tg = h.target;
+  if (h.outcome !== 'win' || (h.act !== 'fish' && h.act !== 'fishSp') || tg?.kind !== 'ult') return null;
+  sl.pre = chanceTop(room, team);
+  return Math.min(sl.pre, C.POWER_TAGS.length - 1) >= C.GYOGUN.oneTier ? room.players.get(tg.id)?.char ?? null : null;
 }
 
 // 罰: その陣営の生存者全員（アシストを除く）に、抽選した1つを掛ける。徳は変わらない。両陣営に通知
@@ -149,7 +163,7 @@ export function updateSlots(room: GameRoom) {
     if (sl.payoutAt === null) {
       if (h?.act && !sl.reachSent && !sl.holdUntil) { // リーチ・全回転: 演出の秒数だけ前から（回転の終わりは変えない）
         const M = C.SLOT_MODERN, sec = h.act === 'allSpin' ? M.allSpinSec : M.reach[h.act].sec, end = sl.start + C.SLOT.spin;
-        if (room.now >= end - sec) { sl.reachSent = true; mslot(room, team, { type: 'spin', reels: sl.reels, act: h.act, sec: end - room.now, win: sl.win }); }
+        if (room.now >= end - sec) { sl.reachSent = true; const one = fishOne(room, team); mslot(room, team, { type: 'spin', reels: sl.reels, act: h.act, sec: end - room.now, win: sl.win, ...(one ? { one } : {}) }); }
       }
       if (room.now - sl.start < C.SLOT.spin) return;
       if (sl.holdUntil) { if (room.now >= sl.holdUntil) room.startSpin(team); return; } // 罰の出目を見せ終わったら次の回転
@@ -158,7 +172,8 @@ export function updateSlots(room: GameRoom) {
       if (sl.pen) { room.penalty(team); sl.holdUntil = room.now + C.SLOT.penHold; return; }
       if (!sl.win) return room.startSpin(team);
       // チャンスアップ: 外れるまで最大 SLOT.chance.n 回の連続抽選（1回目は当選時の徳）。通るたびに chanceCost の徳を使い、次は使った後の徳で引く（fb1130 K2）。結果は先に決め、カットインで1段ずつ見せて最後に払い出す
-      let top = 0; while (top < C.SLOT.chance.n && Math.random() < (room.slotChance ?? chanceRate(t.toku))) { top++; t.toku -= chanceCost(t.toku); }
+      // 1人だけの魚群を見るために、リーチの始めに引いてあればそれを使う（fishOne。gyogun2）
+      const top = sl.pre ?? chanceTop(room, team);
       room.addToku(team, null, 'slot');
       Object.assign(sl, { chain: 1, tier: 0, top: Math.min(top, C.POWER_TAGS.length - 1), payoutAt: room.now });
     }
