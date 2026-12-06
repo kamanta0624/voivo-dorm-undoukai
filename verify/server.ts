@@ -650,7 +650,7 @@ console.log('--- Botだけの試合・視界外の敵を送らない（e2e の�
     const obs = r.seeWalls; // 敵の表示は視界の壁（透過壁を通す）
     for (const id of ['c0', 'c1']) {
       const team = r.players.get(r.owners.get(id)).team, s = last[id];
-      const eyes = [...[...r.players.values()].filter((p: any) => p.team === team).map((p: any) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : r.now - p.koAt, p.assist, p.alive && r.powered(p)) })).filter((e: any) => e.r > 0), { ...r.bosses[team], r: visionRadius() }]; // 倒されたキャラは大爆発の後に縮む視界を持つ
+      const eyes = [...[...r.players.values()].filter((p: any) => p.team === team).map((p: any) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : r.now - p.koAt, p.assist, p.alive && r.powered(p)) })).filter((e: any) => e.r > 0), { ...r.bosses[team], r: visionRadius() }, ...r.ents.filter((e: any) => e.team === team && ENTS[e.kind].eye).map((e: any) => ({ x: e.x, y: e.y, r: ENTS[e.kind].eye!(e) }))]; // 倒されたキャラは大爆発の後に縮む視界を持つ。視界を持つ場の物（ビィの分身）も
       for (const u of [...r.players.values()].filter((p: any) => p.team !== team && (p.alive || r.dying(p)))) {
         const pts = r.bodyPts({ k: 'p', o: u, x: u.x, y: u.y, r: C.PLAYER_RADIUS }); // 体の箱（壁で切った後）の足元・中心・頭・中心の高さの左右（hitbox1）
         if (pts.some((q: any) => eyes.some((e: any) => Math.abs(Math.hypot(e.x - q.x, e.y - q.y) - e.r) < 1))) continue; // 視界の境目ちょうどは除く
@@ -1516,82 +1516,74 @@ console.log('--- 東北きりたん（全弾斉射）');
   ok('Bot: ロックして発射する', fired);
 }
 
-console.log('--- 猫使ビィ（オーバードライブ。tune9b で分身4体に作り直し）');
+console.log('--- 猫使ビィ（オーバードライブ。bii5 で分身1体・走り続ける・接触に作り直し）');
 {
-  const B = CHARS.bii.skill, STOP = B.spawn + B.move, HIT = STOP + B.stop, END = HIT + B.still;
-  const run = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateEnts(0.05); } };
+  const B = CHARS.bii.skill, EYE = visionRadius('bii');
+  const ref = (c: string) => { const z = mk('bii', c); z.B.hp = 9999; z.r.hitThing(z.A, { k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }, B.dmg); return 9999 - z.B.hp; }; // 本人が同じ相手へ dmg を当てた時の被ダメ（ロールの軽減込み）
+  const run = (z: any, sec: number, each?: () => void) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateEnts(0.05); each?.(); } };
   const cl = (z: any) => ents(z.r, 'biiClone');
-  const aura = (z: any) => { const at: number[][] = [], t0 = z.r.now, fx0 = z.r.addFx.bind(z.r); z.r.addFx = (...a: any[]) => { if (a[1] === 'aura') at.push([+(z.r.now - t0).toFixed(2), Math.round(a[0].x - 1552), Math.round(a[0].y - 900)]); return (fx0 as any)(...a); }; return at; };
-  const ALL = STOP * (B.n - 1) + END + 0.1;
-  // 時間の流れ: 分身は発生→前進（step px）→停止（次の分身がその場所に出る）→攻撃→静止→消滅。1体目は本人から矢印の向きへ ahead px（bii3）。ビィ本人は動かず、縛られない
-  const EYE = eyeRadius('bii', null, false, false); // ビィ本人の視界の半径
-  const s0 = mk('bii', 'sayo'); Object.assign(s0.B, { x: 1552 + EYE - 5, y: 900, hp: 9999 }); s0.A.skillA = 0; const sp0 = s0.r.speedOf(s0.A); s0.r.skill('a');
-  const seen: { t: number; n: number }[] = [], ends: number[] = [];
-  for (let i = 0; i < Math.round((STOP * (B.n - 1) + END) / 0.05) + 2; i++) { run(s0, 0.05); seen.push({ t: +(i * 0.05 + 0.05).toFixed(2), n: cl(s0).length }); for (const e of cl(s0)) ends[e.i] = Math.round(e.x - 1552); }
-  const at = (t: number) => seen.find((x) => Math.abs(x.t - t) < 1e-6)!;
-  ok(`1体目は本人から${B.ahead}px先に出て、分身は${STOP}秒ごとに前の分身の止まった所へ出て、敵へ1体${B.step}px進む（2体目の攻撃が当たると3体目はそこで止まり、4体目は進まない）。最後の分身は${(STOP * (B.n - 1) + END).toFixed(2)}秒で消える`, ends[0] === B.ahead + B.step && ends[1] === B.ahead + 2 * B.step && ends[2] > ends[1] && ends[2] < ends[1] + B.step && ends[3] === ends[2] && Math.max(...seen.map((x) => x.n)) <= 3 && seen[seen.length - 1].n === 0 && at(+(STOP * (B.n - 1) + END - 0.1).toFixed(2)).n === 1, { ends, n: seen.map((x) => x.n).join('') });
-  s0.A.cooldownUntil = 0; s0.r.attack('a', 0);
-  ok('ビィ本人はその場（技で動かない・足の速さは変わらない・通常攻撃もできる）', s0.A.x === 1552 && s0.r.speedOf(s0.A) === sp0 && s0.A.cooldownUntil > s0.r.now);
-  // 1体目の出る所（bii3）: 本人の足元から矢印の向きへ ahead px。矢印の向きは真下でも、狙う敵が居なければその場
-  const f0 = mk('bii'); f0.r.skill('a', Math.PI / 2); const c1 = cl(f0)[0];
-  ok(`1体目は本人から矢印の向きへ${B.ahead}pxの所に出る`, Math.abs(c1.x - 1552) < 1e-9 && Math.abs(c1.y - (900 + B.ahead)) < 1e-9, { x: c1.x, y: c1.y });
-  // 敵が居ない: 前進せずその場で攻撃（4体とも1体目の所）
-  const nz = mk('bii'); nz.A.skillA = 0; const na = aura(nz); nz.r.skill('a'); run(nz, ALL);
-  ok(`敵が居なければ分身は前進せず、その場で攻撃する（4体とも${B.ahead}pxの所）: ${JSON.stringify(na)}`, na.length === B.n && na.every((x) => x[1] === B.ahead && x[2] === na[0][2]) && na.map((x) => x[0]).join(',') === '0.5,0.85,1.2,1.55', na);
-  // 壁の手前に出る（壁を貫通しない）
-  const wz = mk('bii'); wz.A.skillA = 0; wz.r.walls = [...wz.r.walls, { x: 1552 + 30, y: 850, w: 20, h: 100 }]; wz.r.skill('a'); const wc = cl(wz)[0];
-  ok(`1体目の出る所までに壁があれば壁の手前に出る（壁の向こうに出ない）`, wc.x < 1552 + 30 - C.PLAYER_RADIUS + 1e-6 && wc.x > 1552 && Math.abs(wc.y - 900) < 1e-9, { x: wc.x - 1552 });
-  // 向き（bii3）: 各分身は出た瞬間の自動照準の敵（の足元）へまっすぐ進む。前進中に敵が動いても向きは変わらない
-  const mv = mk('bii', 'sayo'); Object.assign(mv.B, { x: 1552 + 120, y: 900 + 100, hp: 9999 }); mv.A.skillA = 0; mv.r.skill('a');
-  const born: Record<number, { a: number; want: number; x0: number; y0: number }> = {}; let bent = 0, offLine = 0;
-  const note = () => { for (const e of cl(mv)) { if (!born[e.id]) born[e.id] = { a: e.a, want: Math.atan2(mv.B.y - e.y, mv.B.x - e.x), x0: e.x, y0: e.y }; const b0 = born[e.id]; if (e.a !== b0.a) bent++; if (Math.hypot(e.x - b0.x0, e.y - b0.y0) > 1e-6 && Math.abs(Math.atan2(e.y - b0.y0, e.x - b0.x0) - b0.a) > 1e-6) offLine++; } };
-  note(); for (let i = 0; i < Math.round(ALL / 0.05); i++) { mv.B.y -= 4; run(mv, 0.05); note(); } // 敵は上へ動き続ける
-  const bs0 = Object.values(born);
-  ok(`各分身は出た時の敵へ向き（毎回向き直す）、前進中は向きを変えずまっすぐ進む: ${bs0.map((b) => (b.a * 180 / Math.PI).toFixed(0)).join(',')}°`, bs0.length === B.n && bs0.every((b) => Math.abs(b.a - b.want) < 1e-9) && new Set(bs0.map((b) => b.a.toFixed(3))).size === B.n && bent === 0 && offLine === 0, { bs0, bent, offLine });
-  // 敵が前進の距離より近い時は敵の所で止まる（追い越さない。bii3 12）
-  const nr = mk('bii', 'sayo'); Object.assign(nr.B, { x: 1552 + B.ahead + 30, y: 900, hp: 9999 }); nr.r.skill('a', 0); const nr0 = cl(nr)[0]; run(nr, STOP);
-  ok(`敵が${B.step}pxより近ければ、分身は敵の足元で止まる（追い越さない）`, Math.abs(nr0.x - nr.B.x) < 1e-6 && Math.abs(nr0.y - 900) < 1e-6 && Math.abs(nr0.went - 30) < 1e-6, { x: nr0.x - 1552, went: nr0.went });
-  // 狙うのは陣営の視界に映っている敵だけ（距離の上限なし）。映っていない敵へは向かない
-  const vz = mk('bii', 'sayo'); Object.assign(vz.B, { x: 1552 + EYE - 5, y: 900, hp: 9999 }); vz.A.skillA = 0; vz.r.skill('a'); const vz0 = cl(vz)[0];
-  const hz = mk('bii', 'sayo'); Object.assign(hz.B, { x: 1552 + EYE + 50, y: 900, hp: 9999 }); hz.A.skillA = 0; const hzSeen = hz.r.seenBy(0, { k: 'p', o: hz.B, x: hz.B.x, y: hz.B.y, r: C.PLAYER_RADIUS }); hz.r.skill('a'); const hz0 = cl(hz)[0]; // hz: 敵は本人の視界の外
-  ok(`陣営の視界に映る敵なら${B.step}pxより遠くても狙って進む・映っていない敵は狙わず進まない`, vz0.went === 0 && Math.abs(vz0.a) < 1e-9 && !hzSeen && hz0.went === B.step, { vz: vz0.went, hzSeen, hz: hz0.went });
-  // 分身の視界（bii3）: 半径 step の視界を陣営に足す。分身が消えると見えなくなる
-  const ez = mk('bii', 'sayo'); ez.A.skillA = 0; Object.assign(ez.B, { x: 1552 + 42 + 30, y: 900 + 20, hp: 9999 }); ez.r.skill('a'); Object.assign(ez.A, { x: 1552 - 600 }); // 本人は遠くへ（本人の視界の外）
-  const ezSeen = () => ez.r.seenBy(0, { k: 'p', o: ez.B, x: ez.B.x, y: ez.B.y, r: C.PLAYER_RADIUS }), ezSnap = () => ez.r.visibleTo(0, ez.B.x, ez.B.y, ez.r.seeWalls);
-  const in0 = ezSeen() && ezSnap(); Object.assign(ez.B, { x: 1552 + 42 + B.step + 30 }); const out0 = ezSeen(); Object.assign(ez.B, { x: 1552 + 42 + 30 }); run(ez, ALL); const gone = ezSeen();
-  ok(`分身の周り${B.step}pxの敵はビィの陣営に見える（${B.step}pxの外・分身が消えた後は見えない）`, in0 && !out0 && !gone && cl(ez).length === 0, { in0, out0, gone, n: cl(ez).length, A: [ez.A.x, ez.A.y], B: [ez.B.x, ez.B.y] });
-  // 攻撃: 停止の後に半径 r の敵へ1回
-  const hit = (dx: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + dx, y: 900, hp: 9999 }); z.r.skill('a'); run(z, ALL); return 9999 - z.B.hp; };
-  const one = Math.round(B.dmg * C.DAMAGE_MULT), h0 = hit(500);
-  ok(`分身の攻撃は半径${B.r}・${B.dmg}×全体の倍率を1回。視界の外の敵には当たらない`, h0 === 0, { h0, one });
-  // おとり: HP1。止まる前に攻撃を受けた分身はその場で消えて攻撃しない。次の分身は消えた所から出る（12-04）
-  const dk = mk('bii', 'sayo'); dk.A.skillA = 0; Object.assign(dk.B, { x: 1552 + 60, y: 900 + 150, hp: 9999 }); const dka = aura(dk);
-  dk.r.skill('a'); run(dk, 0.2); const c0 = cl(dk)[0], bx = [Math.round(c0.x - 1552), Math.round(c0.y - 900)];
-  dk.r.hitThing(dk.B, { k: 'e', o: c0, x: c0.x, y: c0.y, r: C.PLAYER_RADIUS }, 1); const nx = cl(dk).map((e: any) => [e.i, Math.round(e.x - 1552), Math.round(e.y - 900)]);
-  run(dk, END + STOP * B.n);
-  ok(`分身は HP1。止まる前に壊されると消えて攻撃せず、次の分身は消えた所（${bx}）から出る`, !cl(dk).includes(c0) && JSON.stringify(nx) === JSON.stringify([[1, ...bx]]) && dka.length === B.n - 1 && cl(dk).length === 0, { bx, nx, dka });
-  // 当たった時（12-04）: 攻撃の時刻は変えない（0.35秒おき）。すぐ次の分身はその場で前進をやめ、そこから出た分身も前進しない。外れたらその時から前進の残りだけ進む
-  const hs = (move?: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + 84, y: 900, hp: 9999 }); const at = aura(z);
-    const t0 = z.r.now; z.r.skill('a'); for (let i = 0; i < Math.round(ALL / 0.05); i++) { run(z, 0.05); if (move !== undefined && z.r.now - t0 > move) Object.assign(z.B, { x: 1552 + 84, y: 900 + 240 }); }
-    return { at: at.map((x) => x.slice(0, 2)), dmg: 9999 - z.B.hp }; };
-  const h4 = hs(), times = (r: any) => r.at.map((x: number[]) => x[0]).join(',');
-  ok(`当たると次の分身はその場で止まり、続く分身もそこで攻撃する（時刻は0.35秒おきのまま）: ${JSON.stringify(h4.at)}`, times(h4) === '0.5,0.85,1.2,1.55' && h4.at.every((x: number[]) => x[1] === h4.at[0][1]) && h4.dmg === one * 4, h4);
-  const hm2 = hs(0.6), dy = (r: any) => r.at.map((x: number[]) => x[1]);
-  ok(`当たった後に外れたら、次の分身はその時から前進する: ${JSON.stringify(hm2.at)}`, times(hm2) === '0.5,0.85,1.2,1.55' && dy(hm2)[1] === dy(hm2)[0] && hm2.dmg === one, hm2);
-  // 大将へは bossDmg
-  const bs = mk('bii'); bs.A.skillA = 0; Object.assign(bs.r.bosses[1], { x: 1552 + 84 + 20, y: 900 }); bs.r.skill('a'); run(bs, ALL);
-  ok(`大将へは${B.bossDmg}×全体の倍率（当たった分身の数だけ）`, Math.abs((C.BOSS_HP - bs.r.bosses[1].hp) % (B.bossDmg * C.DAMAGE_MULT)) < 1e-6 && C.BOSS_HP - bs.r.bosses[1].hp > 0, C.BOSS_HP - bs.r.bosses[1].hp);
+  const open = (z: any, walls: any[] = []) => { z.r.walls = walls; z.r.seeWalls = []; return z; }; // 壁のない場（壁は各テストで置く）
+  const far = (z: any) => Object.assign(z.B, { x: 1552 - 3000, y: 900, hp: 9999 }); // 敵を視界の外へ
+  ok(`視界の半径は本人と同じ ${EYE}（stat.vision 300 × 視界の率）`, EYE === eyeRadius('bii', null, false, false) && Math.abs(EYE - 180) < 1e-9);
+  // 出る所: 1体だけ、本人の足元から矢印の向きへ ahead px。本人は動かない・縛られない
+  const f0 = open(mk('bii', 'sayo')); far(f0); const sp0 = f0.r.speedOf(f0.A); f0.r.skill('a', Math.PI / 2); const c1 = cl(f0)[0];
+  ok(`分身は1体、本人から矢印の向きへ${B.ahead}pxの所に出る`, cl(f0).length === 1 && Math.abs(c1.x - 1552) < 1e-9 && Math.abs(c1.y - (900 + B.ahead)) < 1e-9, { x: c1.x, y: c1.y });
+  f0.A.cooldownUntil = 0; f0.r.attack('a', 0);
+  ok('ビィ本人はその場（技で動かない・足の速さは変わらない・通常攻撃もできる）', f0.A.x === 1552 && f0.A.y === 900 && f0.r.speedOf(f0.A) === sp0 && f0.A.cooldownUntil > f0.r.now);
+  // 敵が居なければ出した向きへ止まらず走る（speed px/秒）
+  run(f0, 1);
+  ok(`敵が居なければ出した向きへ ${B.speed}px/秒で走り続ける`, Math.abs(c1.x - 1552) < 1e-6 && Math.abs(c1.y - (900 + B.ahead + B.speed)) < 1e-6, { x: c1.x - 1552, y: c1.y - 900 });
+  // 出ている間は CT を進めない。life 秒で消え、消えた時から CT
+  let ctHeld = true; run(f0, B.life - 1 - 0.1, () => { if (cl(f0).length && f0.A.skillReadyAt < f0.r.now + B.ct - 1e-9) ctHeld = false; });
+  const alive = cl(f0).length; run(f0, 0.15); const goneAt = f0.r.now;
+  ok(`出ている間は CT が進まず、${B.life}秒で消えて、消えた時から ${B.ct}秒の CT`, ctHeld && alive === 1 && cl(f0).length === 0 && Math.abs(f0.A.skillReadyAt - (goneAt - 0.05 + B.ct)) < 0.051 && f0.A.skillReadyAt > goneAt, { ctHeld, alive, ready: f0.A.skillReadyAt - goneAt });
+  f0.r.skill('a'); ok('出ている間・CT 中はもう一度使えない', cl(f0).length === 0);
+  // 敵を捕捉: 視界に入った一番近い敵へ毎tick向き直して走り、触れたら dmg を与えて消える
+  const ch = open(mk('bii', 'sayo')); Object.assign(ch.B, { x: 1552 + 60, y: 900 + 100, hp: 9999 }); ch.r.skill('a', Math.PI); // 敵と反対へ出す
+  const a0 = cl(ch)[0].a; let turned = false; run(ch, 0.05, () => {}); turned = cl(ch).length > 0 && Math.abs(cl(ch)[0].a - Math.atan2(ch.B.y - cl(ch)[0].y, ch.B.x - cl(ch)[0].x)) < 0.2;
+  let t = 0; const hp0 = ch.B.hp; while (cl(ch).length && t < 3) { ch.B.y += 1; run(ch, 0.05); t += 0.05; }
+  ok(`視界（${EYE}px）に敵が入ると、すぐその敵へ向きを変えて追い、触れたら ${B.dmg}×全体の倍率を与えて消える`, Math.abs(a0 - Math.PI) < 1e-9 && turned && cl(ch).length === 0 && Math.abs(hp0 - ch.B.hp - ref('sayo')) < 1e-6, { turned, dmg: hp0 - ch.B.hp, t });
+  // 視界の外の敵は追わない
+  const vz = open(mk('bii', 'sayo')); Object.assign(vz.B, { x: 1552 + B.ahead + EYE + 30, y: 900 + 200, hp: 9999 }); vz.r.skill('a', 0); run(vz, 0.05);
+  ok('視界の外の敵へは向かない（出した向きのまま）', Math.abs(cl(vz)[0].a) < 1e-9);
+  // 壁で見えない敵は追わない
+  const wv = open(mk('bii', 'sayo')); Object.assign(wv.B, { x: 1552 + B.ahead, y: 900 + 100, hp: 9999 }); wv.r.seeWalls = [{ x: 1552 - 100, y: 940, w: 300, h: 20 }]; wv.r.skill('a', 0); run(wv, 0.05);
+  ok('壁の向こうの敵へは向かない', Math.abs(cl(wv)[0].a) < 1e-9);
+  // 見失ったら、その時の向きのまま走る（透明化）
+  const ls = open(mk('bii', 'himari')); Object.assign(ls.B, { x: 1552 + 150, y: 900 + 100 }); ls.r.skill('a', 0); run(ls, 0.1); const la = cl(ls)[0].a; ls.r.skill('b'); Object.assign(ls.B, { x: ls.B.x + 100, y: ls.B.y - 200 }); run(ls, 0.5);
+  ok('敵を見失ったら（透明化）、その時の向きのまま走る', cl(ls).length === 1 && Math.abs(la) > 0.1 && Math.abs(cl(ls)[0].a - la) < 1e-9, { la, a: cl(ls)[0]?.a });
+  // 壁に当たったら壁に沿って走る（消えない・壊さない）。斜めは滑る、真正面は曲がる
+  const wl = { x: 1552 + 120, y: 0, w: 40, h: 2000 };
+  const wd = open(mk('bii', 'sayo'), [wl]); far(wd); wd.r.skill('a', Math.PI / 4); run(wd, 1.5); const wd0 = cl(wd)[0];
+  ok('斜めに壁へ当たったら、壁に沿って走る（壁を越えない・消えない）', !!wd0 && wd0.x <= wl.x - wd0.r + 1e-6 && Math.abs(wd0.a - Math.PI / 2) < 1e-9 && wd0.y > 900 + 200, { x: wd0?.x - 1552, y: wd0?.y - 900, a: wd0?.a });
+  const wh = open(mk('bii', 'sayo'), [wl]); far(wh); wh.r.skill('a', 0); const wy = cl(wh)[0].y; run(wh, 1.5); const wh0 = cl(wh)[0];
+  ok('真正面から壁へ当たったら、曲がって壁に沿って走る', !!wh0 && wh0.x <= wl.x - wh0.r + 1e-6 && Math.abs(wh0.y - wy) > 100, { x: wh0?.x - 1552, y: wh0?.y - 900 });
+  const tiles0 = wh.r.tiles.join(''); ok('壁は壊さない', tiles0 === mk('bii').r.tiles.join(''));
+  // 同じ tick に触れていた敵には全員当たる。大将へは bossDmg
+  const two = open(mk('bii', 'sayo')); two.r.addPlayer('c', 1, false); const Cc = two.r.players.get('c'); Cc.char = 'metan'; Cc.alive = true;
+  Object.assign(two.B, { x: 1552 + B.ahead + 5, y: 900 - 8, hp: 9999 }); Object.assign(Cc, { x: 1552 + B.ahead + 5, y: 900 + 8, hp: 9999 }); Cc.st.test = { until: Infinity, noAuto: true };
+  two.r.skill('a', 0); run(two, 0.05);
+  ok('同じ tick に触れていた敵には全員当たって消える', cl(two).length === 0 && Math.abs(9999 - two.B.hp - ref('sayo')) < 1e-6 && Math.abs(9999 - Cc.hp - ref('metan')) < 1e-6, { b: 9999 - two.B.hp, c: 9999 - Cc.hp });
+  const bs = open(mk('bii')); Object.assign(bs.r.bosses[1], { x: 1552 + B.ahead + 30, y: 900 }); bs.r.skill('a', 0); run(bs, 1);
+  ok(`大将へは ${B.bossDmg}×全体の倍率`, Math.abs(C.BOSS_HP - bs.r.bosses[1].hp - B.bossDmg * C.DAMAGE_MULT) < 1e-6 && cl(bs).length === 0, C.BOSS_HP - bs.r.bosses[1].hp);
   // 透明化中の敵には当たらない
-  const hm = mk('bii', 'himari'); hm.A.skillA = 0; Object.assign(hm.B, { x: 1552 + 84, y: 900 }); hm.r.skill('b'); const hp0 = hm.B.hp; hm.r.skill('a'); run(hm, HIT + 0.1);
-  ok('透明化中の敵には分身の攻撃が当たらない', hm.B.hp === hp0);
-  // 旧技（加速・印・ポーズ・爆発）はない
-  ok('旧技の加速・印・ポーズはない', !s0.A.st.overload && !s0.A.st.overloadPose && ents(s0.r, 'overload').length === 0 && ents(s0.r, 'biiDecoy').length === 0);
-  // Bot: 一番近い敵が合計の距離（step×n）以内の時だけ使う
-  const bt = mk('bii', 'metan'); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + B.step * B.n - 10 }); const use = bt.r.botSkillUseful(bt.A); Object.assign(bt.B, { x: 1552 + B.step * B.n + 40 }); const far = bt.r.botSkillUseful(bt.A);
-  ok(`Bot: 一番近い敵が${B.botRange}px以内の時だけ使う（${B.step}×${B.n}）`, use && !far && B.botRange === B.step * B.n);
-  // 矢印の技: 離した向きへ出す。矢印の長さは合計の距離
-  const ar = mk('bii'); const av = ar.r.arrowView(ar.A); ar.r.skillUp('a', Math.PI / 2); run(ar, STOP + 0.05);
-  ok(`矢印で狙う技（矢印の長さ ${B.step * B.n}px、離した向きへ1体目を出す）`, av.skR === B.step * B.n && cl(ar).length >= 1 && Math.abs(cl(ar)[0].x - 1552) < 1e-9 && cl(ar)[0].y > 900, { av, x: cl(ar)[0]?.x, y: cl(ar)[0]?.y });
+  const hm = open(mk('bii', 'himari')); Object.assign(hm.B, { x: 1552 + B.ahead + 20, y: 900 }); hm.r.skill('b'); const hh = hm.B.hp; hm.r.skill('a', 0); run(hm, 0.3);
+  ok('透明化中の敵には当たらない', hm.B.hp === hh);
+  // HP hp: 敵の攻撃で倒せる。倒された時から CT
+  const dk = open(mk('bii', 'sayo')); far(dk); dk.r.skill('a', 0); run(dk, 0.1); const d0 = cl(dk)[0];
+  const th = { k: 'e', o: d0, x: d0.x, y: d0.y, r: C.PLAYER_RADIUS }; dk.r.hitThing(dk.B, th, (B.hp - 1) / C.DAMAGE_MULT); const still = cl(dk).length; dk.r.hitThing(dk.B, th, 1 / C.DAMAGE_MULT);
+  ok(`分身は HP${B.hp}。倒されると消え、その時から ${B.ct}秒の CT`, still === 1 && cl(dk).length === 0 && Math.abs(dk.A.skillReadyAt - (dk.r.now + B.ct)) < 1e-9, { still, n: cl(dk).length });
+  // 敵の自動照準の対象
+  const tg = open(mk('bii', 'sayo')); Object.assign(tg.B, { x: 1552 - 3000 }); tg.r.skill('a', 0); const tc = cl(tg)[0]; Object.assign(tg.B, { x: tc.x + 30, y: tc.y + 25 });
+  ok('分身は敵の自動照準の対象になる', tg.r.pickTarget(tg.B)?.o === tc);
+  // 旧技（分身4体の連鎖・止まった時の範囲攻撃）はない
+  ok('旧技の数値（n・step・r）はない', B.n === undefined && B.step === undefined && B.r === undefined);
+  // Bot: 本人の視界に見えている敵キャラ・大将が居る時だけ使う
+  const bt = open(mk('bii', 'metan')); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + EYE - 10 }); const use = bt.r.botSkillUseful(bt.A); Object.assign(bt.B, { x: 1552 + EYE + 40 }); const farU = bt.r.botSkillUseful(bt.A);
+  ok(`Bot: 本人の視界（${EYE}px）に敵が居る時だけ使う`, use && !farU, { use, farU });
+  // 矢印の技: 矢印の長さは視界の半径。離した向きへ出す
+  const ar = open(mk('bii')); const av = ar.r.arrowView(ar.A); ar.r.skillUp('a', Math.PI / 2); run(ar, 0.05);
+  ok(`矢印で狙う技（矢印の長さ ${EYE}px、離した向きへ出す）`, av.skR === EYE && cl(ar).length === 1 && Math.abs(cl(ar)[0].x - 1552) < 1e-9 && cl(ar)[0].y > 900, { av });
 }
 
 console.log('--- もち子（ホバー）・ずん子');

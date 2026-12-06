@@ -77,7 +77,9 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 出す: `room.ents.push({ id: room.nextId++, kind, team, owner, x, y, r, body, hp?, ...種類ごとの値 })`
 - `body`: `'unit'`（ユニット扱い: 自動照準の優先・はじき可・壁から押し出す）／`null`（攻撃対象にならない。弾・ホーミング弾など）
 - 更新は `ents.<kind>.update`（種類ごと、index の順）。`fog: true` なら敵の視界の外では送らない。`down(room, e)` は攻撃で HP が0になって消えた直後に呼ばれる（任意。ビィの分身が次の分身を出す）。`eye(e)` は居る間に陣営の視界に足す半径（任意。visibleTo＝スナップショットの出し分け・自動照準・Bot に効く。クライアントの `ents.<kind>.eye` にも同じ値を書く＝霧・ミニマップの資材。ビィの分身）
-- 場の物の位置から敵を自動照準で選ぶ時は、本人の Player を `Object.create(own)` で包んで x・y だけ差し替え `room.pickTarget(…, Infinity)` に渡す（照準のモード・陣営の視界・見通しは本人と同じ選び方。server/skills/bii.ts の分身）
+- 場の物の位置から敵を自動照準で選ぶ時は、本人の Player を `Object.create(own)` で包んで x・y だけ差し替え `room.pickTarget(…, Infinity)` に渡す（照準のモード・陣営の視界・見通しは本人と同じ選び方）
+- 場の物が居る間 CT を止めるには、場の物の update で毎tick `own.skillReadyAt = room.now + ct`、消える所（時間切れ・当たり・ents の `down`）でも同じ値を入れる（スナップショットの skillCd が有限のまま・ゲージは満タンで止まる。server/skills/bii.ts の分身）
+- 場の物に視界（ents の `eye`）を持たせると、verify/server.ts の「視界外の敵ユニットを送らない」の検証は場の物の視界も足して数える
 - 狙った敵を追う物は id（`thingId`）で持ち、毎tick `enemyThings` から引き直す（倒れた・対象にならない状態になったら外れる。client/skills/kiritan.ts のホーミング弾）
 - 描画: client/skills の `ents.<kind>` に `{ layer: 'ground' | 'fx', eye?(e), draw(g, e, time, 陣営色) }`（eye: 味方の場の物の視界の半径。サーバーの eye と同じ値）
 - 構え中（矢印を出している間）の本人だけの予告: client/skills の `aim(g, { me, a, walls, time })`（a: 矢印の向き、walls: moveWalls の前の壁。サーバーと同じ計算で出る所を描く。client/skills/bii.ts の分身の影）
