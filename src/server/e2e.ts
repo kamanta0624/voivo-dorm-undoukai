@@ -39,13 +39,15 @@ export const E2E_HANDLERS = {
   // 陣営 team の徳を v にする
   e2eToku: (room: GameRoom, _c: Client, m: { team: number; v: number }) => { if (room.teams[m.team]) room.teams[m.team].toku = m.v; },
   // 陣営 team のスロットを今すぐ回し直し、結果を決める（win: 当たり、reach: 2つそろい）。chain: チャンスアップの確率
-  e2eSlot: (room: GameRoom, _c: Client, m: { team: number; win?: boolean; pen?: boolean; reach?: boolean; chain?: number; act?: string }) => { // act: モダンの演出の種類を決める（chibi・fish・fishSp・allSpin など。verify/perfgate の場面）
+  e2eSlot: (room: GameRoom, c: Client, m: { team: number; win?: boolean; pen?: boolean; reach?: boolean; chain?: number; act?: string; me?: boolean }) => { // act: モダンの演出の種類を決める（chibi・fish・fishSp・allSpin など。verify/perfgate の場面）。me: 当たりの対象を自キャラのパワーアップにする（1人だけの魚群の確認。gyogun2）
     const sl = room.teams[m.team]?.slot;
     if (!sl) return;
     const ms = room.teams[m.team].m; // モダン: 次に回る保留を差し替える（pen＝転落、reach＝リーチのみの演出つき）
     if (ms) { ms.force({ outcome: m.win ? 'win' : m.pen ? 'fall' : 'miss', act: m.act ?? (m.reach ? 'plain' : null) }); return; }
     room.startSpin(m.team, m.win ? 'win' : m.pen ? 'pen' : 'miss', m.act ?? (!m.win && !m.pen ? (m.reach ? 'plain' : null) : undefined));
     if (m.chain !== undefined) room.slotChance = m.chain;
+    const id = room.owners.get(c.sessionId), h = sl.cur;
+    if (m.me && m.win && id && h) { const k = 1 + room.slotSyms(m.team).findIndex((x) => x.kind === 'ult' && x.id === id); h.target = { kind: 'ult', id }; h.act = m.act ?? h.act; h.reels = sl.reels = [k, k, k]; }
   },
   // 自分の陣営にアシストを召喚する（near: 自分の隣に出す）
   e2eAssist: (room: GameRoom, c: Client, m: { char: string; tier: number; dx?: number; dy?: number; ready?: boolean }) => {
