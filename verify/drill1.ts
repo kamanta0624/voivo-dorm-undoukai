@@ -43,7 +43,7 @@ for (const [k, role] of [['rush', 'raid'], ['farm', 'gather'], ['std', null]] as
   r.messages.drill({ sessionId: 'h1' }, { op: 'foe', macro: 'kobako' });
   r.startMatch();
   const foe = teams(r)[1];
-  ok('コバコ狩り → 相手の組の macros が kobako、1人目が狩り役、狩り役の記録あり', r.macros[1] === 'kobako' && r.macros[0] === 'std' && foe[0].role === 'kobako' && r.kb[1]?.hunter === foe[0].id && r.kb[0] === null, { macros: r.macros, roles: foe.map((p: any) => p.role), kb: r.kb });
+  ok('コバコ狩り → 相手の組の macros が kobako、1・2人目が狩り役（玄関・ウッドデッキ）、狩り役の記録あり', r.macros[1] === 'kobako' && r.macros[0] === 'std' && foe[0].role === 'kobako' && foe[1].role === 'kobako' && r.kb[1]?.hunters.join() === `${foe[0].id},${foe[1].id}` && r.kb[0] === null, { macros: r.macros, roles: foe.map((p: any) => p.role), kb: r.kb });
 }
 {
   const { r, join } = mk(true);

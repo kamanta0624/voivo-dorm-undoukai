@@ -44,6 +44,7 @@ async function match(seed: number, until: number): Promise<boolean> {
     r.setSimulationInterval = () => {}; r.lock = () => {}; r.unlock = () => {};
     Object.defineProperty(r, 'clients', { value: [] });
     r.onCreate(); r.notice = () => {};
+    r.macros = [0, 1].map(() => (Math.random() < C.BOTSIM.kobako ? 'kobako' : 'std')); // 陣営ごとの作戦（kobako1。種で決まる）
     r.startMatch(); // 8人とも Bot（キャラは本番と同じ選び方）
     let checkAt = performance.now() + CHECK_MS;
     while (r.phase !== 'ended') {

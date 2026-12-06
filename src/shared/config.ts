@@ -100,7 +100,7 @@ export const CONFIG = {
   MATCHLOG: { bossBig: 0.05, maxBytes: 2 * 2 ** 30 },
   // 誰もいない時の Bot 戦（tools/botsim.ts）。intervalSec: 前回の開始からこの秒数が経つまで始めない（launchd は短い間隔で起こすだけ）。matches: 1回の本数。maxMin: 1回の上限（分）。値は仮置き
   RESULT: { bucketSec: 60, toku: 20 }, // 試合結果画面（src/client/result.ts）の下半分の時間帯の幅（秒、仮置き）。割り切れない最後の列は端数。toku: 徳のグラフの縦軸 -toku〜+toku（超えた分は枠の端で横ばい。右の数字は本当の値。fb1130 N1）
-  BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30 },
+  BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30, kobako: 0.5 }, // kobako: 誰もいない時の Bot 戦で各陣営がマクロ kobako になる確率（それ以外は std。kobako1）
   // 開始と終了の演出
   INTRO_SPEED,
   INTRO_MODE: 'new' as 'new' | 'old', // 開幕演出: new=カメラが敵大将→味方大将→散らかった一角→味方全員→準備してね→3,2,1,0 / old=旧（横並び万歳→味方カットイン→3,2,1→GAME START）
@@ -352,6 +352,8 @@ export const CONFIG = {
   // 層: u＝パワーアップ中は攻め、a＝味方のアシストに同行（近い Bot から escort 人）、e＝残り endSec 秒で大将HP%がリードしていたら全員で守り、w＝味方の誰かが撤退中の間は帰還・逃げをやめて攻め切る（そろって撤退する）
   BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon', 'kobako'] as const,
   BOT_COUNTER: { trigger: 2 },
+  BOT_KOBAKO: { spots: ['entrance', 'smoking'].map((id) => center(ROOMS.find((r) => r.id === id)!)) }, // マクロ kobako の狩り役の持ち場（コバコの出現場所。玄関・ウッドデッキ）。狩り役は持ち場1つに1人
+
   BOT_SORA: { recallHp: 0.7, prep: 15, spotStep: 32, spotNear: 12, scoutStop: 260 }, // マクロ soracannon（botai4。実験用、本番は使わない）: recallHp=そら役が帰還を始めるHP割合、prep=発射の準備を始める残り秒、spotStep=撃つ場所を探す格子(px)、spotNear=撃つ場所に着いたとみなす距離、scoutStop=偵察役が敵の大将の手前で止まる距離。値は仮置き // counter の逆襲に入る敵の撤退中の人数（仮置き）
   BOT_LAYER: { endSec: 60, escort: 2, escortNear: 80, escortFight: 200, assistWait: 200, defendR: 300 }, // escortNear: 同行役がアシストのそばとみなす距離、escortFight: アシストのこの距離以内の敵と戦う、assistWait: 同行役が全員この距離より遠い間はアシストが待つ、defendR: 守りで迎え撃つ自陣の大将からの距離。値は仮置き
   BOT_REPATH: 0.5, // 経路の再計算間隔(秒)
