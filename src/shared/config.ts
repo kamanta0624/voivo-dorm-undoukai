@@ -147,7 +147,7 @@ export const CONFIG = {
   SPAWNS: TEAM_KEYS.map((t) => { const i = inner(room(t, 'study')); return { x: i.x + i.w / 2, y: i.y + i.h * 0.75 }; }), // 大将の拠点（study中心）と重ならない位置
   START_ROOMS: TEAM_KEYS.map((t) => inner(room(t, 'dining'))), // 開始した部屋（食堂。カウント中はここから出られない）
   RECALL_ROOMS: TEAM_KEYS.map((t) => inner(room(t, 'kitchen'))), // リコールの行き先（給湯室）
-  COURIER_START: center(ROOMS.find((r) => r.id === 'entrance')!), // ブイブイ・コバコの出現・復活場所（マップ中央下部）
+  COURIER_START: center(ROOMS.find((r) => r.id === 'entrance')!), // ブイブイ・コバコの試合開始の出現場所（マップ中央下部）。復活は巡回経路の両端（玄関・ウッドデッキ）のうち倒された場所から遠い方（role1）
   COURIER_ROUTE: ['entrance', 'hall', 'smoking'].map((id) => { const r = ROOMS.find((q) => q.id === id)!; return { ...center(r), room: id, area: inner(r) }; }), // コバコの巡回経路: 中央3部屋の中心を往復する（entrance から出発、両端で折り返し。room: 部屋の id、area: 部屋の内側）
   COURIER_DROP: { n: 2, cap: 9 }, // コバコが巡回の部屋に着くたび、その部屋に高性能の徳（TOKU.materialBig）を n 個置く。部屋の未取得のコバコの徳が cap 個以上なら置かない
   WALL_EDGE, // 移動の当たり判定の壁の終端・凸角（wallRects）
@@ -163,13 +163,11 @@ export const CONFIG = {
   ATTACK_COOLDOWN_RANGED: 1.5, // 遠距離（弾のモード）
   VISION_RADIUS: 300,
   VISION_SCALE: 0.6, // 視界の率: 全キャラ・大将の視界半径（stat.vision・VISION_RADIUS）に掛ける。標準（300）が画面の縦（VIEW_H/2＝180）に収まる値。サーバー・クライアントとも visionRadius 経由で使う
-  // ロール固有の効果（キャラの role は chars.ts。HP・攻撃・移動・視界は各キャラの stat）
-  // ロールの条件つきの効果（role2）。数えるのはプレイヤー・Bot だけ（アシスト・大将・コバコは数えない）。距離は体の中心から
-  FIGHTER: { r: 200, foes: 2, cut: 0.1, atk: 1.1 }, // fighter: r 以内に味方がおらず敵が foes 人以上の間、被ダメ ×(1-cut)・与ダメ ×atk
-  SPEED_ROLE: { calm: 5, mult: 1.1 }, // speed: 与ダメ・被ダメ（0でない）から calm 秒たつと移動 ×mult
-  SUPPORT_ROLE: { r: 200, cd: 0.9 }, // support: r 以内に味方が居る間、通常攻撃の間隔 ×cd
-  DEFENSE_CUT: 0.2, // defense: 被ダメ軽減
-  ATTACKER_BOSS_MULT: 2, // attacker: 大将へのダメージ倍率（技にも掛かる）
+  // 全キャラ共通の仕組み（role1。2026-12-06 本人。ロール固有の効果は廃止。role は選択画面の表示だけ）。数えるのはプレイヤー・Bot だけ（アシスト・大将・コバコは数えない）。アシストには付かない
+  GRIT: { cut: 0.1 }, // 奮戦: 本人の視界（半径・壁で遮られる）に見えている味方（自分を含む）が敵より少ない間、被ダメ ×(1-cut)
+  FOCUS: { time: 5, max: 1.1 }, // 集中: 移動していない秒数で 0〜time 秒に直線で 1→max。通常攻撃の射程・視界・通常攻撃の威力に掛ける。移動（移動入力・自分が動く技＝still でない lock）で即0
+  SPRINT: { calm: 5, mult: 1.05 }, // 疾走: 与ダメ・被ダメ（0でない）から calm 秒たつと移動 ×mult
+  MOVE_SCALE: 0.95, // 全体の移動速度の倍率（プレイヤー・アシストの移動に1か所で掛ける。stat の数字・表示はそのまま。role1）
   BULLET_SPEED: 600, // 弾・矢の速さ(px/秒)
   BULLET_RADIUS: 4,
   AIM_MODES: ['nearest', 'lowhp', 'boss', 'courier'], // 照準モード（Tabで順に切り替え）。courier: コバコ最優先（ほかのモードでは通常攻撃がコバコに当たらない）

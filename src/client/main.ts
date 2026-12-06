@@ -1014,7 +1014,7 @@ export class GameScene extends Phaser.Scene {
 
   // 自陣営の視界（位置と半径）: 味方（自キャラは予測位置）と大将と視界を持つ場の物。倒された味方は大爆発の後に縮む（eyeRadius、サーバーの visibleTo と同じ）
   eyes(s: any, myTeam: number, sinceSnap: number) {
-    const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist, p.alive && !!p.ult && p.ult.left !== null) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
+    const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist, p.alive && !!p.ult && p.ult.left !== null, 1 + (C.FOCUS.max - 1) * (p.fo ?? 0)) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
     for (const b of s.bosses) if (b.team === myTeam) out.push({ x: b.x, y: b.y, r: visionRadius() });
     for (const e of s.ents) { const r = e.team === myTeam && ENT_VIEW[e.kind]?.eye?.(e); if (r) out.push({ x: e.x, y: e.y, r }); } // 視界を持つ場の物（サーバーの visibleTo と同じ）
     return out;
@@ -1717,7 +1717,7 @@ export class GameScene extends Phaser.Scene {
 
     // 自キャラ: 射程の円と、硬直中のクールタイムバー
     if (mine?.alive && s.phase !== 'finale') {
-      feet.lineStyle(1, 0xffffff, C.RANGE_ALPHA).strokeCircle(this.me.x, this.me.y, aaRange(mine.char) * (mine.ult && mine.ult.left !== null ? C.POWER_UP.range : 1)); // 通常攻撃の最長射程（近接と遠距離を持つキャラは遠距離。パワーアップ中は POWER_UP.range 倍）
+      feet.lineStyle(1, 0xffffff, C.RANGE_ALPHA).strokeCircle(this.me.x, this.me.y, aaRange(mine.char) * (mine.ult && mine.ult.left !== null ? C.POWER_UP.range : 1) * (1 + (C.FOCUS.max - 1) * (mine.fo ?? 0))); // 通常攻撃の最長射程（近接と遠距離を持つキャラは遠距離。パワーアップ中は POWER_UP.range 倍）
       // 今狙っている対象の足元に輪
       const tp = thingPos(mine.tgt);
       if (tp) feet.lineStyle(2, 0xff3030, C.TARGET_RING_ALPHA).strokeEllipse(tp.x, tp.y, 28, 11);

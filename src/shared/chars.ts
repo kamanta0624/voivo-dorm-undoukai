@@ -5,9 +5,10 @@ import CHARS_JSON from './chars.json';
 import MAP from './map.json';
 
 // 通常攻撃のモード。kind: melee=前方の扇形（ATTACK_ARC）、shot=弾。dmg: ダメージ倍率。far: 対象がこれより遠い（対象なしを含む）ときだけ使う。fx: 近接の斬撃のエフェクトを技ごとの描画（client/skills の fx）に差し替える color
-export type AaMode = { name: string; kind: 'melee' | 'shot'; range: number; cd: number; dmg: number; shot?: 'bullet' | 'cannon' | 'kunai'; speed?: number; far?: number; fx?: string };
+// area: 近接を扇形の代わりに、狙った敵の足元を中心にした直径 area の円にする。walls: その円にかかる壊せる壁を1段階進める。turn: 弾が撃った時の相手を毎秒 turn ラジアンまで曲がって追う（role1）
+export type AaMode = { name: string; kind: 'melee' | 'shot'; range: number; cd: number; dmg: number; shot?: 'bullet' | 'cannon' | 'kunai'; speed?: number; far?: number; fx?: string; area?: number; walls?: boolean; turn?: number };
 export type CharDef = {
-  role?: string; // ロール（fighter・attacker・speed・defense・support。ロール固有の効果と選択画面のロール表示。なし可）
+  role?: string; // ロール（fighter・attacker・speed・defense・support。選択画面のロール表示だけ。ロール固有の効果は role1 で廃止。なし可）
   stat: { hp: number; atk: number; speed: number; vision: number }; // 最大HP・通常攻撃の基本値・移動(px/秒)・視界半径(px)
   walk: 'normal' | 'hover'; // 歩行タイプ。normal=歩きの2コマを交互、hover=移動中は歩きの1コマ目で固定
   aa: AaMode[]; // 通常攻撃のモード（使えるもののうち最後のものを使う）
@@ -24,7 +25,9 @@ const def = (d: Partial<CharDef> & Pick<CharDef, 'skill' | 'desc' | 'stat'>): Ch
 export const CHARS: Record<string, CharDef> = {
   // 花丸パンチ: CT 明けから自動でチャージ（発射・撤退で0）。チャージの秒数が lv[i].t 以上でレベル i+1（最後のレベルで止まる）。発動（矢印で向きを決める）で lv[i].wind 秒溜めて（移動不可・向きは変えられる）から拳を発射。拳はレベルの size 倍の半径・dmg 倍の威力・speed 倍の弾速
   // 拳: 前方へ直進（speed px/秒、range px で消える）、半径 r の拳がキャラ（1体1回）にダメージ・壁を破壊して貫通。芯（半径 core、タメで変わらない）が壊せない壁に触れると消える。パッシブ: 壁へ push 秒押し込み続けるとその壁を壊す（reach: 前方の壁を探すタイル数、w×d: 壊す範囲(タイル)）。Bot: 壁破壊で経路が botSave(px)以上短くなるなら使う（botCheck 秒ごとに判定。壁破壊はタメなし）。敵へはその時のチャージのレベルで撃つ
-  hanamaru: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, desc: '時間とともに力が溜まり、溜まった分だけ大きな拳をまっすぐ飛ばす（大きいほど撃つ前の溜めが長い）。溜まるほど拳が大きく強く、遅くなる。当たった敵にダメージ、壁を削り、壊れたら突き進む', passive: '壁に押し込み続けると、その壁を壊す', role: 'fighter', skill: { name: '花丸パンチ', ct: 5 /* tune9b: 10→5 */, speed: 360, range: 520, r: 30, core: 8 /* tune9b: 15→8 */, dmg: 40, reach: 3, w: 3, d: 2, push: 0.05, botSave: 320, botCheck: 0.25, lv: [{ t: 0, size: 1, dmg: 0.8, speed: 1, wind: 0 }, { t: 10, size: 1.5, dmg: 1.2, speed: 0.75, wind: 0.5 }, { t: 25, size: 2, dmg: 1.76, speed: 0.55, wind: 1 }] } }),
+  // 通常攻撃はハンマー（role1）: 狙った敵の足元を中心にした直径 area の円に当たり、円にかかる壊せる壁も削る。1発は近接の dmg 倍
+  hanamaru: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, aa: [{ ...MELEE, name: 'ハンマー', dmg: 2, area: 60, walls: true, fx: 'hammer' }], desc: '時間とともに力が溜まり、溜まった分だけ大きな拳をまっすぐ飛ばす（大きいほど撃つ前の溜めが長い）。溜まるほど拳が大きく強く、遅くなる。当たった敵にダメージ、壁を削り、壊れたら突き進む', passive: '壁に押し込み続けると、その壁を壊す', role: 'fighter', skill: { name: '花丸パンチ', ct: 5 /* tune9b: 10→5 */, speed: 360, range: 520, r: 30, core: 8 /* tune9b: 15→8 */, dmg: 40, reach: 3, w: 3, d: 2, push: 0.05, botSave: 320, botCheck: 0.25, lv: [{ t: 0, size: 1, dmg: 0.8, speed: 1, wind: 0 }, { t: 10, size: 1.5, dmg: 1.2, speed: 0.75, wind: 0.5 }, { t: 25, size: 2, dmg: 1.76, speed: 0.55, wind: 1 }] } }),
+  // 吹雪は予告（そらの発射の遅れの最短＝sora.skill.delay[1] 秒。範囲は予告した時の場所・向きのまま。予告の間も動ける。role1）の後に出る
   // 通常攻撃はクナイ投げ（中距離。射程は吹雪の長さと同じ 200、間隔は近接の1.1倍、威力の倍率は近接と同じ。fb1124）。弾速は仮置き
   whitecul: def({ stat: { hp: 96, atk: 19.2, speed: 187, vision: 390 }, desc: '中距離でクナイを投げて戦う。技は前方に吹雪を起こし、範囲の敵にダメージを与えてはじき飛ばす', role: 'speed', aa: [{ name: 'クナイ', kind: 'shot', range: 150, cd: C.ATTACK_COOLDOWN_MELEE * 1.0, dmg: 1, shot: 'kunai', speed: 600 }], skill: { name: '吹雪', ct: 7.2, len: 200, w: 80, dmg: 20, push: 80 } }),
   sayo: def({ stat: { hp: 84, atk: 33.6, speed: 170, vision: 300 }, desc: 'しばらく足が速くなり、自分のまわりの敵を斬り続ける', role: 'attacker', skill: { name: '疾風乱舞', ct: 8, dur: 3, speed: 1.6, every: 0.3, r: 60, dmg: 12, markHits: 4 } }),
@@ -34,7 +37,7 @@ export const CHARS: Record<string, CharDef> = {
   mochiko: def({ stat: { hp: 168, atk: 21.6, speed: 144.5, vision: 300 }, desc: 'ファンネル6機を出す。敵を囲んで撃つ（ファンネルは攻撃されると壊れる）', role: 'defense', walk: 'hover', skill: { name: 'ファンネル', ct: 21, n: 6, hp: 20, life: 15, sense: 250, dmg: 6, markHits: 3, every: 1, range: 60, speed: 220, radius: 6, pathMax: 400, ring: 44, slotStep: Math.PI / 3, retarget: 0.5, leash: 200 } }), // pathMax: 向かう敵までの経路長の上限、ring: 敵を囲む半径、slotStep: 射撃ごとに回り込む角度、retarget: 対象と経路の見直し間隔
   // arrow: 技の矢印の表示だけの長さ(px。突撃の距離・判定は変えない)、windup: タメの秒数、speed/side: 進む速さ・進行方向に垂直な移動の速さ（移動速度に対する倍率）、dur: 最大秒数、len×w: エフェクト（＝攻撃判定）の大きさ、head: 頭の中心の自キャラからの距離、smoke: 煙が消えるまでの秒数、spin: 渦の回転(ラジアン/秒)
   // fx: 見た目。渦: 筋の本数・[色, 太さ, 不透明度]（交互）・回り込む量(ラジアン)・半径（始め〜終わり）・尾へずれる量(px)。警告: 点滅の間隔・矢印の数。タメ中の白い点滅の間隔
-  aru: def({ stat: { hp: 96, atk: 19.2, speed: 187, vision: 390 }, desc: 'タメてから決めた方向へ突撃。壁を削り、触れた敵にダメージ', role: 'speed', skill: { name: '突撃', ct: 6, arrow: 190, windup: 0.8, speed: 1, side: 0.4, dur: 2, len: 160, w: 126, head: 40, dmg: 60, smoke: 0.6, spin: 9, fx: { strands: 7, lines: [[0xff8a00, 6, 0.85], [0xffe14a, 4, 0.9]], turn: Math.PI * 2.6, r0: 4, r1: 70, back: 80, warnBlinkMs: 120, arrows: 5, blinkMs: 90 } } }),
+  aru: def({ stat: { hp: 96, atk: 19.2, speed: 187, vision: 390 }, desc: 'タメてから決めた方向へ突撃。壁を削り、触れた敵にダメージ', role: 'fighter' /* role1: speed→fighter（表示だけ） */, skill: { name: '突撃', ct: 6, arrow: 190, windup: 0.8, speed: 1, side: 0.4, dur: 2, len: 160, w: 126, head: 40, dmg: 60, smoke: 0.6, spin: 9, fx: { strands: 7, lines: [[0xff8a00, 6, 0.85], [0xffe14a, 4, 0.9]], turn: Math.PI * 2.6, r0: 4, r1: 70, back: 80, warnBlinkMs: 120, arrows: 5, blinkMs: 90 } } }),
   // オーバードライブ: dur 秒、移動 speed 倍・通常攻撃しない。every 秒ごとにその場へ残像（敵の通常攻撃・自動照準の対象になるおとり。decoyLife 秒か攻撃を受けると消える。HP decoyHp）を置く
   // 触れた敵（中心間 敵の半径＋touch px 以内のプレイヤー・大将）にダメージ予約（同じ敵は1回のオーバードライブで1回）。終了時に予約が1人以上いれば pose 秒ポーズで硬直してから予約の全員へ dmg（大将へは bossDmg）。途中で倒されたら不発。Bot: 敵が botRange 内なら使い、予約していない敵へ寄る
   bii: def({ stat: { hp: 84, atk: 14.4, speed: 170, vision: 300 }, desc: '矢印の向きの少し前に分身を出し、4体まで続けて出す。分身は出た時に味方から見えている敵へ向いて少し進んで止まり（敵の所より先へは進まない）、周りの敵を攻撃して消える（敵が見えていなければその場で攻撃。次の分身は前の分身が止まった所に出る）。分身は周りを見通し、攻撃を受けると消える（次の分身は消えた所から出る）', role: 'support', skill: { name: 'オーバードライブ', ct: 7, n: 4, step: 63, ahead: 42, spawn: 0.1, move: 0.25, stop: 0.15, still: 0.4, r: 40, dmg: 15, bossDmg: 7.5, hp: 1, botRange: 252 } }), // tune9b: 分身4体（63-1 B 1体84px＝ドットの背丈×2 → 12-04 半分の42px・矢印で狙う・63-2 B・63-3 B 本人はその場・63-4 A HP1・63-5 B 合計の距離 168 以内で使う・bii3: ahead＝1体目を本人から矢印の向きへ出す距離＝ドットの背丈42px（step とは別）。分身の視界の半径＝step。bii3 9: CT 10→7・step 42→63（1.5倍。合計・Bot の距離 252）、12: 前進は出た時のターゲットまでの距離まで（追い越さない））
@@ -62,7 +65,7 @@ export const CHARS: Record<string, CharDef> = {
   // ソーラーキャノン: 自動でチャージ。試合開始・復活・発射の後は CT（ct 秒）で、その間は溜まらない（撃てない）。CT が明けてから0秒で溜まり始める（撤退で0、発射で0）。発射すると本人はその場で止まり、照射秒（keys の第5列）の間ビーム（幅 w）を照射。向きは移動入力の方へ毎秒 turn ラジアンまで変わる
   // ビームはキャラを貫通して every 秒おきに多段ヒット（1キャラ 照射秒÷every 回まで。試合終了までに照射秒が残っていない時は、その回数を残り時間に等間隔で詰める）、壊せる壁は壊して進み、外壁・射程の端で止まる。チャージ boomFrom 秒以上なら、当たったキャラ・壁（照射開始時の壁の長方形）ごと・射程の端（外壁）に1照射1回ずつ爆発（範囲の壁も壊す。爆発のダメージは1キャラ1照射1回）
   // keys: [チャージ秒, 総ダメージ（照射の間ずっと入り続けたビームの合計＋爆発1回。大将2倍の前）, 射程(px), 爆発半径(px), 照射秒]。間は線形補間、最初より前は最初、最後より後は最後。総ダメージはビーム beamShare：爆発（残り）に分ける（爆発なしは全部ビーム）
-  // 最後のキーフレームの大将へは、全倍率（DAMAGE_MULT・ATTACKER_BOSS_MULT）を掛けた後の合計が bossMax になる値を別に使う。総ダメージ（大将へも）は最後のキーフレームで止めず、最後の区間（265→285秒）の伸び方 × grow で伸び続ける（sora4。射程・爆発半径・照射秒は最後の値のまま）。ビームが大将に当たっている間は大将の拠点移動が起きない
+  // 最後のキーフレームの大将へは、全倍率（DAMAGE_MULT）を掛けた後の合計が bossMax になる値を別に使う（role1 で大将×2 を廃止。最大は1200のまま）。総ダメージ（大将へも）は最後のキーフレームで止めず、最後の区間（265→285秒）の伸び方 × grow で伸び続ける（sora4。射程・爆発半径・照射秒は最後の値のまま）。ビームが大将に当たっている間は大将の拠点移動が起きない
   // delay: 発射からビームが出るまでの秒数（その間は射程全体に届かない。照射秒はビームが出てから数える）。チャージ0秒で delay[0]、delayAt 秒以上で delay[1]、その間は直線。チャージが keys の最後から2番目の秒数（265）を超えた発射は遅れなし
   //   delay[1] = 0.25秒（反応時間）＋（ビームの幅 w の半分 ＋ PLAYER_RADIUS）÷ WhiteCUL の移動速度 ≒ 0.346秒（hitbox1 の前の、足元の円で決めた値）。delay[0] = 0.5秒（2026-11-27 hitbox1）
   // glow: そらの光（1つ・たくさんちらつく）が付くチャージ秒。Bot: チャージ botMin 秒以上で、ビームの線上に敵か大将がいれば撃つ
@@ -73,7 +76,7 @@ export const CHARS: Record<string, CharDef> = {
   }),
   kiritan: def({
     stat: { hp: 100, atk: 20, speed: 136, vision: 300 }, desc: '1回目で射程内の敵をロックオン、2回目でロックした全員へホーミング弾を撃ち込む', role: 'attacker' /* role2 */,
-    aa: [/* aarange1: 近接の包丁を試験的に削除（戻すときはコメントを外す） { ...MELEE, name: '包丁', dmg: 1.2 }, */ { name: 'きりたん砲', kind: 'shot', range: 200 /* aarange1: 310→200 */, cd: C.ATTACK_COOLDOWN_RANGED, dmg: 0.85, shot: 'cannon', speed: 300, far: 60 }],
+    aa: [/* aarange1: 近接の包丁を試験的に削除（戻すときはコメントを外す） { ...MELEE, name: '包丁', dmg: 1.2 }, */ { name: 'きりたん砲', kind: 'shot', range: 200 /* aarange1: 310→200 */, cd: C.ATTACK_COOLDOWN_RANGED, dmg: 1.1 /* role1: 0.85→1.1 */, shot: 'cannon', speed: 300, far: 60, turn: (Math.PI * 2) / 3 /* role1: ずんだアローと同じ誘導 */ }],
     skill: { name: '全弾斉射', ct: 7.2, range: 200 /* aim1: 310→200 */, homeMax: 200, vanish: 250, lockEvery: 0.1, lockMax: 3, perTarget: 4, volleys: 3, volleyGap: 0.3, dmg: 6, markSplit: 2, r: 4, life: 3, maxSpeed: 650, straightSpeed: 450, spreadT: 0.35, spreadSpeed: 70, accel: 1400, leadT: 0.3, leadSpeed: 520, leadAngle: 0.5, brakeT: 0.12, orphanSpeed: 450 },
   }),
 };
@@ -91,8 +94,8 @@ export const roleOf = (char?: string) => { const r = CHARS[char ?? '']?.role; re
 // キャラの視界半径。char なし（大将）・定義のないキャラ（アシスト）は基本値
 export const visionRadius = (char?: string) => (CHARS[char ?? '']?.stat.vision ?? C.VISION_RADIUS) * C.VISION_SCALE; // 視界の率（VISION_SCALE）を掛けた半径
 // 撃破後の視界半径（サーバー・クライアント共通）。ko: 撃破からの秒数（null＝生存）。大爆発までは visionRadius、その後 RESPAWN_BASE までに (1−t)^2 で0へ縮む。アシストは大爆発で0。ult: パワーアップ中（POWER_UP.vision 倍。tune8b 2章）
-export const eyeRadius = (char: string, ko: number | null, assist = false, ult = false) => {
-  const r = visionRadius(char) * (ult ? C.POWER_UP.vision : 1), K = C.KO_FX, end = K.shake + K.boom;
+export const eyeRadius = (char: string, ko: number | null, assist = false, ult = false, k = 1) => { // k: 集中の倍率（role1）
+  const r = visionRadius(char) * (ult ? C.POWER_UP.vision : 1) * k, K = C.KO_FX, end = K.shake + K.boom;
   if (ko === null || ko < end) return r;
   const t = (ko - end) / (C.RESPAWN_BASE - end);
   return assist || t >= 1 ? 0 : r * (1 - t) ** 2;

@@ -61,7 +61,7 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
     ok(`弾の威力は撃った時点の状態（MAX で撃って当たる前に解けても ${ended}、解けない時 ${keep}）`, keep > 0 && ended === keep, { keep, ended });
   }
   const r = mk(); const A = r.players.get('00'); power(r, A, 0);
-  ok('移動速度・受けるダメージはパワーアップで変わらない（形態の speed・def は無い）', near(r.speedOf(A), CHARS.sayo.stat.speed) && near(r.cutDmg(A, 100, false), 100) && !('ULT_FORMS' in C));
+  ok('移動速度・受けるダメージはパワーアップで変わらない（形態の speed・def は無い）', near(r.speedOf(A), CHARS.sayo.stat.speed * C.SPRINT.mult * C.MOVE_SCALE) && near(r.cutDmg(A, 100, false), 100) && !('ULT_FORMS' in C));
 }
 
 // 3. リコールと復帰
@@ -77,14 +77,14 @@ const near = (a: number, b: number, e = 1e-9) => Math.abs(a - b) <= e;
   ok(`リコールの溜め: 通常 ${C.RECALL_HOLD}秒・パワーアップ中 ${C.RECALL_HOLD_ULT}秒`, near(n.done!, C.RECALL_HOLD, 0.051) && near(u.done!, C.RECALL_HOLD_ULT, 0.051), { normal: n.done, ult: u.done });
   const safeLen = (x: any) => Math.round((x.A.st.safe?.until - x.r.now) * 100) / 100;
   ok(`リコール成功の後の無敵: 通常 ${C.SAFE.recall}秒・パワーアップ中 ${C.SAFE.recallUlt}秒`, near(safeLen(n), C.SAFE.recall, 0.01) && near(safeLen(u), C.SAFE.recallUlt, 0.01), { normal: safeLen(n), ult: safeLen(u) });
-  const { r, A } = n, sp0 = CHARS.sayo.stat.speed, hp0 = A.hp;
+  const { r, A } = n, sp0 = CHARS.sayo.stat.speed * C.MOVE_SCALE, hp0 = A.hp; // role1: 全体の移動×0.95（疾走は交戦なしの時だけ）
   r.damagePlayer(A, 50, null);
-  ok(`無敵の間は被弾しても HP が減らず、移動速度は ×${C.SAFE.speed}`, A.hp === hp0 && near(r.speedOf(A), sp0 * C.SAFE.speed), { hp: A.hp, sp: r.speedOf(A) });
+  ok(`無敵の間は被弾しても HP が減らず、移動速度は ×${C.SAFE.speed}`, A.hp === hp0 && near(r.speedOf(A), sp0 * C.SAFE.speed * (r.sprint(A) ? C.SPRINT.mult : 1)), { hp: A.hp, sp: r.speedOf(A) });
   A.cooldownUntil = 0; A.tgt = null; r.attack('00', 0); const atk = A.cooldownUntil > r.now;
   A.skillReadyAt = 0; r.skill('00'); const skl = A.skillReadyAt > r.now;
   ok('無敵の間も通常攻撃・技が出る', atk && skl, { atk, skl });
   r.now = A.st.safe.until + 0.01; r.damagePlayer(A, 10, null);
-  ok('時間切れで元に戻る（被弾で減る・速度は元）', A.hp < hp0 && near(r.speedOf(A), sp0), { hp: A.hp });
+  ok('時間切れで元に戻る（被弾で減る・速度は元）', A.hp < hp0 && near(r.speedOf(A), sp0) && !r.sprint(A), { hp: A.hp });
   const B = r.players.get('10'); r.damagePlayer(B, 1e9, null); r.now = B.respawnAt; r.respawn(B);
   ok(`撃破から復帰した後の無敵: ${C.SAFE.respawn}秒（被弾しても減らない）`, near(B.st.safe.until - r.now, C.SAFE.respawn) && (r.damagePlayer(B, 50, null), B.hp === r.maxHp(B)));
 }
