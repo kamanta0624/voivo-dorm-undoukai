@@ -650,7 +650,7 @@ console.log('--- バランス（ending1）');
   ok('POWER_MULT は旧の0.7倍 [0.49, 0.7, 0.98, 1.4]（見た目のオーラは据え置き）', JSON.stringify(C.POWER_MULT) === JSON.stringify([0.49, 0.7, 0.98, 1.4]) && JSON.stringify(C.POWERUP_AURA.scale) === JSON.stringify([1.2, 1.2 + 0.8 / 3, 1.2 + 1.6 / 3, 2]));
   ok('POWER_WEIGHTS: レベル3・4はコバコから出ない [30, 40, 0, 0]', JSON.stringify(C.POWER_WEIGHTS) === JSON.stringify([30, 40, 0, 0]));
   const K = CHARS.kiritan, cannon = K.aa.find((m) => m.name === 'きりたん砲')!;
-  ok('きりたん: 通常攻撃はきりたん砲だけ（包丁は aarange1 で試験的に削除）、きりたん砲 射程200（aarange1 で310から短縮）・ダメージ1.1（role1: 0.85→1.1）・誘導 毎秒120°、全弾斉射 射程200（aim1 で310から短縮）・1発6（tune5）', K.aa.length === 1 && cannon.range === 200 && cannon.dmg === 1.1 && Math.abs(cannon.turn! - (Math.PI * 2) / 3) < 1e-12 && K.skill.range === 200 && K.skill.dmg === 6);
+  ok('きりたん: 通常攻撃はきりたん砲だけ（包丁は aarange1 で試験的に削除）、きりたん砲 射程200（aarange1 で310から短縮）・ダメージ1.1（role1: 0.85→1.1）・誘導 毎秒90°（role1: 120°→90°）、全弾斉射 射程200（aim1 で310から短縮）・1発6（tune5）', K.aa.length === 1 && cannon.range === 200 && cannon.dmg === 1.1 && Math.abs(cannon.turn! - Math.PI / 2) < 1e-12 && K.skill.range === 200 && K.skill.dmg === 6);
   ok('めたんのドリル: 持続2.4秒', CHARS.metan.skill.dur === 2.4);
   ok('コバコの徳: 1部屋に2個、上限9は据え置き', C.COURIER_DROP.n === 2 && C.COURIER_DROP.cap === 9);
   const box: number[] = [0, 0, 0, 0]; for (let i = 0; i < 20000; i++) box[lottery(C.POWER_WEIGHTS)]++;

@@ -76,7 +76,7 @@ export const CHARS: Record<string, CharDef> = {
   }),
   kiritan: def({
     stat: { hp: 100, atk: 20, speed: 136, vision: 300 }, desc: '1回目で射程内の敵をロックオン、2回目でロックした全員へホーミング弾を撃ち込む', role: 'attacker' /* role2 */,
-    aa: [/* aarange1: 近接の包丁を試験的に削除（戻すときはコメントを外す） { ...MELEE, name: '包丁', dmg: 1.2 }, */ { name: 'きりたん砲', kind: 'shot', range: 200 /* aarange1: 310→200 */, cd: C.ATTACK_COOLDOWN_RANGED, dmg: 1.1 /* role1: 0.85→1.1 */, shot: 'cannon', speed: 300, far: 60, turn: (Math.PI * 2) / 3 /* role1: ずんだアローと同じ誘導 */ }],
+    aa: [/* aarange1: 近接の包丁を試験的に削除（戻すときはコメントを外す） { ...MELEE, name: '包丁', dmg: 1.2 }, */ { name: 'きりたん砲', kind: 'shot', range: 200 /* aarange1: 310→200 */, cd: C.ATTACK_COOLDOWN_RANGED, dmg: 1.1 /* role1: 0.85→1.1 */, shot: 'cannon', speed: 300, far: 60, turn: Math.PI / 2 /* role1: 毎秒90°（ずんだアローの120°から弱め） */ }],
     skill: { name: '全弾斉射', ct: 7.2, range: 200 /* aim1: 310→200 */, homeMax: 200, vanish: 250, lockEvery: 0.1, lockMax: 3, perTarget: 4, volleys: 3, volleyGap: 0.3, dmg: 6, markSplit: 2, r: 4, life: 3, maxSpeed: 650, straightSpeed: 450, spreadT: 0.35, spreadSpeed: 70, accel: 1400, leadT: 0.3, leadSpeed: 520, leadAngle: 0.5, brakeT: 0.12, orphanSpeed: 450 },
   }),
 };
