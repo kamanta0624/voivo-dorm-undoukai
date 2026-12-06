@@ -46,6 +46,16 @@ for (const mc of macros) {
   out.push(`| ${mc} | ${pct(t10 / tn)} | ${pct(t0 / tn)} | ${a('ult')}／${a('assist')}／${a('seven')} | ${a('boxMe')}／${a('boxOp')} |`);
 }
 
+// ラッシュ（tkrush 系。kbdef1 4回目）
+const rm = macros.filter((mc) => mc.startsWith('tkrush'));
+if (rm.length) {
+  out.push('\n| 作戦 | ラッシュ回数 | ラッシュ中の大将ダメージ（1試合） | 1回あたりの大将ダメージ | ラッシュ中のデス（1試合） | 1回あたりのデス | 集合の秒（1回平均） | 集合しきれず出発 |', '|---|---|---|---|---|---|---|---|');
+  for (const mc of rm) {
+    const gs = games.filter((m) => m.teams[side(m)].macro === mc), T = gs.map((m) => m.teams[side(m)].tr), sum = (k: string) => T.reduce((q, x) => q + (x?.[k] ?? 0), 0), n = gs.length, N = sum('n') || 1;
+    out.push(`| ${mc} | ${r2(sum('n') / n)} | ${r1(sum('bossDmg') / n)} | ${r1(sum('bossDmg') / N)} | ${r2(sum('deaths') / n)} | ${r2(sum('deaths') / N)} | ${r2(sum('gatherSec') / N)} | ${pct(sum('timeoutN') / N)} |`);
+  }
+}
+
 // kbdef 系の陣営のキャラ別・4人組み合わせ別（対 kobako 勝率、出場数つき）
 const kd = games.filter((m) => m.teams[side(m)].macro !== 'std');
 const tally = (keyOf: (m: any) => string[]) => { const T = new Map<string, [number, number]>(); for (const m of kd) for (const k of keyOf(m)) { const v = T.get(k) ?? [0, 0]; v[0] += score(m, side(m)); v[1]++; T.set(k, v); } return T; };
