@@ -47,7 +47,7 @@ for (const mc of macros) {
 }
 
 // ラッシュ（tkrush 系。kbdef1 4回目）
-const rm = macros.filter((mc) => mc.startsWith('tkrush'));
+const rm = macros.filter((mc) => games.some((m) => m.teams[side(m)].macro === mc && m.teams[side(m)].tr));
 if (rm.length) {
   out.push('\n| 作戦 | ラッシュ回数 | ラッシュ中の大将ダメージ（1試合） | 1回あたりの大将ダメージ | ラッシュ中のデス（1試合） | 1回あたりのデス | 集合の秒（1回平均） | 集合しきれず出発 |', '|---|---|---|---|---|---|---|---|');
   for (const mc of rm) {

@@ -45,7 +45,7 @@ async function match(seed: number, kdTeam: number) {
     r.spawnCourier = () => {
       sp(); const c = r.couriers[0], end = r.courierSpawnAt().end;
       const nearest = (ids: (string | null)[]) => Math.min(...ids.map(P).filter((q: any) => q?.alive).map((q: any) => hyp(q, c)), Infinity);
-      spawn = { t: r.now, spot: end ? 'smoking' : 'entrance', guardD: r0(nearest(guards())), hunterD: r0(nearest(hunters())), guardAt: null as number | null, hunterAt: null as number | null, g: snap(P(guards()[end ? 1 : 0]), end ? 1 : 0, c, kdTeam), h: snap(P(hunters()[end ? 1 : 0]), end ? 1 : 0, c, kbT), push: pushOn() };
+      spawn = { t: r.now, spot: end ? 'smoking' : 'entrance', guardD: r0(nearest(r.ke[kdTeam] ? [...r.players.values()].filter((q: any) => q.team === kdTeam && !q.assist).map((q: any) => q.id) : guards())), hunterD: r0(nearest(hunters())), guardAt: null as number | null, hunterAt: null as number | null, g: snap(P(guards()[end ? 1 : 0]), end ? 1 : 0, c, kdTeam), h: snap(P(hunters()[end ? 1 : 0]), end ? 1 : 0, c, kbT), push: pushOn() };
       spawns.push(spawn);
     };
     const rc = r.rec.courier.bind(r.rec); r.rec.courier = (room: any, p: any) => { killer = p; rc(room, p); };
