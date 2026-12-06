@@ -15,14 +15,14 @@ export function updateBots(room: GameRoom) {
     if (room.counterMode[t] === 'hold' && dead(1 - t) >= C.BOT_COUNTER.trigger) { room.counterMode[t] = 'attack'; room.counterN[t]++; }
     else if (room.counterMode[t] === 'attack' && dead(t) === n(t)) room.counterMode[t] = 'hold';
   }
-  for (const t of [0, 1]) { room.scUpdate(t); antiKobako(room, t); kdUpdate(room, t); }
+  for (const t of [0, 1]) { room.scUpdate(t); antiKobako(room, t); kdUpdate(room, t); trUpdate(room, t); }
   for (const p of room.players.values()) if (p.bot && p.alive && !(room.practice && p.id === 'foe' && room.foeMode === 'stand')) room.botThink(p, obs); // 練習の棒立ちは考えない（動かない）
 }
 
 // コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されてから、復活して BOT_ANTI_KOBAKO.chase 秒たつまでの間、1人が復活地点へ向かう
 // 選ぶのは、その時に復活地点に一番近い、生きていてパワーアップしていない Bot（役割の決まったキャラ botRole は除く）。倒されたり・パワーアップしたら選び直す
 function antiKobako(room: GameRoom, t: number) {
-  const mc = room.macros[t].split('+')[0], on = mc !== 'kobako' && !C.BOT_KBDEF.variants[mc] && room.courierKo && (room.couriers.length === 0 || room.now < room.courierAt + C.BOT_ANTI_KOBAKO.chase);
+  const mc = room.macros[t].split('+')[0], on = mc !== 'kobako' && !C.BOT_KBDEF.variants[mc] && !mc.startsWith('tkrush') && room.courierKo && (room.couriers.length === 0 || room.now < room.courierAt + C.BOT_ANTI_KOBAKO.chase);
   if (!on) { room.akb[t] = null; return; }
   const ok = (q?: Player) => !!q && q.team === t && q.bot && !q.assist && q.alive && !q.ult && !SKILLS[q.char]?.botRole;
   if (ok(room.players.get(room.akb[t] ?? ''))) return;
@@ -64,6 +64,31 @@ function kdUpdate(room: GameRoom, t: number) {
   const g = spots.filter((s) => foeNear(s)).sort((a, b) => dd(a) - dd(b))[0] ?? spots.find((_, i) => { const q = room.players.get(kd.guards[i] ?? ''); return !q || !q.alive; }) ?? null;
   if (g && g !== kd.gank) kd.gankN++;
   kd.gank = g;
+}
+
+// マクロ tkrush（kbdef1 4回目）: ラッシュの開始・集合・出発・終了と記録
+function trUpdate(room: GameRoom, t: number) {
+  const tr = room.tr[t];
+  if (!tr) return;
+  const all = [...room.players.values()], W = C.BOT_KBDEF.assistW, R = C.BOT_TKRUSH, boss = room.bosses[1 - t];
+  const power = (tm: number) => all.filter((q) => q.team === tm && q.alive).reduce((s, q) => s + (q.assist ? W[Math.min(q.tier, W.length - 1)] : 1), 0);
+  const adv = power(t) - power(1 - t) >= 1, ults = all.filter((q) => q.team === t && !q.assist && q.alive && q.ult && !q.ult.pending);
+  const dmg = () => room.bossDmg[t].player + room.bossDmg[t].assist;
+  if (!tr.on) {
+    if (!adv || !ults.length) return;
+    const u = ults.sort((a, b) => Math.hypot(a.x - boss.x, a.y - boss.y) - Math.hypot(b.x - boss.x, b.y - boss.y))[0];
+    Object.assign(tr, { on: true, go: false, t0: room.now, rally: { x: u.x, y: u.y }, members: all.filter((q) => q.team === t && q.bot && !q.assist && q.alive && !SKILLS[q.char]?.botRole).map((q) => q.id), b0: dmg() });
+    tr.n++;
+    return;
+  }
+  for (const id of [...tr.members]) if (!room.players.get(id)?.alive) { tr.members = tr.members.filter((x) => x !== id); tr.deaths++; } // 倒れた参加者は抜ける
+  tr.bossDmg += dmg() - tr.b0; tr.b0 = dmg();
+  const end = room.macros[t].split('+')[0] === 'tkrushc' ? !adv && !ults.length : !tr.members.length;
+  if (end || !tr.members.length) { tr.on = false; if (!tr.go) tr.gatherSec += room.now - tr.t0; return; }
+  if (!tr.go) {
+    const near = tr.members.every((id) => { const q = room.players.get(id)!; return Math.hypot(q.x - tr.rally.x, q.y - tr.rally.y) <= R.gather; });
+    if (near || room.now - tr.t0 >= R.wait) { tr.go = true; tr.gatherSec += room.now - tr.t0; if (!near) tr.timeoutN++; }
+  }
 }
 
 // Botが技を使う価値があるか（技の範囲内に対象がいるか）
@@ -124,6 +149,14 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   const save = !!kd && !!kv && kv.keep !== undefined && room.teams[p.team].toku < kv.keep && gi < 0 && !(p.ult && !p.ult.pending) && !kd.push;
   const ownSide = (x: number) => (p.team === 0 ? x < C.MAP_W / 2 : x > C.MAP_W / 2);
   if (save) { foes = foes.filter((e) => e.id === room.teams[1 - p.team].wanted || ownSide(e.x) || room.now - (p.lastHitBy.get(e.id) ?? -Infinity) < C.BOT_RECALL_SAFE); p.eating = false; }
+  // マクロ tkrush: ラッシュの参加者。集合中は集合点へ、出発後は集団の中心から離れていれば寄り、敵キャラを狙わずに敵大将へ（下の役割 raid の処理。大将が見えたら攻撃）
+  const tr = room.tr[p.team], rush = !!tr?.on && tr.members.includes(p.id);
+  if (rush && !tr!.go) { room.rec.bot(p, 'rush'); if (Math.hypot(p.x - tr!.rally.x, p.y - tr!.rally.y) > 24) return go(tr!.rally, 'rally'); return room.setInput(p.id, 0, 0); }
+  if (rush) {
+    const ms = tr!.members.map((id) => room.players.get(id)!).filter((q) => q.alive), cx = ms.reduce((s, q) => s + q.x, 0) / ms.length, cy = ms.reduce((s, q) => s + q.y, 0) / ms.length;
+    if (Math.hypot(p.x - cx, p.y - cy) > C.BOT_TKRUSH.spread) { room.rec.bot(p, 'rush'); return go({ x: cx, y: cy }, 'rushc'); }
+    foes = [];
+  }
   // 1. 近くの敵を攻撃（指名手配中の敵を優先）
   const wanted = foes.find((e) => e.id === room.teams[1 - p.team].wanted);
   const enemy = wanted ?? (ph?.focusLow ? [...foes].sort((u, v) => u.hp / room.maxHp(u) - v.hp / room.maxHp(v))[0] : best(foes, (e) => `p:${e.id}`));
@@ -155,14 +188,14 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     }
   }
   // 2. コバコ: 落とした荷物をすぐ拾える位置にいるときだけ攻撃する
-  const c = kv?.noCourier ? undefined : room.couriers[0]; // kbtoku: コバコを攻撃しない
+  const c = kv?.noCourier || rush ? undefined : room.couriers[0]; // kbtoku: コバコを攻撃しない
   if (c && dist(c) <= C.BOT_COURIER_RANGE && room.visibleTo(p.team, c.x, c.y, obs)) {
     p.goal = `c:${c.id}`; room.rec.bot(p, 'courier');
     if (dist(c) <= C.ATTACK_RANGE + C.PLAYER_RADIUS - 4 && lineOfSight(p.x, p.y, c.x, c.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(c.y - p.y, c.x - p.x), true); }
     return room.botGoto(p, c, obs);
   }
   // 3. 見えている荷物を拾いに行く（触れると拾う）
-  const box = best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
+  const box = rush ? undefined : best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
   // マクロ kbdef（kbdef1）: 守り役は常に持ち場でコバコを追う（持ち場から leash 以内）／待つ。徳稼ぎ（パワーアップ中を除く）は攻め上がり中でなければ敵アシストの処理＞救援＞資材
   const ulting = !!p.ult && !p.ult.pending;
@@ -204,7 +237,8 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   if (role === 'counter') role = room.counterMode[p.team] === 'attack' ? 'raid' : 'guard'; // counter: 構えは守り、逆襲は攻め
   if (room.sc[p.team]?.abort) role = [...room.players.values()].filter((q) => q.team === p.team && !q.assist).indexOf(p) % 2 === 0 ? 'gather' : 'raid'; // soracannon をやめた後は std の役割
   if (allIn) role = 'raid';
-  else if (kd && kv && !!p.ult && !p.ult.pending) role = 'ultraid'; // kbdef: パワーアップしたキャラは本人だけ攻め上がる（本人）
+  else if (rush) role = 'raid'; // tkrush のラッシュ
+  else if ((kd && kv || tr) && !!p.ult && !p.ult.pending) role = 'ultraid'; // kbdef: パワーアップしたキャラは本人だけ攻め上がる（本人）
   else if (kd?.push) role = 'raid'; // kbdef の攻め上がり
   else if (fl) {
     const pct = (t: number) => room.bosses[t].hp / C.BOSS_HP;
@@ -236,7 +270,7 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     return m ? go(m, `mat:${m.id}`) : go({ x: C.MAP_W / 2, y: C.MAP_H / 2 }, 'center');
   }
   const boss = room.bosses[1 - p.team];
-  room.rec.bot(p, role === 'ultraid' ? 'ultraid' : kd?.push ? 'push' : 'raid');
+  room.rec.bot(p, role === 'ultraid' ? 'ultraid' : rush ? 'rush' : kd?.push ? 'push' : 'raid');
   if (room.visibleTo(p.team, boss.x, boss.y, obs)) { p.goal = 'boss'; room.rec.bot(p, role === 'ultraid' ? 'ultraid' : 'boss'); return botFight(room, p, boss, C.BOSS_RADIUS, obs); }
   const bs = room.bases[1 - p.team];
   // 未見回りの部屋のうち近い部屋（同じくらいならランダム、詰まった部屋は避ける）
