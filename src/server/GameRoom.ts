@@ -127,7 +127,7 @@ export class GameRoom extends Room {
   macros: string[] = ['std', 'std']; // チームのマクロ（CONFIG.BOT_MACROS・BOT_LAYER。本番は std。tools/botai.ts が試合の前に変える）
   endDefend = [false, false]; // マクロの層 e で終盤の守りに入ったか（記録用）
   counterMode = ['hold', 'hold']; counterN = [0, 0]; counterBoss = [0, 0];
-  kb: ({ hunter: string | null; handoffs: { t: number; from: string; to: string | null }[] } | null)[] = [null, null]; // マクロ kobako（botai5。実験用。本番の Bot は使わない）: 狩り役の id と引き継ぎの記録
+  kb: ({ hunter: string | null; handoffs: { t: number; from: string; to: string | null }[] } | null)[] = [null, null]; // マクロ kobako（botai5。演習戦の相手の作戦で選べる。kobako1）: 狩り役の id と引き継ぎの記録
   sc: ({ abort: boolean; fired: boolean; charge: number | null; foeHp: number | null; dmg: number; deaths: number; noSpot: boolean; foeLib: boolean; koAt: number } | null)[] = [null, null]; // マクロ soracannon（botai4）の状態と記録: abort=作戦をやめて std へ、fired=発射した、charge・foeHp=発射時のチャージと敵の大将の残りHP、dmg=そら砲の大将ダメージ、deaths=そら役の撤退回数、noSpot=撃つ場所が無かった、foeLib=敵の大将が library にいた // マクロ counter・split: 構え(hold)／逆襲(attack)、逆襲に入った回数と逆襲中の大将ダメージ（記録用）
   rec = new MatchRec(); // 試合の記録部（常時ON。要約は rec.summary()）
   maxClients = C.MAX_CLIENTS;

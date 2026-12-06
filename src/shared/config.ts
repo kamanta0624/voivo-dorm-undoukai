@@ -85,7 +85,7 @@ export const CONFIG = {
   MAX_CLIENTS: 16, // 超過分は観戦（e2e の部屋だけ。常設の部屋は ROOM_FULL で満員）
   ROOMS: 2, // 常設の部屋の数（サーバー起動時に作り、空になっても残す）。仮置き
   DRILL_ROOM: 2, // 演習戦にする常設の部屋の番号（drill1。人間は全員同じ組・相手の組は Bot 固定）。ほかの常設の部屋は「バトル」
-  DRILL_MACROS: { rush: 'ラッシュ', std: 'バランス', farm: 'ファーム' } as Record<string, string>, // 演習戦の相手 Bot の作戦（BOT_MACROS のキー → 表示名）。既定は std
+  DRILL_MACROS: { rush: 'ラッシュ', std: 'バランス', farm: 'ファーム', kobako: 'コバコ狩り' } as Record<string, string>, // 演習戦の相手 Bot の作戦（BOT_MACROS のキー → 表示名）。既定は std
   PRACTICE_ROOMS: 4, // 練習の部屋を同時に作れる数（仮置き。handoff_practice1）
   NAME_MAX: 10, // プレイヤー名の長さの上限（文字数。タイトルで本人が入力する。仮置き）
   ROOM_FULL: 8, // 常設の部屋の満員（人間の参加者の数）。仮置き
