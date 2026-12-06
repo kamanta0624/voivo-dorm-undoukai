@@ -389,12 +389,12 @@ export class GameRoom extends Room {
         if (process.env.E2E_HOOKS) b.char = E2E_BOTS[(this.botSeq - 1) % E2E_BOTS.length]; // e2e: Bot は固定の編成（検証が揺らがないように）
       }
       const mc = this.macros[t].split('+')[0]; // マクロの土台の役割の割り振り（std は今の交互）
-      [...this.players.values()].filter((p) => p.team === t).forEach((p, i) => (p.role = C.BOT_KBDEF.variants[mc] || mc.startsWith('tkrush') || mc === 'kbesc' ? 'gather' : mc === 'kobako' ? (i < 2 ? 'kobako' : i === 2 ? 'gather' : 'raid') : mc === 'soracannon' ? 'guard' : mc === 'rush' ? 'raid' : mc === 'farm' ? 'gather' : mc === 'counter' ? 'counter' : mc === 'split' ? (i % 2 === 0 ? 'counter' : 'raid') : i % 2 === 0 ? 'gather' : 'raid'));
+      [...this.players.values()].filter((p) => p.team === t).forEach((p, i) => (p.role = C.BOT_KBDEF.variants[mc] || mc.startsWith('tkrush') || mc.startsWith('kbesc') ? 'gather' : mc === 'kobako' ? (i < 2 ? 'kobako' : i === 2 ? 'gather' : 'raid') : mc === 'soracannon' ? 'guard' : mc === 'rush' ? 'raid' : mc === 'farm' ? 'gather' : mc === 'counter' ? 'counter' : mc === 'split' ? (i % 2 === 0 ? 'counter' : 'raid') : i % 2 === 0 ? 'gather' : 'raid'));
       this.endDefend[t] = false; this.akb[t] = null; this.counterMode[t] = 'hold'; this.counterN[t] = 0; this.counterBoss[t] = 0;
       if (mc === 'kobako') { const h = [...this.players.values()].filter((p) => p.team === t && p.bot && !p.assist).slice(0, C.BOT_KOBAKO.spots.length).map((p) => p.id); this.kb[t] = { hunters: C.BOT_KOBAKO.spots.map((_, i) => h[i] ?? null), handoffs: [] }; } else this.kb[t] = null;
       Bots.kdInit(this, t);
-      this.ke[t] = mc === 'kbesc' ? { esc: [null, null], amb: [[], []] } : null;
-      this.tr[t] = mc.startsWith('tkrush') || mc === 'kbesc' ? { on: false, go: false, t0: 0, rally: { x: 0, y: 0 }, members: [], n: 0, gatherSec: 0, timeoutN: 0, bossDmg: 0, deaths: 0, b0: 0 } : null;
+      this.ke[t] = mc.startsWith('kbesc') ? { esc: [null, null], amb: [[], []] } : null;
+      this.tr[t] = mc.startsWith('tkrush') || mc.startsWith('kbesc') ? { on: false, go: false, t0: 0, rally: { x: 0, y: 0 }, members: [], n: 0, gatherSec: 0, timeoutN: 0, bossDmg: 0, deaths: 0, b0: 0 } : null;
       this.sc[t] = mc === 'soracannon' ? { abort: false, fired: false, charge: null, foeHp: null, dmg: 0, deaths: 0, noSpot: false, foeLib: false, koAt: -1 } : null;
     }
     for (const p of this.players.values()) p.hp = this.maxHp(p); // キャラ確定後にロールのHPを反映

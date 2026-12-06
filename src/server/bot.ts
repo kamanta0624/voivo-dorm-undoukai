@@ -22,7 +22,7 @@ export function updateBots(room: GameRoom) {
 // コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されてから、復活して BOT_ANTI_KOBAKO.chase 秒たつまでの間、1人が復活地点へ向かう
 // 選ぶのは、その時に復活地点に一番近い、生きていてパワーアップしていない Bot（役割の決まったキャラ botRole は除く）。倒されたり・パワーアップしたら選び直す
 function antiKobako(room: GameRoom, t: number) {
-  const mc = room.macros[t].split('+')[0], on = mc !== 'kobako' && !C.BOT_KBDEF.variants[mc] && !mc.startsWith('tkrush') && mc !== 'kbesc' && room.courierKo && (room.couriers.length === 0 || room.now < room.courierAt + C.BOT_ANTI_KOBAKO.chase);
+  const mc = room.macros[t].split('+')[0], on = mc !== 'kobako' && !C.BOT_KBDEF.variants[mc] && !mc.startsWith('tkrush') && !mc.startsWith('kbesc') && room.courierKo && (room.couriers.length === 0 || room.now < room.courierAt + C.BOT_ANTI_KOBAKO.chase);
   if (!on) { room.akb[t] = null; return; }
   const ok = (q?: Player) => !!q && q.team === t && q.bot && !q.assist && q.alive && !q.ult && !SKILLS[q.char]?.botRole;
   if (ok(room.players.get(room.akb[t] ?? ''))) return;
@@ -186,11 +186,20 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   // マクロ kbesc（kbdef1 5回目）: 荷物の横取り＞護衛（コバコに近づく敵を2人で1人ずつ倒す・コバコの資材を拾う・付いて歩く）／待ち伏せ（復活地点の持ち場の敵を倒す）
   const ke = room.ke[p.team], KE = C.BOT_KBESC;
   if (ke && !rush && !(p.ult && !p.ult.pending) && !SKILLS[p.char]?.botRole) {
+    const hug = room.macros[p.team].split('+')[0] === 'kbescm'; // kbescm（kbdef1 6回目。本人案）: 護衛はコバコに密着し、荷物へは近ければ経路を待たず直進
+    const straight = (o: Pt) => room.setInput(p.id, o.x - p.x, o.y - p.y);
     const bx = best(room.items.filter((i) => i.kind.startsWith('box_') && dist(i) <= KE.box && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
-    if (bx) { room.rec.bot(p, 'item'); return go(bx, `item:${bx.id}`); }
+    if (bx) { room.rec.bot(p, 'item'); if (hug && dist(bx) <= KE.hugNear && lineOfSight(p.x, p.y, bx.x, bx.y, obs)) { p.goal = `item:${bx.id}`; return straight(bx); } return go(bx, `item:${bx.id}`); }
     const cc = room.couriers[0], vis = (e: Player) => e.team !== p.team && !e.assist && e.alive && !room.effect(e, 'hidden') && room.visibleTo(p.team, e.x, e.y, obs);
     if (cc && ke.esc.includes(p.id)) {
       room.rec.bot(p, 'escort');
+      if (hug) { // 密着: 荷物の拾い判定（足元から上へ PICKUP_BOX.up）に入るよう、コバコの少し下（画面の y+）に立つ。敵は射程内なら通常攻撃が自動で出る（追わない）
+        const at = { x: cc.x + (ke.esc.indexOf(p.id) ? 1 : -1) * KE.hugDx, y: cc.y + KE.hugDy }, d = dist(at);
+        p.goal = 'hug';
+        if (d <= 2) return room.setInput(p.id, 0, 0);
+        if (d <= KE.hugNear && lineOfSight(p.x, p.y, at.x, at.y, obs)) return straight(at);
+        return go(at, 'hug');
+      }
       const th = [...room.players.values()].filter((e) => vis(e) && Math.hypot(e.x - cc.x, e.y - cc.y) <= KE.threat).sort((a, b) => Math.hypot(a.x - cc.x, a.y - cc.y) - Math.hypot(b.x - cc.x, b.y - cc.y))[0];
       if (th) { p.goal = `p:${th.id}`; return botFight(room, p, th, C.PLAYER_RADIUS, obs); }
       const m = best(room.materials.filter((q) => q.big && Math.hypot(q.x - cc.x, q.y - cc.y) <= KE.threat), (q) => `mat:${q.id}`);
