@@ -15,7 +15,7 @@ const NEAR = C.ATTACK_RANGE + C.PLAYER_RADIUS; // コバコに「着いた」＝
 const AT_POST = 100; // 持ち場にいるとみなす距離
 const melee = (ch: string) => (CHARS as any)[ch]?.aa?.[0]?.kind !== 'shot';
 
-const tokuRaw: Record<string, number> = {}, tokuEff: Record<string, number> = {}, assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
+const steals: Record<string, number> = {}, tokuRaw: Record<string, number> = {}, tokuEff: Record<string, number> = {}, assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
 let pushT = 0, playT = 0, wins = 0;
 
 async function match(seed: number, kdTeam: number) {
@@ -56,10 +56,10 @@ async function match(seed: number, kdTeam: number) {
         kos.push({ seed, t: r0(r.now), team: team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(killer), char: killer?.char, melee: melee(killer?.char), room: roomAt(c.x, c.y), since: spawn ? Math.round((r.now - spawn.t) * 10) / 10 : null, spawnSpot: spawn?.spot ?? 'start', push: kd.push,
           guards: guards().map((id, i) => snap(P(id), i, c, kdTeam)), hunters: hunters().map((id, i) => snap(P(id), i, c, kbT)) });
       }
-      ko(c, team);
+      const n0 = r.items.length; ko(c, team); if (r.items.length > n0) dropBy.set(r.items[r.items.length - 1].id, team);
     };
-    let inBox = false;
-    const ti = r.takeItem.bind(r); r.takeItem = (p: any, it: any) => { if (it.kind.startsWith('box_')) picks.push({ team: p.team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(p), kind: it.kind }); inBox = it.kind.startsWith('box_'); ti(p, it); inBox = false; };
+    let inBox = false; const dropBy = new Map<number, number>();
+    const ti = r.takeItem.bind(r); r.takeItem = (p: any, it: any) => { if (it.kind.startsWith('box_') && dropBy.has(it.id) && dropBy.get(it.id) !== p.team) steals[p.team === kdTeam ? 'kbdef' : 'kobako'] = (steals[p.team === kdTeam ? 'kbdef' : 'kobako'] ?? 0) + 1; if (it.kind.startsWith('box_')) picks.push({ team: p.team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(p), kind: it.kind }); inBox = it.kind.startsWith('box_'); ti(p, it); inBox = false; };
     const sa = r.summonAssist.bind(r); r.summonAssist = (team: number, tier: number, ...a: any[]) => { assists.push({ team: team === kdTeam ? 'kbdef' : 'kobako', src: inBox ? '荷物' : 'スロット', star: tier + 1 }); return sa(team, tier, ...a); };
     // 徳: 要因ごとの増減（raw＝内部の値の増減、eff＝スロットの確率に使う 0〜10 に収めた値の増減）。addToku 以外（反省・チャンスアップの消費など）は tick ごとの残りを「その他」に
     const tm = (t: number) => (t === kdTeam ? 'kbdef' : 'kobako'), cl = (x: number) => Math.max(C.TOKU_MIN, Math.min(C.TOKU_MAX, x));
@@ -99,7 +99,7 @@ GameRoom.logFile = ''; GameRoom.matchlogDir = ''; GameRoom.matchlogSource = 'bot
 const busy = async () => { try { const s: any = await (await fetch(`http://localhost:${C.PORT}/status`, { signal: AbortSignal.timeout(3000) })).json(); return !!s.rooms?.some((r: any) => r.humans > 0 || r.spec > 0); } catch { return true; } };
 for (let i = 0; i < N; i++) { while (await busy()) await new Promise((r) => setTimeout(r, 60000)); await match(randomInt(2 ** 32), i % 2); }
 mkdirSync('logs', { recursive: true });
-writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ tokuRaw, tokuEff, assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
+writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ steals, tokuRaw, tokuEff, assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
 
 // 表
 const cnt = (a: any[], f: (x: any) => string) => { const m: Record<string, number> = {}; for (const x of a) m[f(x)] = (m[f(x)] ?? 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}（${Math.round((v / a.length) * 100)}%）`).join('、'); };
@@ -120,6 +120,7 @@ for (const [nm, a] of [['守り役', gs], ['狩り役', hs]] as const) for (cons
 out.push(`倒した瞬間に kbdef が攻め上がり中: ${kos.filter((k) => k.push).length}/${kos.length}。試合時間のうち攻め上がり中 ${Math.round((pushT / playT) * 100)}%`);
 out.push(`守り役の時間の内訳（持ち場100px以内＝atPost、それ以外は Bot の状態）: ${pctT(away)}`);
 out.push(`狩り役の時間の内訳: ${pctT(awayH)}`);
+out.push(`荷物の横取り（相手が倒したコバコの荷物を拾った、1試合平均）: kbdef ${((steals.kbdef ?? 0) / N).toFixed(2)}、kobako ${((steals.kobako ?? 0) / N).toFixed(2)}`);
 out.push(`荷物を拾った陣営: ${cnt(picks, (p) => p.team)}。役: ${cnt(picks, (p) => p.role)}`);
 for (const tm of ['kbdef', 'kobako']) {
   out.push(`荷物（${tm}、1試合平均）: パワーアップ ${(picks.filter((p) => p.team === tm && p.kind === 'box_ult').length / N).toFixed(2)}、アシスト ${(picks.filter((p) => p.team === tm && p.kind === 'box_assist').length / N).toFixed(2)}`);

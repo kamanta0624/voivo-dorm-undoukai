@@ -119,6 +119,11 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   if (p.eating && (p.hp >= room.maxHp(p) || !room.atBase(p))) p.eating = false;
   // 0. 技: CTが明けていて範囲内に対象がいれば使う
   if (room.phase === 'playing' && room.now >= p.skillReadyAt + (ph?.skillDelay ?? 0) && !room.effect(p, 'noSkill') && !(room.practice && p.id === 'foe' && room.foeMode !== 'bot') && room.botSkillUseful(p)) room.skill(p.id); // 練習の攻撃なしは技も使わない
+  // マクロ kbtoku（kbdef1 3回目）: 陣営の徳が keep 未満の間、守り役・パワーアップ中・攻め上がり中でない者は徳を減らす行動を控える（自分から敵を追わない＝自陣側の敵・自分を最近撃った敵・指名手配の敵だけと戦う、盗み食いしない、救援・敵アシストの処理をしない）
+  const kd = room.kd[p.team], kv = C.BOT_KBDEF.variants[room.macros[p.team].split('+')[0]], gi = kd ? kd.guards.indexOf(p.id) : -1;
+  const save = !!kd && !!kv && kv.keep !== undefined && room.teams[p.team].toku < kv.keep && gi < 0 && !(p.ult && !p.ult.pending) && !kd.push;
+  const ownSide = (x: number) => (p.team === 0 ? x < C.MAP_W / 2 : x > C.MAP_W / 2);
+  if (save) { foes = foes.filter((e) => e.id === room.teams[1 - p.team].wanted || ownSide(e.x) || room.now - (p.lastHitBy.get(e.id) ?? -Infinity) < C.BOT_RECALL_SAFE); p.eating = false; }
   // 1. 近くの敵を攻撃（指名手配中の敵を優先）
   const wanted = foes.find((e) => e.id === room.teams[1 - p.team].wanted);
   const enemy = wanted ?? (ph?.focusLow ? [...foes].sort((u, v) => u.hp / room.maxHp(u) - v.hp / room.maxHp(v))[0] : best(foes, (e) => `p:${e.id}`));
@@ -129,8 +134,11 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     if (!p.lowFight || !enemy) { const r = C.RECALL_ROOMS[p.team]; room.rec.bot(p, 'flee'); return go({ x: r.x + r.w / 2, y: r.y + r.h / 2 }, 'flee'); }
   }
   // マクロ kbdef（kbdef1 2回目）: 守り役は持ち場から leash より離れたら、交戦・コバコ・荷物をやめて戻る（撤退後の食事中は除く）
-  const kd = room.kd[p.team], kv = C.BOT_KBDEF.variants[room.macros[p.team].split('+')[0]], gi = kd ? kd.guards.indexOf(p.id) : -1;
   if (kv && gi >= 0 && !p.eating && dist(C.BOT_KOBAKO.spots[gi]) > C.BOT_KBDEF.leash) { room.rec.bot(p, 'kbguard'); return go(C.BOT_KOBAKO.spots[gi], 'kbguard'); }
+  if (kv?.noCourier && gi >= 0) { // kbtoku: 守り役は持ち場の近く（leash 以内）の荷物を最優先で拾う（敵が倒したコバコの荷物の横取り）
+    const s = C.BOT_KOBAKO.spots[gi], bx = best(room.items.filter((i) => i.kind.startsWith('box_') && Math.hypot(i.x - s.x, i.y - s.y) <= C.BOT_KBDEF.leash && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
+    if (bx) { room.rec.bot(p, 'item'); return go(bx, `item:${bx.id}`); }
+  }
   if (SKILLS[p.char]?.botPlan?.(room, p, obs)) return; // キャラ専用の動き（ユーレイちゃん: 指名手配の敵へ向かって撃ち、離れる）
   if (enemy) { room.rec.bot(p, 'fight'); return botFight(room, p, enemy, C.PLAYER_RADIUS, obs); }
   if (p.eating) { const f = best(room.items.filter((i) => i.kind === 'heal' && inRect(i.x, i.y, C.RECALL_ROOMS[p.team])), (i) => `item:${i.id}`); if (f) { room.rec.bot(p, 'eat'); return go(f, `item:${f.id}`); } }
@@ -147,7 +155,7 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
     }
   }
   // 2. コバコ: 落とした荷物をすぐ拾える位置にいるときだけ攻撃する
-  const c = room.couriers[0];
+  const c = kv?.noCourier ? undefined : room.couriers[0]; // kbtoku: コバコを攻撃しない
   if (c && dist(c) <= C.BOT_COURIER_RANGE && room.visibleTo(p.team, c.x, c.y, obs)) {
     p.goal = `c:${c.id}`; room.rec.bot(p, 'courier');
     if (dist(c) <= C.ATTACK_RANGE + C.PLAYER_RADIUS - 4 && lineOfSight(p.x, p.y, c.x, c.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(c.y - p.y, c.x - p.x), true); }
@@ -171,7 +179,7 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
       return room.setInput(p.id, 0, 0);
     }
   }
-  if (kd && kv && !kd.push && !ulting && !SKILLS[p.char]?.botRole) {
+  if (kd && kv && !kd.push && !ulting && !save && !SKILLS[p.char]?.botRole) {
     const ea = enemyAssist(room, p);
     if (ea) { room.rec.bot(p, 'gank'); p.goal = `p:${ea.id}`; return botFight(room, p, ea, C.PLAYER_RADIUS, obs); }
     if (kd.gank) { room.rec.bot(p, 'gank'); if (dist(kd.gank) > 24) return go(kd.gank, 'gank'); return room.setInput(p.id, 0, 0); }

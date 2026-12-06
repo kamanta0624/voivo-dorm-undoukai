@@ -30,6 +30,22 @@ for (const mc of macros) {
   out.push(`| ${mc} | ${n} | ${pct(w / n)} | ${pct(ci[0])}〜${pct(ci[1])} | ${a('kMe')}／${a('kOp')} | ${r2((S.kMe ?? 0) / Math.max(1, S.dMe ?? 0))} | ${a('bMe')}／${a('bOp')} | ${a('tg')} | ${a('tl')} | ${a('kbMe')}／${a('kbOp')} | ${mc === 'std' ? '-' : a('push')} | ${mc === 'std' ? '-' : a('gank')} | ${mc === 'std' ? '-' : a('hand')} |`);
 }
 
+// 徳とスロット・荷物（kbdef1 3回目）: 徳（0〜10 に収めた値）が10の時間・0以下の時間、スロット当選（パワーアップ・アシスト・7）、荷物からのパワーアップ（ults−スロットのパワーアップ）
+out.push('\n| 作戦 | 徳10の時間 | 徳0以下の時間 | スロット当選 パワーアップ／アシスト／7 | 荷物からのパワーアップ 自／相手 |', '|---|---|---|---|---|');
+for (const mc of macros) {
+  const gs = games.filter((m) => m.teams[side(m)].macro === mc); let t10 = 0, t0 = 0, tn = 0; const S: Record<string, number> = {}, ad = (k: string, v: number) => (S[k] = (S[k] ?? 0) + v);
+  for (const m of gs) {
+    const t = side(m), tk = m.series.toku.map((x: number[]) => x[t]);
+    tn += tk.length; t10 += tk.filter((x: number) => x >= 10).length; t0 += tk.filter((x: number) => x <= 0).length;
+    const sl = (k: number) => m.events.filter((e: any) => e.team === k && e.type === 'slot').map((e: any) => e.foe.split(':')[0]);
+    for (const kind of ['ult', 'assist', 'seven']) ad(kind, sl(t).filter((x: string) => x === kind).length);
+    const box = (k: number) => Math.max(0, m.chars.filter((c: any) => c.team === k).reduce((q: number, c: any) => q + c.ults, 0) - sl(k).filter((x: string) => x === 'ult').length);
+    ad('boxMe', box(t)); ad('boxOp', box(1 - t));
+  }
+  const n = gs.length, a = (k: string) => r2((S[k] ?? 0) / n);
+  out.push(`| ${mc} | ${pct(t10 / tn)} | ${pct(t0 / tn)} | ${a('ult')}／${a('assist')}／${a('seven')} | ${a('boxMe')}／${a('boxOp')} |`);
+}
+
 // kbdef 系の陣営のキャラ別・4人組み合わせ別（対 kobako 勝率、出場数つき）
 const kd = games.filter((m) => m.teams[side(m)].macro !== 'std');
 const tally = (keyOf: (m: any) => string[]) => { const T = new Map<string, [number, number]>(); for (const m of kd) for (const k of keyOf(m)) { const v = T.get(k) ?? [0, 0]; v[0] += score(m, side(m)); v[1]++; T.set(k, v); } return T; };
