@@ -84,6 +84,18 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   if (SKILLS[p.char]?.botPlan?.(room, p, obs)) return; // キャラ専用の動き（ユーレイちゃん: 指名手配の敵へ向かって撃ち、離れる）
   if (enemy) { room.rec.bot(p, 'fight'); return botFight(room, p, enemy, C.PLAYER_RADIUS, obs); }
   if (p.eating) { const f = best(room.items.filter((i) => i.kind === 'heal' && inRect(i.x, i.y, C.RECALL_ROOMS[p.team])), (i) => `item:${i.id}`); if (f) { room.rec.bot(p, 'eat'); return go(f, `item:${f.id}`); } }
+  // マクロ kobako（botai5・kobako1）: 狩り役2人がコバコの出現場所（BOT_KOBAKO.spots＝玄関・ウッドデッキ）に1人ずつ待ち、コバコを狩り続ける。パワーアップを受けたら（68-1 A）大将へ向かい、一番近い、生きていてパワーアップしていない狩り役でない味方へその持ち場を引き継ぐ（68-2 A。戻らない。いなければ空けて、次に条件を満たした味方が継ぐ）
+  const kb = room.kb[p.team];
+  let spot = -1;
+  if (kb && p.bot) {
+    spot = kb.hunters.indexOf(p.id);
+    if (spot < 0 && p.alive && !p.ult && (spot = kb.hunters.indexOf(null)) >= 0) { kb.hunters[spot] = p.id; p.role = 'kobako'; }
+    if (spot >= 0 && p.ult && !p.ult.pending) {
+      const next = [...room.players.values()].filter((q) => q.team === p.team && q.bot && !q.assist && q.alive && !q.ult && !kb.hunters.includes(q.id)).sort((u, v) => dist(u) - dist(v))[0];
+      kb.handoffs.push({ t: Math.round(room.now * 10) / 10, spot, from: p.id, to: next?.id ?? null });
+      kb.hunters[spot] = next?.id ?? null; p.role = 'raid'; if (next) next.role = 'kobako'; spot = -1;
+    }
+  }
   // 2. コバコ: 落とした荷物をすぐ拾える位置にいるときだけ攻撃する
   const c = room.couriers[0];
   if (c && dist(c) <= C.BOT_COURIER_RANGE && room.visibleTo(p.team, c.x, c.y, obs)) {
@@ -94,6 +106,17 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   // 3. 見えている荷物を拾いに行く（触れると拾う）
   const box = best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
+  if (kb && spot >= 0) { // 狩り役: 見えているコバコを追って倒す。いなければ持ち場（出現場所）で待つ
+    room.rec.bot(p, 'kobako');
+    if (c && room.visibleTo(p.team, c.x, c.y, obs)) {
+      p.goal = `c:${c.id}`;
+      if (dist(c) <= C.ATTACK_RANGE + C.PLAYER_RADIUS - 4 && lineOfSight(p.x, p.y, c.x, c.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(c.y - p.y, c.x - p.x), true); }
+      return room.botGoto(p, c, obs);
+    }
+    const at = C.BOT_KOBAKO.spots[spot];
+    if (dist(at) > 24) return go(at, 'kobako');
+    return room.setInput(p.id, 0, 0);
+  }
   // 4. 役割: 資材集め（一番近い資材）か、敵陣の見回り
   // マクロの層（botai2。層のない std は今の役割のまま）: e 終盤リードで守り ＞ u パワーアップ中は攻め ＞ a アシストに同行 ＞ 土台の役割
   let role: string = p.role;
