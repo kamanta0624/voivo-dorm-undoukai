@@ -1,0 +1,15 @@
+{
+ "sides": {
+  "kbdefw": {},
+  "kobako": {
+   "BOT_AGGRO_RANGE": 200
+  }
+ },
+ "past": {
+  "kbdefw": [],
+  "kobako": [
+   {}
+  ]
+ },
+ "cycle": 8
+}
