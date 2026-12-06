@@ -6,6 +6,16 @@ import { SKILLS } from './skills';
 import { findPath } from './pathfind';
 import { type Player, type Thing, type GameRoom } from './GameRoom';
 
+// 陣営ごとの Bot の数値の差し替え（tools/botloop.ts の自動改良の実験用。普段は空）: [対象の物, キー, 値] の並び。その陣営の Bot の思考の間だけ CONFIG の値を書き換え、終わったら戻す
+export const teamPatch: [any, string, unknown][][] = [[], []];
+function withTeam<T>(t: number, f: () => T): T {
+  const P = teamPatch[t];
+  if (!P.length) return f();
+  const old = P.map(([o, k]) => o[k]);
+  P.forEach(([o, k, v]) => (o[k] = v));
+  try { return f(); } finally { for (let i = P.length - 1; i >= 0; i--) P[i][0][P[i][1]] = old[i]; }
+}
+
 export function updateBots(room: GameRoom) {
   const obs = room.obstacles();
   for (const t of [0, 1]) { // マクロ counter・split: 敵が trigger 人以上撤退中なら逆襲へ。逆襲は戻らず、味方が全滅したら構えに戻る
@@ -15,7 +25,7 @@ export function updateBots(room: GameRoom) {
     if (room.counterMode[t] === 'hold' && dead(1 - t) >= C.BOT_COUNTER.trigger) { room.counterMode[t] = 'attack'; room.counterN[t]++; }
     else if (room.counterMode[t] === 'attack' && dead(t) === n(t)) room.counterMode[t] = 'hold';
   }
-  for (const t of [0, 1]) { room.scUpdate(t); antiKobako(room, t); kdUpdate(room, t); trUpdate(room, t); keUpdate(room, t); }
+  for (const t of [0, 1]) withTeam(t, () => { room.scUpdate(t); antiKobako(room, t); kdUpdate(room, t); trUpdate(room, t); keUpdate(room, t); });
   for (const p of room.players.values()) if (p.bot && p.alive && !(room.practice && p.id === 'foe' && room.foeMode === 'stand')) room.botThink(p, obs); // 練習の棒立ちは考えない（動かない）
 }
 
@@ -31,7 +41,8 @@ function antiKobako(room: GameRoom, t: number) {
 }
 
 // マクロ kbdef（kbdef1）の初期化: 役割の決まったキャラ（botRole）とアシスト以外から先頭 guards 人を守り役に（持ち場 BOT_KOBAKO.spots の順）
-export function kdInit(room: GameRoom, t: number) {
+export function kdInit(room: GameRoom, t: number) { return withTeam(t, () => kdInit0(room, t)); }
+function kdInit0(room: GameRoom, t: number) {
   const v = C.BOT_KBDEF.variants[room.macros[t].split('+')[0]];
   if (!v) { room.kd[t] = null; return; }
   const g = [...room.players.values()].filter((q) => q.team === t && q.bot && !q.assist && !SKILLS[q.char]?.botRole).slice(0, v.guards).map((q) => q.id);
@@ -131,7 +142,8 @@ export function botStuck(room: GameRoom, p: Player, fighting: boolean) {
   Object.assign(p, { stuckX: p.x, stuckY: p.y, stuckSince: room.now });
 }
 
-export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
+export function botThink(room: GameRoom, p: Player, obs: Rect[]) { return withTeam(p.team, () => think(room, p, obs)); }
+function think(room: GameRoom, p: Player, obs: Rect[]) {
   if (p.assist) return room.assistThink(p, obs);
   if (room.sc[p.team] && !room.sc[p.team]!.abort && !SKILLS[p.char]?.botRole && room.scThink(p, obs)) return; // マクロ soracannon（botai4）。役割が決まっているキャラ（botRole）は加わらない
   const ph = p.phys ? C.BOT_PHYS[p.phys] : undefined; // フィジカル（中は undefined＝今の値）
