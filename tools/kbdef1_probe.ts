@@ -15,7 +15,7 @@ const NEAR = C.ATTACK_RANGE + C.PLAYER_RADIUS; // コバコに「着いた」＝
 const AT_POST = 100; // 持ち場にいるとみなす距離
 const melee = (ch: string) => (CHARS as any)[ch]?.aa?.[0]?.kind !== 'shot';
 
-const kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
+const assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
 let pushT = 0, playT = 0, wins = 0;
 
 async function match(seed: number, kdTeam: number) {
@@ -58,7 +58,10 @@ async function match(seed: number, kdTeam: number) {
       }
       ko(c, team);
     };
-    const ti = r.takeItem.bind(r); r.takeItem = (p: any, it: any) => { if (it.kind.startsWith('box_')) picks.push({ team: p.team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(p), kind: it.kind }); ti(p, it); };
+    let inBox = false;
+    const ti = r.takeItem.bind(r); r.takeItem = (p: any, it: any) => { if (it.kind.startsWith('box_')) picks.push({ team: p.team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(p), kind: it.kind }); inBox = it.kind.startsWith('box_'); ti(p, it); inBox = false; };
+    const sa = r.summonAssist.bind(r); r.summonAssist = (team: number, tier: number, ...a: any[]) => { assists.push({ team: team === kdTeam ? 'kbdef' : 'kobako', src: inBox ? '荷物' : 'スロット', star: tier + 1 }); return sa(team, tier, ...a); };
+    const rb = r.rec.boss.bind(r.rec); r.rec.boss = (room: any, p: any, dmg: number) => { const k = `${p.team === kdTeam ? 'kbdef' : 'kobako'}:${p.assist ? 'アシスト' : p.ult && !p.ult.pending ? 'パワーアップ中のキャラ' : 'キャラ'}`; bossD[k] = (bossD[k] ?? 0) + dmg; rb(room, p, dmg); };
     const rk = r.rec.ko.bind(r.rec);
     r.rec.ko = (room: any, v: any, k: any) => {
       const a = roleOf(v), b = roleOf(k);
@@ -86,7 +89,7 @@ GameRoom.logFile = ''; GameRoom.matchlogDir = ''; GameRoom.matchlogSource = 'bot
 const busy = async () => { try { const s: any = await (await fetch(`http://localhost:${C.PORT}/status`, { signal: AbortSignal.timeout(3000) })).json(); return !!s.rooms?.some((r: any) => r.humans > 0 || r.spec > 0); } catch { return true; } };
 for (let i = 0; i < N; i++) { while (await busy()) await new Promise((r) => setTimeout(r, 60000)); await match(randomInt(2 ** 32), i % 2); }
 mkdirSync('logs', { recursive: true });
-writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
+writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
 
 // 表
 const cnt = (a: any[], f: (x: any) => string) => { const m: Record<string, number> = {}; for (const x of a) m[f(x)] = (m[f(x)] ?? 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}（${Math.round((v / a.length) * 100)}%）`).join('、'); };
@@ -108,6 +111,11 @@ out.push(`倒した瞬間に kbdef が攻め上がり中: ${kos.filter((k) => k.
 out.push(`守り役の時間の内訳（持ち場100px以内＝atPost、それ以外は Bot の状態）: ${pctT(away)}`);
 out.push(`狩り役の時間の内訳: ${pctT(awayH)}`);
 out.push(`荷物を拾った陣営: ${cnt(picks, (p) => p.team)}。役: ${cnt(picks, (p) => p.role)}`);
+for (const tm of ['kbdef', 'kobako']) {
+  out.push(`荷物（${tm}、1試合平均）: パワーアップ ${(picks.filter((p) => p.team === tm && p.kind === 'box_ult').length / N).toFixed(2)}、アシスト ${(picks.filter((p) => p.team === tm && p.kind === 'box_assist').length / N).toFixed(2)}`);
+  for (const src of ['荷物', 'スロット']) { const a = assists.filter((x) => x.team === tm && x.src === src); out.push(`アシスト（${tm}・${src}経由、1試合平均 ${(a.length / N).toFixed(2)}）: ★別 ${[1, 2, 3, 4].map((k) => `★${k} ${(a.filter((x) => x.star === k).length / N).toFixed(2)}`).join('、')}${a.some((x) => x.star > 4) ? `、★5以上 ${(a.filter((x) => x.star > 4).length / N).toFixed(2)}` : ''}`); }
+  out.push(`大将ダメージ（${tm}、1試合平均）: ${['キャラ', 'パワーアップ中のキャラ', 'アシスト'].map((k) => `${k} ${((bossD[`${tm}:${k}`] ?? 0) / N).toFixed(0)}`).join('、')}`);
+}
 out.push(`守り役 対 狩り役 の撃破 ${duels.length}: 勝ち ${cnt(duels, (d) => d.winner)}。勝ったキャラ ${cnt(duels, (d) => `${d.winner}:${d.wChar}`)}`);
 for (const s of ['entrance', 'smoking']) { const a = spawns.filter((x) => x.spot === s); out.push(`出現 ${s} ${a.length}回: 出現時の最寄り 守り役 ${avg(a.map((x) => x.guardD).filter(isFinite))}px／狩り役 ${avg(a.map((x) => x.hunterD).filter(isFinite))}px、到達 守り役 ${avg(a.map((x) => x.guardAt).filter((x) => x !== null))}秒（${a.filter((x) => x.guardAt !== null).length}回）／狩り役 ${avg(a.map((x) => x.hunterAt).filter((x) => x !== null))}秒（${a.filter((x) => x.hunterAt !== null).length}回）`); }
 for (const [nm, k] of [['守り役', 'g'], ['狩り役', 'h']] as const) { const a = spawns.map((x) => x[k]).filter(Boolean), al = a.filter((x: any) => x.alive); out.push(`出現の瞬間、その出現場所の担当の${nm}（${a.length}回）: 持ち場100px以内 ${al.filter((x: any) => x.post <= AT_POST).length}、状態 ${cnt(a, (x) => (x.alive && x.post <= AT_POST ? 'atPost' : x.state))}、生存時の持ち場まで 平均 ${avg(al.map((x: any) => x.post))}px`); }
