@@ -4,69 +4,61 @@ import { BOSS_CHAR } from '../shared/chars';
 import { dress, pick as pickW, type Ev as MEv, type Pay } from '../shared/slot_modern';
 import { type CHold, lottery, pick, type Player, type SlotTarget, type GameRoom } from './GameRoom';
 
-// 保留を1つ作る: 当否はこの時点の徳で1回のくじ（当たり・罰の確率は徳で決まる、残りは外れ）。見た目はモダンの選択率。act を渡すとその演出（null＝リーチなし）
-// 当たりは払い出しの対象（そろう絵柄）もここで決める。先バレは対象の本人（7 は全員）に SLOT.saki.win、ほかのプレイヤーには保留ごとに SLOT.saki.miss（罰の保留は出さない）
-// 全回転は7専用: 7 の当たりは全回転、7 以外の当たりで全回転が選ばれたらリーチの選択率で選び直す（act に allSpin を渡すと7の当たり）
-export function classicHold(room: GameRoom, team: number, result?: CHold['outcome'], act?: string | null): CHold {
-  const toku = room.teams[team].toku, u = Math.random(), pw = slotRate(toku);
+// 3段階抽選（slot5）: 補充（色・先バレ）→ 保留変化（色を上げる）→ 最終抽選（回す瞬間の徳で当落・対象・演出）
+const toku10 = (t: number) => Math.max(C.TOKU_MIN, Math.min(C.TOKU_MAX, t));
+// 徳 → 補充・保留変化で引く色の重み（SLOT.hold.color の線形補間）
+export function colorWeights(toku: number) {
+  const W = C.SLOT.hold.color, t = toku10(toku);
+  for (let i = 1; i < W.length; i++) if (t <= W[i][0]) { const [t0, a] = W[i - 1], [t1, b] = W[i], k = (t - t0) / (t1 - t0); return a.map((v, j) => v + (b[j] - v) * k); }
+  return W[W.length - 1][1];
+}
+// 色 c の最終抽選の当選率（徳 toku）。白は slotRate、青・緑・赤は徳5の基準のオッズ × slotRate(徳)÷slotRate(5)、虹は100%
+export function colorRate(c: number, toku: number) {
+  const r = C.SLOT.hold.rate5[c];
+  if (c === 0) return slotRate(toku);
+  if (r >= 1) return 1;
+  const o = (r / (1 - r)) * (slotRate(toku) / slotRate(5));
+  return o / (1 + o);
+}
+// 保留の最終抽選の当選率（先バレ付きは max(色の率, saki.rel)）
+export const holdRate = (h: CHold, toku: number) => (h.saki ? Math.max(colorRate(h.color, toku), C.SLOT.saki.rel) : colorRate(h.color, toku));
+
+// 補充: 当落は決めない。今の徳の重みで色、先バレは一律 saki.rate（虹には付けない。saki=false は試合開始時の保留）
+export function classicHold(room: GameRoom, team: number, saki = true): CHold {
+  const color = pickW(colorWeights(room.teams[team].toku), Math.random()), last = C.SLOT_MODERN.colors.length - 1;
+  return { color, saki: saki && color !== last && Math.random() < C.SLOT.saki.rate, outcome: null, act: null, target: null, reels: [] };
+}
+
+// 最終抽選（回す瞬間の徳）: 1回のくじ（u < 当選率で当たり、u < 当選率＋penaltyRate で罰、残りは外れ）。当たりの対象・7・リーチ演出もここで決める。result・act を渡すとその結果・演出（e2e・検証用。act null＝リーチなし）
+// 先バレ付きの当たりの対象はアシストか7（7 は sevenRate、残りはアシスト）。全回転は7専用（7 以外の当たりで全回転が選ばれたらリーチの選択率で選び直す。act に allSpin を渡すと7の当たり）
+export function decideHold(room: GameRoom, team: number, h: CHold, result?: NonNullable<CHold['outcome']>, act?: string | null) {
+  const toku = room.teams[team].toku, pw = holdRate(h, toku), u = Math.random();
   const outcome = result ?? (u < pw ? 'win' : u < pw + penaltyRate(toku) ? 'pen' : 'miss');
   const d = dress(C.SLOT_MODERN, outcome, Math.random);
   if (act !== undefined) d.act = act;
-  const target: SlotTarget | null = outcome !== 'win' ? null : d.act === 'allSpin' && act !== undefined ? { kind: 'seven' } : room.slotTarget(team), S = C.SLOT.saki;
+  const sakiTarget = (): SlotTarget => (Math.random() < sevenRate(toku) ? { kind: 'seven' } : { kind: 'assist', char: room.teamAssist(team)?.char ?? pick(Object.keys(C.ASSIST.units)) });
+  const target: SlotTarget | null = outcome !== 'win' ? null : d.act === 'allSpin' && act !== undefined ? { kind: 'seven' } : h.saki ? sakiTarget() : room.slotTarget(team);
   if (target?.kind === 'seven') d.act = 'allSpin';
   else if (d.act === 'allSpin') { const R = C.SLOT_MODERN.reach, ks = Object.keys(R); d.act = ks[pickW(ks.map((k) => R[k].win), Math.random())]; }
-  const mine = (id: string) => target?.kind === 'seven' || (target?.kind === 'ult' && target.id === id);
-  const saki = outcome === 'pen' ? [] : room.slotPlayers(team).filter((p) => Math.random() < (mine(p.id) ? S.win : S.miss)).map((p) => p.id);
-  return { outcome, color: d.color, act: d.act, target, saki, reels: [], tk: toku };
+  return Object.assign(h, { outcome, act: d.act, target });
 }
 
-// 保留の再抽選（holdre1）。徳の絶対値 a（内部の値そのもの）から1回の間隔（秒）。起きないなら Infinity
+// 保留変化（holdre1・slot5）。徳（内部の値そのもの）から1回の間隔（秒）。起きないなら Infinity
 export function rerollSec(toku: number) {
-  const R = C.SLOT.reroll, a = Math.abs(toku);
-  return a < R.from ? Infinity : a >= R.to ? R.fast : R.slow - ((R.slow - R.fast) * (a - R.from)) / (R.to - R.from);
+  const R = C.SLOT.reroll;
+  return toku < R.from ? Infinity : toku >= R.to ? R.fast : R.slow - ((R.slow - R.fast) * (toku - R.from)) / (R.to - R.from);
 }
-const S_M = () => C.SLOT_MODERN, sum = (w: number[]) => w.reduce((x, y) => x + y, 0);
-const below = (w: number[], c: number) => sum(w.slice(0, c)) / sum(w); // 色 c より下の色が選ばれる割合
-// 外れ・罰の保留が色 c へ上がるのを受け入れる割合 λ(c) = 当たりの「c より下」の割合 ÷ 外れの「c より下」の割合（途中で c に変わった保留の信頼度を、最初から c の保留にそろえる）
-export const liftAccept = (c: number) => { const m = below(S_M().colorMiss, c); return m > 0 ? Math.min(1, below(S_M().colorWin, c) / m) : 0; };
-// 徳 T の先バレの信頼度（罰の保留には付かない・7 は全員が対象。4人の陣営）
-export function sakiRel(T: number) {
-  const S = C.SLOT.saki, s = sevenRate(T), m = slotRate(T) * ((1 - s) * (1 - C.SLOT.assistShare) / 4 + s);
-  return (m * S.win) / (m * S.win + (1 - m - penaltyRate(T)) * S.miss);
-}
-// 徳 T で「色が変わった保留」が当たりである割合 π（色の上げの受け入れまで含めた理論値）
-export function liftWinShare(T: number) {
-  const W = S_M().colorWin, M = S_M().colorMiss, pw = slotRate(T); let a = 0, b = 0;
-  for (let c = 1; c < W.length; c++) { a += pw * (W[c] / sum(W)) * below(W, c); b += (1 - pw) * (M[c] / sum(M)) * liftAccept(c) * below(M, c); }
-  return a / (a + b);
-}
-// 色が変わった時の演出の選び方: 当たりの保留は s_w、外れ・罰は s_m（演出ごとの信頼度が r_e になる。L = odds(r_e)/odds(π)）
-export function liftFxRates(T: number) {
-  const F = C.SLOT.reroll.fx, odds = (x: number) => x / (1 - x), pi = liftWinShare(T), se = sakiRel(T);
-  const r = { bounce: F.bounce, se, both: Math.max(F.bothMin, se + F.bothAdd) };
-  return Object.fromEntries(Object.entries(r).map(([k, re]) => { const L = odds(re) / odds(pi); return [k, { r: re, w: F.k * Math.min(1, L), m: F.k * Math.min(1, 1 / L) }]; })) as Record<'bounce' | 'se' | 'both', { r: number; w: number; m: number }>;
-}
-
-// 保留1つを徳 T で引き直す（新しい乱数）。変わり方は 外れ→当たり・罰、罰→外れ・当たり（徳が積んだ時より上がった時だけ）、当たり→7。当たり→外れ・罰は起きない。先バレは変えない
-// 色は新しい当否で引き、今より上の時だけ変える（外れ・罰は liftAccept で受け入れ）。色が変わったら演出（bounce・se・both・null）を返す。変わらなければ undefined
-export function rerollHold(h: CHold, T: number, rng: () => number, target: () => SlotTarget): string | null | undefined {
-  const pw = slotRate(T), u = rng(), o = u < pw ? 'win' : u < pw + penaltyRate(T) ? 'pen' : 'miss', S = S_M(), R = S.reach, ks = Object.keys(R);
-  const pen2 = h.outcome === 'pen' && T > (h.tk ?? T);
-  if (h.outcome === 'win') { if (o === 'win' && h.target?.kind !== 'seven' && rng() < sevenRate(T)) Object.assign(h, { target: { kind: 'seven' }, act: 'allSpin' }); }
-  else if (o === 'win' && (h.outcome === 'miss' || pen2)) {
-    const tg = target(); h.outcome = 'win'; h.target = tg; h.tk = T;
-    h.act = tg.kind === 'seven' ? 'allSpin' : ks[pickW(ks.map((k) => R[k].win), rng())];
-  } else if (o === 'pen' && h.outcome === 'miss') Object.assign(h, { outcome: 'pen', act: null, tk: T });
-  else if (o === 'miss' && pen2) Object.assign(h, { outcome: 'miss', act: rng() < S.reachMiss ? ks[pickW(ks.map((k) => R[k].miss), rng())] : null, tk: T });
-  const win = h.outcome === 'win', c = pickW(win ? S.colorWin : S.colorMiss, rng());
-  if (c <= h.color || (!win && rng() >= liftAccept(c))) return undefined;
+// 保留1つの色を徳 T の重みで引き直し、今より上の時だけ上げる（格下げなし。先バレは変えない）。上がったら演出（bounce・se・both・null。上がった先の色の SLOT.reroll.fx）を返す。変わらなければ undefined
+export function rerollHold(h: CHold, T: number, rng: () => number): string | null | undefined {
+  const c = pickW(colorWeights(T), rng());
+  if (c <= h.color) return undefined;
   h.color = c;
-  const f = liftFxRates(T), v = rng(); let acc = 0;
-  for (const k of ['bounce', 'se', 'both'] as const) { acc += win ? f[k].w : f[k].m; if (v < acc) return k; }
+  const f = C.SLOT.reroll.fx[c], v = rng(); let acc = 0;
+  for (const [i, k] of (['bounce', 'se', 'both'] as const).entries()) { acc += f[i]; if (v < acc) return k; }
   return null;
 }
 
-// 陣営ごとに再抽選を進める（クラシック。回転中の cur は対象外）。色が変わった時だけ、その保留の位置と演出を両陣営へ送る（演出は自陣だけが見せる）
+// 陣営ごとに保留変化を進める（クラシック。回転中の cur は対象外）。色が変わった時だけ、その保留の位置と演出を両陣営へ送る（演出は自陣だけが見せる）
 export function rerollHolds(room: GameRoom, dt: number) {
   room.teams.forEach((t, team) => {
     const sl = t.slot, sec = rerollSec(t.toku);
@@ -74,7 +66,7 @@ export function rerollHolds(room: GameRoom, dt: number) {
     sl.reAcc = (sl.reAcc ?? 0) + dt / sec;
     while (sl.reAcc >= 1) {
       sl.reAcc -= 1;
-      const i = Math.floor(Math.random() * sl.holds.length), fx = rerollHold(sl.holds[i], t.toku, Math.random, () => room.slotTarget(team));
+      const i = Math.floor(Math.random() * sl.holds.length), fx = rerollHold(sl.holds[i], t.toku, Math.random);
       if (fx !== undefined) mslot(room, team, { type: 'hup', i, fx });
     }
   });
@@ -96,15 +88,16 @@ export function slotSyms(room: GameRoom, team: number): SlotTarget[] {
   return C.SLOT.syms.flatMap((x): SlotTarget[] => { const [k, i] = x.split(':'); return k === 'boss' ? [{ kind: 'seven' }] : k === 'assist' ? [{ kind: 'assist', char: as[+i] }] : ps[+i] ? [{ kind: 'ult', id: ps[+i].id }] : []; });
 }
 
-// 回転を始める: 先頭の保留を消化して1つ積む（先バレはここで本人へ）。result を渡すとその結果に差し替える（e2e・検証用）
+// 回転を始める: 先頭の保留を消化して1つ積む（先バレはここで陣営へ）。消化する保留はこの瞬間の徳で最終抽選（decideHold）。result を渡すとその結果に差し替える（e2e・検証用）
 // 出目はこのときの編成で決める: 当たりは対象の絵柄の3つそろい（対象が抜けていたら今いる人から選び直す。アシストが出ていればそのアシスト）、罰は ×××、リーチの外れは2つそろえて3つ目をずらす、リーチなしの外れは1つ目と2つ目を違える
-export function startSpin(room: GameRoom, team: number, result?: CHold['outcome'], act?: string | null) {
+export function startSpin(room: GameRoom, team: number, result?: NonNullable<CHold['outcome']>, act?: string | null) {
   const sl = room.teams[team].slot;
-  let h = sl.holds.shift() ?? room.classicHold(team);
+  const h = sl.holds.shift() ?? room.classicHold(team, false);
   const add = room.classicHold(team); sl.holds.push(add);
-  for (const c of room.clients) if (add.saki.includes(room.owners.get(c.sessionId) ?? '')) c.send('mslot', { team, type: 'saki' });
-  if (result) h = room.classicHold(team, result, act);
-  else if (room.slotMiss && (h.outcome !== 'miss' || h.act)) h = room.classicHold(team, 'miss', null); // e2e: 技の検証中・関門の測定中は、リーチなしの外れに固定（リーチの外れの演出が測る場面に混ざらないように）
+  if (add.saki) mslot(room, team, { type: 'saki' }); // 演出は自陣だけが見せる（観戦者・敵陣には出さない）
+  if (result) decideHold(room, team, h, result, act);
+  else if (room.slotMiss) decideHold(room, team, h, 'miss', null); // e2e: 技の検証中・関門の測定中は、リーチなしの外れに固定（リーチの外れの演出が測る場面に混ざらないように）
+  else decideHold(room, team, h);
   const t = h.target, a = room.teamAssist(team);
   if (t?.kind === 'ult' && !room.players.has(t.id)) h.target = room.slotTarget(team);
   else if (t?.kind === 'assist' && a) t.char = a.char;
@@ -157,10 +150,10 @@ export function updateSlots(room: GameRoom) {
       room.rec.spin(room, team, sl.win ? 'win' : sl.pen ? 'pen' : 'miss', sl.reels, h?.act ?? null);
       if (sl.pen) { room.penalty(team); sl.holdUntil = room.now + C.SLOT.penHold; return; }
       if (!sl.win) return room.startSpin(team);
-      // チャンスアップ: 外れるまで最大 SLOT.chance.n 回の連続抽選（1回目は当選時の徳）。通るたびに chanceCost の徳を使い、次は使った後の徳で引く（fb1130 K2）。結果は先に決め、カットインで1段ずつ見せて最後に払い出す
+      // チャンスアップ: 初当たりは Lv2（tier 1。Lv1 は無い。slot5）。外れるまで最大 SLOT.chance.n 回の連続抽選（1回目は当選時の徳）。通るたびに chanceCost の徳を使い、次は使った後の徳で引く（fb1130 K2）。結果は先に決め、カットインで1段ずつ見せて最後に払い出す
       let top = 0; while (top < C.SLOT.chance.n && Math.random() < (room.slotChance ?? chanceRate(t.toku))) { top++; t.toku -= chanceCost(t.toku); }
       room.addToku(team, null, 'slot');
-      Object.assign(sl, { chain: 1, tier: 0, top: Math.min(top, C.POWER_TAGS.length - 1), payoutAt: room.now });
+      Object.assign(sl, { chain: 1, tier: 1, top: Math.min(1 + top, C.POWER_TAGS.length - 1), payoutAt: room.now });
     }
     if (room.now < sl.payoutAt!) return;
     const tg = sl.cur!.target!, kind = tg.kind, who = tg.kind === 'ult' ? room.players.get(tg.id)?.char ?? '' : tg.kind === 'assist' ? tg.char : BOSS_CHAR[team];
@@ -172,13 +165,13 @@ export function updateSlots(room: GameRoom) {
 }
 
 // 払い出し（handoff_slot4）: そろった絵柄のプレイヤー1人がパワーアップ（反省中なら復帰後。パワーアップ中ならレベルは高い方・効果時間は最初から）
-// アシストの絵柄: 出ていなければそのアシストを召喚。出ていればレベルは高い方、上がったら最大HPの増えた分・上がらなければ SLOT.assistHeal だけ回復
-// 7: 陣営のプレイヤー全員がレベルアップ（パワーアップしていなければ tier、していれば今のレベル+1+tier。上限あり、効果時間は最初から。反省中は復帰後）。アシストは対象外
+// アシストの絵柄: summonAssist（出ていなければそのアシストを召喚。出ていればレベルは高い方、上がったら最大HPの増えた分・上がらなければ SLOT.assistHeal だけ回復）
+// 7: 陣営のプレイヤー全員がレベルアップ（パワーアップしていなければ tier＝Lv2＋追加抽選で通った数、していれば今のレベル＋1＋通った数＝今＋tier。上限あり、効果時間は最初から。反省中は復帰後）。アシストは対象外
 export function payout(room: GameRoom, team: number, t: SlotTarget, tier: number) {
   if (t.kind === 'seven') {
     for (const q of room.slotPlayers(team)) {
       if (!q.ult) { room.giveUlt(q, tier); continue; }
-      q.ult.tier = Math.min(C.POWER_TAGS.length - 1, q.ult.tier + 1 + tier);
+      q.ult.tier = Math.min(C.POWER_TAGS.length - 1, q.ult.tier + tier); // tier は1始まり（slot5）なので +1+通った数
       if (!q.ult.pending) q.ult.until = room.now + C.ULT_DURATION;
     }
     return;
@@ -191,15 +184,7 @@ export function payout(room: GameRoom, team: number, t: SlotTarget, tier: number
     if (!q.ult.pending) q.ult.until = room.now + C.ULT_DURATION;
     return;
   }
-  const a = room.teamAssist(team);
-  if (!a) return void room.summonAssist(team, tier, t.char);
-  const m0 = room.maxHp(a);
-  if (tier > a.tier) {
-    a.tier = tier; a.hp += room.maxHp(a) - m0;
-    for (const c of room.clients) c.send('assistUp', { char: a.char, tier: a.tier, team, at: room.elapsed }); // 両陣営に通知
-    room.cm.assistUp(a);
-  } else a.hp = Math.min(m0, a.hp + m0 * C.SLOT.assistHeal);
-  room.addFx(a, 'aura', { r: 40, color: 'assist' });
+  room.summonAssist(team, tier, t.char);
 }
 
 // 陣営ごとに抽選を dt 秒進める（徳は陣営の徳を使い、当選の徳 −1 を陣営へ返す）。起きたことを効果・通知・実況に流す

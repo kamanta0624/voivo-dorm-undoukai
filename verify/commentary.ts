@@ -395,7 +395,7 @@ console.log('--- 2. 個別プレー');
   Object.assign(r.bosses[0], { x: 1400, y: 900 }); // 助っ人は大将の所に現れる
   const a = r.summonAssist(0, 1, 'kurono');
   ok('助っ人の登場: 本人の注目度60でフォーカス → 前置き＋登場', r.cm.attn.get(a.id) === 60 && typed(keys(), ['play_assist_in']), keys());
-  r.summonAssist(0, 1, 'kurono');
+  r.summonAssist(0, 2, 'kurono'); // 今より上のレベルの時だけ強化（slot5）
   ok('助っ人の強化', keys().includes('play_assist_up'), keys());
   const { r: r2, B: B2, keys: k2 } = mk('sayo', 'metan');
   const a2 = r2.summonAssist(0, 1, 'kurono'); Object.assign(a2, { x: 1560, y: 900 });

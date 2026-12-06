@@ -5,6 +5,7 @@ import { CONFIG as C, isBackAt } from '../shared/config';
 import { PICKABLE } from '../shared/chars';
 import { pushOut } from '../shared/geom';
 import { SKILLS } from './skills';
+import { mslot } from './slot';
 import MAP from '../shared/map.json';
 
 const T = MAP.tileSize;
@@ -46,6 +47,14 @@ export const E2E_HANDLERS = {
     if (ms) { ms.force({ outcome: m.win ? 'win' : m.pen ? 'fall' : 'miss', act: m.act ?? (m.reach ? 'plain' : null) }); return; }
     room.startSpin(m.team, m.win ? 'win' : m.pen ? 'pen' : 'miss', m.act ?? (!m.win && !m.pen ? (m.reach ? 'plain' : null) : undefined));
     if (m.chain !== undefined) room.slotChance = m.chain;
+  },
+  // 陣営 team のクラシックの保留の見た目を決める（slot5 の録画用）: colors＝保留の色（先頭から）、saki＝先バレを付けて通知する保留の位置、up＝保留変化（位置 i を色 color へ上げ、演出 fx を送る）
+  e2eHolds: (room: GameRoom, _c: Client, m: { team: number; colors?: number[]; saki?: number; up?: { i: number; color: number; fx: string | null } }) => {
+    const hs = room.teams[m.team]?.slot.holds;
+    if (!hs) return;
+    m.colors?.forEach((c, i) => { if (hs[i]) hs[i].color = c; });
+    if (m.saki !== undefined && hs[m.saki]) { hs[m.saki].saki = true; mslot(room, m.team, { type: 'saki' }); }
+    if (m.up && hs[m.up.i]) { hs[m.up.i].color = m.up.color; mslot(room, m.team, { type: 'hup', i: m.up.i, fx: m.up.fx }); }
   },
   // 自分の陣営にアシストを召喚する（near: 自分の隣に出す）
   e2eAssist: (room: GameRoom, c: Client, m: { char: string; tier: number; dx?: number; dy?: number; ready?: boolean }) => {

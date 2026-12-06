@@ -98,7 +98,7 @@ type Courier = { id: number; team: number; x: number; y: number; hp: number; pat
 export type Boss = { team: number; base: number; x: number; y: number; hp: number; dmgAtBase: number; target: string | null; cooldownUntil: number; moved: boolean; moving: boolean; shotAt: number; holdUntil: number }; // moved: 1回でも拠点移動した（第2形態）、moving: 移動の予告中（無敵）、shotAt: 第2形態の次の弾の時刻、holdUntil: この時刻までは拠点移動を始めない（技が止める）
 export type Slot = { start: number; reels: number[]; win: boolean; pen: boolean; chain: number; tier: number; top: number; payoutAt: number | null; holdUntil: number; holds: CHold[]; cur: CHold | null; reachSent: boolean; reAcc?: number }; // start: 回転の開始時刻、reels: この回転の結果（リールの絵柄の番号 1〜。-1=罰の絵柄）、pen: 罰の出目、chain: 当選のカットインの段（1＝大当たり、2〜＝チャンスアップ）、tier: 今の段のレベル、top: チャンスアップで決まった最後のレベル、payoutAt: 次の段の時刻（払い出し中だけ）。holds: 保留（先頭が次の回転）、cur: 今の回転の保留、reachSent: リーチ・全回転の演出を送った。reAcc: 保留の再抽選の進み（1で1回。holdre1）
 export type SlotTarget = { kind: 'ult'; id: string } | { kind: 'assist'; char: string } | { kind: 'seven' }; // 当選の払い出しの対象（そろった絵柄）: プレイヤー1人のパワーアップ、アシスト、7（プレイヤー全員のレベルアップ）
-export type CHold = { outcome: 'win' | 'miss' | 'pen'; color: number; saki: string[]; act: string | null; target: SlotTarget | null; reels: number[]; tk?: number }; // クラシックの保留: 積んだ時点の徳で当否と対象を決め、見た目（色・演出）はモダンの選択率（handoff_tune5）。saki: 先バレを見せるプレイヤーの id（handoff_slot4）。reels は回転を始めるときに決める。tk: 当否を決めた時の徳（再抽選で罰が外れ・当たりに変わるのは徳が上がった時だけ。holdre1）
+export type CHold = { outcome: 'win' | 'miss' | 'pen' | null; color: number; saki: boolean; act: string | null; target: SlotTarget | null; reels: number[] }; // クラシックの保留（slot5）: 補充の時は色と先バレだけ（outcome null）。当否・対象・演出（act）は回す瞬間の徳で決める（slot.ts の decideHold）。saki: 先バレ（陣営の全員に見せる）。reels は回転を始めるときに決める
 // 決着演出: kind=boss（大将撃破）／timeout（時間切れ）、stage=今の段（FINALE の順）、t=段の経過(実秒)、boss=倒された大将の位置、killer=止めを刺したキャラ（アシストは assist）
 type Finale = { kind: 'boss' | 'timeout'; winner: number; stage: 'slow' | 'boss' | 'killer' | 'timeup' | 'win'; t: number; boss: { team: number; x: number; y: number } | null; killer: { id: string; char: string; team: number; assist: boolean; x: number; y: number } | null };
 type Team = { toku: number; wanted: string | null; slot: Slot; m: ModernSlot | null; powerTier: number; wipe: { from: number; until: number } | null }; // wipe: 全滅で足した反省時間の間（徳の増える量が WIPE.gain 倍。fb1128） // toku: 徳、wanted: 指名手配中のプレイヤーid。m: モダンのスロット（SLOT_MODE が modern のとき）、powerTier: モダンのパワーアップの陣営のレベル（POWER_* の添字。Lv4 以降は 3+N）
@@ -288,7 +288,7 @@ export class GameRoom extends Room {
       const b = this.bases[t][base];
       this.bosses.push({ team: t, base, x: b.x, y: b.y, hp: C.BOSS_HP, dmgAtBase: 0, target: null, cooldownUntil: 0, moved: false, moving: false, shotAt: 0, holdUntil: 0 });
       this.teams.push({ toku: C.TOKU_INIT, wanted: null, slot: { start: 0, reels: [1, 2, 3], win: false, pen: false, chain: 0, tier: 0, top: 0, payoutAt: null, holdUntil: 0, holds: [], cur: null, reachSent: false }, m: this.modern ? new ModernSlot(C.SLOT_MODERN, C.TOKU_INIT) : null, powerTier: 0, wipe: null });
-      if (!this.modern) this.teams[t].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => Slots.classicHold(this, t));
+      if (!this.modern) this.teams[t].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => Slots.classicHold(this, t, false)); // 試合開始時の保留には先バレを付けない（slot5）
     }
   }
 
@@ -853,15 +853,16 @@ export class GameRoom extends Room {
   // アシストを召喚: ASSIST.units からランダム。召喚した陣営の大将の所に現れ、敵大将へ向かう。両陣営に通知
   // quiet: 実況の「助っ人の登場」を出さない（荷物から呼んだときは荷物のセリフで兼ねる）
   summonAssist(team: number, tier: number, char = pick(Object.keys(C.ASSIST.units)), quiet = false) {
-    // 同時に出せる数を超える召喚は、今のアシストの強化: 強さを1段階上げ（上限あり）、HPを新しい最大値まで回復
+    // 同時に出せる数を超える召喚（スロットの当選・コバコの荷物）は今のアシストへ（slot5）: tier が今より上ならそのレベルへ上げ最大HPの増えた分を回復、以下なら最大HPの SLOT.assistHeal だけ回復
     const cur = [...this.players.values()].filter((q) => q.assist && q.team === team && q.alive);
     if (cur.length >= C.ASSIST.max) {
-      const a = cur[0];
-      a.tier = Math.min(C.ASSIST_TAGS.length - 1, a.tier + 1);
-      a.hp = this.maxHp(a);
-      for (const c of this.clients) c.send('assistUp', { char: a.char, tier: a.tier, team, at: this.elapsed }); // 両陣営に通知。at: スナップショットの t と同じ時計（クライアントは補間の時刻がここに来てから出す。sync1）
+      const a = cur[0], m0 = this.maxHp(a);
+      if (tier > a.tier) {
+        a.tier = tier; a.hp += this.maxHp(a) - m0;
+        for (const c of this.clients) c.send('assistUp', { char: a.char, tier: a.tier, team, at: this.elapsed }); // 両陣営に通知。at: スナップショットの t と同じ時計（クライアントは補間の時刻がここに来てから出す。sync1）
+        this.cm.assistUp(a);
+      } else a.hp = Math.min(m0, a.hp + m0 * C.SLOT.assistHeal);
       this.addFx(a, 'aura', { r: 40, color: 'assist' });
-      this.cm.assistUp(a);
       return a;
     }
     const boss = this.bosses[team];
@@ -1337,7 +1338,7 @@ export class GameRoom extends Room {
 
   // ---- スロット ----
 
-  classicHold(team: number, result?: CHold['outcome'], act?: string | null): CHold { return Slots.classicHold(this, team, result, act); } // 中身は slot.ts（refac2）
+  classicHold(team: number, saki = true): CHold { return Slots.classicHold(this, team, saki); } // 中身は slot.ts（refac2）
 
   slotPlayers(team: number) { return Slots.slotPlayers(this, team); } // 中身は slot.ts（refac2）
   teamAssist(team: number) { return [...this.players.values()].find((p) => p.assist && p.team === team && p.alive); }
@@ -1346,7 +1347,7 @@ export class GameRoom extends Room {
 
   slotSyms(team: number): SlotTarget[] { return Slots.slotSyms(this, team); } // 中身は slot.ts（refac2）
 
-  startSpin(team: number, result?: CHold['outcome'], act?: string | null) { return Slots.startSpin(this, team, result, act); } // 中身は slot.ts（refac2）
+  startSpin(team: number, result?: NonNullable<CHold['outcome']>, act?: string | null) { return Slots.startSpin(this, team, result, act); } // 中身は slot.ts（refac2）
 
 
   penalty(team: number) { return Slots.penalty(this, team); } // 中身は slot.ts（refac2）
@@ -1681,7 +1682,7 @@ export class GameRoom extends Room {
 
   statusView(p: Player) { return snap.statusView(this, p); } // 中身は snapshot.ts（refac1）
 
-  classicView(sl: Slot, me?: string) { return snap.classicView(this, sl, me); } // 中身は snapshot.ts（refac1）
+  classicView(sl: Slot, me?: string, team?: number) { return snap.classicView(this, sl, me, team); } // 中身は snapshot.ts（refac1）
 
 
 
