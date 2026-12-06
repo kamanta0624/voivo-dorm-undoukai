@@ -15,7 +15,7 @@ const NEAR = C.ATTACK_RANGE + C.PLAYER_RADIUS; // コバコに「着いた」＝
 const AT_POST = 100; // 持ち場にいるとみなす距離
 const melee = (ch: string) => (CHARS as any)[ch]?.aa?.[0]?.kind !== 'shot';
 
-const assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
+const tokuRaw: Record<string, number> = {}, tokuEff: Record<string, number> = {}, assists: any[] = [], bossD: Record<string, number> = {}, kos: any[] = [], spawns: any[] = [], picks: any[] = [], duels: any[] = [], away: Record<string, number> = {}, awayH: Record<string, number> = {};
 let pushT = 0, playT = 0, wins = 0;
 
 async function match(seed: number, kdTeam: number) {
@@ -61,6 +61,10 @@ async function match(seed: number, kdTeam: number) {
     let inBox = false;
     const ti = r.takeItem.bind(r); r.takeItem = (p: any, it: any) => { if (it.kind.startsWith('box_')) picks.push({ team: p.team === kdTeam ? 'kbdef' : 'kobako', role: roleOf(p), kind: it.kind }); inBox = it.kind.startsWith('box_'); ti(p, it); inBox = false; };
     const sa = r.summonAssist.bind(r); r.summonAssist = (team: number, tier: number, ...a: any[]) => { assists.push({ team: team === kdTeam ? 'kbdef' : 'kobako', src: inBox ? '荷物' : 'スロット', star: tier + 1 }); return sa(team, tier, ...a); };
+    // 徳: 要因ごとの増減（raw＝内部の値の増減、eff＝スロットの確率に使う 0〜10 に収めた値の増減）。addToku 以外（反省・チャンスアップの消費など）は tick ごとの残りを「その他」に
+    const tm = (t: number) => (t === kdTeam ? 'kbdef' : 'kobako'), cl = (x: number) => Math.max(C.TOKU_MIN, Math.min(C.TOKU_MAX, x));
+    const addT = (t: number, k: string, a: number, b: number) => { const key = `${tm(t)}:${k}`; tokuRaw[key] = (tokuRaw[key] ?? 0) + (b - a); tokuEff[key] = (tokuEff[key] ?? 0) + (cl(b) - cl(a)); };
+    const at = r.addToku.bind(r); r.addToku = (team: number, p: any, key: string, ...a: any[]) => { const t0 = r.teams[team].toku; at(team, p, key, ...a); addT(team, key, t0, r.teams[team].toku); };
     const rb = r.rec.boss.bind(r.rec); r.rec.boss = (room: any, p: any, dmg: number) => { const k = `${p.team === kdTeam ? 'kbdef' : 'kobako'}:${p.assist ? 'アシスト' : p.ult && !p.ult.pending ? 'パワーアップ中のキャラ' : 'キャラ'}`; bossD[k] = (bossD[k] ?? 0) + dmg; rb(room, p, dmg); };
     const rk = r.rec.ko.bind(r.rec);
     r.rec.ko = (room: any, v: any, k: any) => {
@@ -69,7 +73,13 @@ async function match(seed: number, kdTeam: number) {
       rk(room, v, k);
     };
     while (r.phase !== 'ended') {
+      const tk0 = r.teams.map((x: any) => x.toku), raw0 = { ...tokuRaw }, eff0 = { ...tokuEff };
       r.tick(DT, false);
+      if (r.teams.length) [0, 1].forEach((t) => { // addToku 以外の増減
+        const sum = (m: Record<string, number>, m0: Record<string, number>) => Object.keys(m).filter((k) => k.startsWith(tm(t) + ':')).reduce((s, k) => s + m[k] - (m0[k] ?? 0), 0);
+        const dr = r.teams[t].toku - (tk0[t] ?? r.teams[t].toku) - sum(tokuRaw, raw0), de = cl(r.teams[t].toku) - cl(tk0[t] ?? r.teams[t].toku) - sum(tokuEff, eff0);
+        if (Math.abs(dr) > 1e-9 || Math.abs(de) > 1e-9) { const key = `${tm(t)}:その他（反省・スロット）`; tokuRaw[key] = (tokuRaw[key] ?? 0) + dr; tokuEff[key] = (tokuEff[key] ?? 0) + de; }
+      });
       if (r.phase !== 'playing') continue;
       playT += DT; if (r.kd[kdTeam].push) pushT += DT;
       const c = r.couriers[0];
@@ -89,7 +99,7 @@ GameRoom.logFile = ''; GameRoom.matchlogDir = ''; GameRoom.matchlogSource = 'bot
 const busy = async () => { try { const s: any = await (await fetch(`http://localhost:${C.PORT}/status`, { signal: AbortSignal.timeout(3000) })).json(); return !!s.rooms?.some((r: any) => r.humans > 0 || r.spec > 0); } catch { return true; } };
 for (let i = 0; i < N; i++) { while (await busy()) await new Promise((r) => setTimeout(r, 60000)); await match(randomInt(2 ** 32), i % 2); }
 mkdirSync('logs', { recursive: true });
-writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
+writeFileSync(`logs/kbdef1_probe_${MAC}.json`, JSON.stringify({ tokuRaw, tokuEff, assists, bossD, kos, spawns, picks, duels, away, awayH, pushT, playT, wins, n: N }));
 
 // 表
 const cnt = (a: any[], f: (x: any) => string) => { const m: Record<string, number> = {}; for (const x of a) m[f(x)] = (m[f(x)] ?? 0) + 1; return Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}（${Math.round((v / a.length) * 100)}%）`).join('、'); };
@@ -120,5 +130,6 @@ out.push(`守り役 対 狩り役 の撃破 ${duels.length}: 勝ち ${cnt(duels,
 for (const s of ['entrance', 'smoking']) { const a = spawns.filter((x) => x.spot === s); out.push(`出現 ${s} ${a.length}回: 出現時の最寄り 守り役 ${avg(a.map((x) => x.guardD).filter(isFinite))}px／狩り役 ${avg(a.map((x) => x.hunterD).filter(isFinite))}px、到達 守り役 ${avg(a.map((x) => x.guardAt).filter((x) => x !== null))}秒（${a.filter((x) => x.guardAt !== null).length}回）／狩り役 ${avg(a.map((x) => x.hunterAt).filter((x) => x !== null))}秒（${a.filter((x) => x.hunterAt !== null).length}回）`); }
 for (const [nm, k] of [['守り役', 'g'], ['狩り役', 'h']] as const) { const a = spawns.map((x) => x[k]).filter(Boolean), al = a.filter((x: any) => x.alive); out.push(`出現の瞬間、その出現場所の担当の${nm}（${a.length}回）: 持ち場100px以内 ${al.filter((x: any) => x.post <= AT_POST).length}、状態 ${cnt(a, (x) => (x.alive && x.post <= AT_POST ? 'atPost' : x.state))}、生存時の持ち場まで 平均 ${avg(al.map((x: any) => x.post))}px`); }
 out.push(`出現の瞬間に kbdef が攻め上がり中: ${spawns.filter((x) => x.push).length}/${spawns.length}`);
+for (const t of ['kbdef', 'kobako']) { const ks = [...new Set([...Object.keys(tokuRaw)].filter((k) => k.startsWith(t + ':')))].sort((a, b) => tokuRaw[a] - tokuRaw[b]); out.push(`徳の増減（${t}、1試合平均、内部の値／0〜10に収めた値）: ${ks.map((k) => `${k.split(':')[1]} ${(tokuRaw[k] / N).toFixed(1)}／${(tokuEff[k] / N).toFixed(1)}`).join('、')}`); }
 console.log(out.join('\n'));
 process.exit(0);
