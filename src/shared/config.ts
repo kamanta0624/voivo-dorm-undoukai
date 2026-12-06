@@ -358,6 +358,7 @@ export const CONFIG = {
   // 層: u＝パワーアップ中は攻め、a＝味方のアシストに同行（近い Bot から escort 人）、e＝残り endSec 秒で大将HP%がリードしていたら全員で守り、w＝味方の誰かが撤退中の間は帰還・逃げをやめて攻め切る（そろって撤退する）
   BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon', 'kobako'] as const,
   BOT_COUNTER: { trigger: 2 },
+  BOT_ANTI_KOBAKO: { chase: 10 }, // コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されたら1人が復活地点へ向かい、復活後 chase 秒（仮）までコバコを追う（見えた敵はいつもどおり戦う）
   BOT_KOBAKO: { spots: ['entrance', 'smoking'].map((id) => center(ROOMS.find((r) => r.id === id)!)) }, // マクロ kobako の狩り役の持ち場（コバコの出現場所。玄関・ウッドデッキ）。狩り役は持ち場1つに1人
 
   BOT_SORA: { recallHp: 0.7, prep: 15, spotStep: 32, spotNear: 12, scoutStop: 260 }, // マクロ soracannon（botai4。実験用、本番は使わない）: recallHp=そら役が帰還を始めるHP割合、prep=発射の準備を始める残り秒、spotStep=撃つ場所を探す格子(px)、spotNear=撃つ場所に着いたとみなす距離、scoutStop=偵察役が敵の大将の手前で止まる距離。値は仮置き // counter の逆襲に入る敵の撤退中の人数（仮置き）

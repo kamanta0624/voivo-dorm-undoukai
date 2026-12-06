@@ -15,8 +15,19 @@ export function updateBots(room: GameRoom) {
     if (room.counterMode[t] === 'hold' && dead(1 - t) >= C.BOT_COUNTER.trigger) { room.counterMode[t] = 'attack'; room.counterN[t]++; }
     else if (room.counterMode[t] === 'attack' && dead(t) === n(t)) room.counterMode[t] = 'hold';
   }
-  for (const t of [0, 1]) room.scUpdate(t);
+  for (const t of [0, 1]) { room.scUpdate(t); antiKobako(room, t); }
   for (const p of room.players.values()) if (p.bot && p.alive && !(room.practice && p.id === 'foe' && room.foeMode === 'stand')) room.botThink(p, obs); // 練習の棒立ちは考えない（動かない）
+}
+
+// コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されてから、復活して BOT_ANTI_KOBAKO.chase 秒たつまでの間、1人が復活地点へ向かう
+// 選ぶのは、その時に復活地点に一番近い、生きていてパワーアップしていない Bot（役割の決まったキャラ botRole は除く）。倒されたり・パワーアップしたら選び直す
+function antiKobako(room: GameRoom, t: number) {
+  const on = room.macros[t].split('+')[0] !== 'kobako' && room.courierKo && (room.couriers.length === 0 || room.now < room.courierAt + C.BOT_ANTI_KOBAKO.chase);
+  if (!on) { room.akb[t] = null; return; }
+  const ok = (q?: Player) => !!q && q.team === t && q.bot && !q.assist && q.alive && !q.ult && !SKILLS[q.char]?.botRole;
+  if (ok(room.players.get(room.akb[t] ?? ''))) return;
+  const at = room.courierSpawnAt().at;
+  room.akb[t] = [...room.players.values()].filter((q) => ok(q)).sort((u, v) => Math.hypot(u.x - at.x, u.y - at.y) - Math.hypot(v.x - at.x, v.y - at.y))[0]?.id ?? null;
 }
 
 // Botが技を使う価値があるか（技の範囲内に対象がいるか）
@@ -106,15 +117,18 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   // 3. 見えている荷物を拾いに行く（触れると拾う）
   const box = best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
-  if (kb && spot >= 0) { // 狩り役: 見えているコバコを追って倒す。いなければ持ち場（出現場所）で待つ
-    room.rec.bot(p, 'kobako');
+  // 狩り役（kobako）・コバコ狩り対策（antikb。integ1b）: 見えているコバコを追って倒す。いなければ持ち場（狩り役）か次の出現場所（対策）で待つ。見えた敵とは上の 1. で戦う
+  const anti = room.akb[p.team] === p.id;
+  if ((kb && spot >= 0) || anti) {
+    const st = anti ? 'antikb' : 'kobako';
+    room.rec.bot(p, st);
     if (c && room.visibleTo(p.team, c.x, c.y, obs)) {
       p.goal = `c:${c.id}`;
       if (dist(c) <= C.ATTACK_RANGE + C.PLAYER_RADIUS - 4 && lineOfSight(p.x, p.y, c.x, c.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(c.y - p.y, c.x - p.x), true); }
       return room.botGoto(p, c, obs);
     }
-    const at = C.BOT_KOBAKO.spots[spot];
-    if (dist(at) > 24) return go(at, 'kobako');
+    const at = anti ? room.courierSpawnAt().at : C.BOT_KOBAKO.spots[spot];
+    if (dist(at) > 24) return go(at, st);
     return room.setInput(p.id, 0, 0);
   }
   // 4. 役割: 資材集め（一番近い資材）か、敵陣の見回り

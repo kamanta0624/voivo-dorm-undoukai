@@ -1,4 +1,4 @@
-// ユーレイちゃん: ジャッジメント（螺旋を描く光弾が直進。当たり判定は先頭の光弾だけ。ダメージは当たった敵の悪行量に比例、指名手配中は即死）
+// ユーレイちゃん: ジャッジメント（螺旋を描く光弾が直進。当たり判定は先頭の光弾だけ。ダメージは当たった敵の悪行量に比例、指名手配中は即死。パワーアップ中でも多段で倒し切る）
 import type { GameRoom, Ent, Thing, Player } from '../GameRoom';
 import type { Rect } from '../../shared/config';
 import type { Skill } from './index';
@@ -24,7 +24,11 @@ function update(room: GameRoom, e: Ent, dt: number) {
     e.x += Math.cos(e.a) * m; e.y += Math.sin(e.a) * m; e.left -= m; step -= m;
     if (room.walls.some((w) => inRect(e.x, e.y, w))) return room.removeEnt(e);
     const t = room.enemyThings(e.team).find((t) => room.bodyDist(t, e.x, e.y) <= e.r);
-    if (t) { room.hitThing(o, t, enmaDmg(room, t)); return room.removeEnt(e); }
+    if (t) { // 指名手配には多段（killHits 回まで、倒し切るまで。パワーアップ中は1段目で元のキャラに戻り、2段目で倒す。integ1b）
+      const n = t.k === 'p' && room.teams[t.o.team].wanted === t.o.id ? S.killHits : 1;
+      for (let i = 0; i < n && (t.k !== 'p' || t.o.alive); i++) room.hitThing(o, t, enmaDmg(room, t));
+      return room.removeEnt(e);
+    }
   }
   if (e.left <= 0) room.removeEnt(e);
 }

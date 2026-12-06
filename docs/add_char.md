@@ -92,6 +92,7 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 大将の拠点移動を止める: `Boss.holdUntil` に時刻を入れると、その時刻まで拠点移動（予告・無敵）を始めない（そらのビーム）
 - はじかれない相手: `room.heavy(t)`（アシストの `heavy`）。`room.push` は効かない。はじく技で逆にはじかれる動きは技処理で書く（めたんのドリル）
 - アシストごとの倍率: config の `ASSIST.units.<key>` の `hpMult`・`speedMult`。アシストの技は GameRoom.ts の `updateAssists`（予告に `push`・`color` を付けられる）
+- 一撃で倒す技の注意: パワーアップ中の相手は HP 0 で倒れず、元のキャラに HP100% で戻る（`damagePlayer` → `endUlt`）。倒し切るなら同じ相手へ2回当てる（ユーレイちゃんの `killHits`。integ1b）
 
 ## 新しい状態の効果・呼び口が要るとき
 

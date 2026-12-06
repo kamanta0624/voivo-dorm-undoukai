@@ -7,7 +7,7 @@ import { CONFIG as C } from '../shared/config';
 import { roomAt } from './commentary';
 
 const COMMIT = (() => { try { return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return null; } })();
-export const BOT_STATES = ['fight', 'flee', 'recall', 'eat', 'courier', 'item', 'gather', 'boss', 'raid', 'guard', 'escort', 'ultraid', 'kobako', 'dead'] as const; // Bot の状態（botThink の分岐）。dead=撤退中。マクロの層（botai2）: guard=終盤の守り、escort=アシストに同行、ultraid=パワーアップ中の攻め
+export const BOT_STATES = ['fight', 'flee', 'recall', 'eat', 'courier', 'item', 'gather', 'boss', 'raid', 'guard', 'escort', 'ultraid', 'kobako', 'antikb', 'dead'] as const; // Bot の状態（botThink の分岐）。dead=撤退中。マクロの層（botai2）: guard=終盤の守り、escort=アシストに同行、ultraid=パワーアップ中の攻め。antikb=コバコ狩り対策で復活地点へ（integ1b）
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r2 = (n: number) => Math.round(n * 100) / 100; // 徳の1秒ごと（1発 −0.06 などが 0.1 刻みだと丸めで合計がずれる）
 const add = (a: number[], i: number, v: number) => { while (a.length <= i) a.push(0); a[i] += v; };

@@ -128,6 +128,7 @@ export class GameRoom extends Room {
   macros: string[] = ['std', 'std']; // チームのマクロ（CONFIG.BOT_MACROS・BOT_LAYER。本番は std。tools/botai.ts が試合の前に変える）
   endDefend = [false, false]; // マクロの層 e で終盤の守りに入ったか（記録用）
   counterMode = ['hold', 'hold']; counterN = [0, 0]; counterBoss = [0, 0];
+  akb: (string | null)[] = [null, null]; // コバコ狩り対策（integ1b。kobako 以外の作戦）: 陣営ごとの向かう Bot の id
   kb: ({ hunters: (string | null)[]; handoffs: { t: number; spot: number; from: string; to: string | null }[] } | null)[] = [null, null]; // マクロ kobako（botai5・kobako1。演習戦の相手の作戦・botsim で使う）: 持ち場（BOT_KOBAKO.spots の順）ごとの狩り役の id と引き継ぎの記録
   sc: ({ abort: boolean; fired: boolean; charge: number | null; foeHp: number | null; dmg: number; deaths: number; noSpot: boolean; foeLib: boolean; koAt: number } | null)[] = [null, null]; // マクロ soracannon（botai4）の状態と記録: abort=作戦をやめて std へ、fired=発射した、charge・foeHp=発射時のチャージと敵の大将の残りHP、dmg=そら砲の大将ダメージ、deaths=そら役の撤退回数、noSpot=撃つ場所が無かった、foeLib=敵の大将が library にいた // マクロ counter・split: 構え(hold)／逆襲(attack)、逆襲に入った回数と逆襲中の大将ダメージ（記録用）
   rec = new MatchRec(); // 試合の記録部（常時ON。要約は rec.summary()）
@@ -385,7 +386,7 @@ export class GameRoom extends Room {
       }
       const mc = this.macros[t].split('+')[0]; // マクロの土台の役割の割り振り（std は今の交互）
       [...this.players.values()].filter((p) => p.team === t).forEach((p, i) => (p.role = mc === 'kobako' ? (i < 2 ? 'kobako' : i === 2 ? 'gather' : 'raid') : mc === 'soracannon' ? 'guard' : mc === 'rush' ? 'raid' : mc === 'farm' ? 'gather' : mc === 'counter' ? 'counter' : mc === 'split' ? (i % 2 === 0 ? 'counter' : 'raid') : i % 2 === 0 ? 'gather' : 'raid'));
-      this.endDefend[t] = false; this.counterMode[t] = 'hold'; this.counterN[t] = 0; this.counterBoss[t] = 0;
+      this.endDefend[t] = false; this.akb[t] = null; this.counterMode[t] = 'hold'; this.counterN[t] = 0; this.counterBoss[t] = 0;
       if (mc === 'kobako') { const h = [...this.players.values()].filter((p) => p.team === t && p.bot && !p.assist).slice(0, C.BOT_KOBAKO.spots.length).map((p) => p.id); this.kb[t] = { hunters: C.BOT_KOBAKO.spots.map((_, i) => h[i] ?? null), handoffs: [] }; } else this.kb[t] = null;
       this.sc[t] = mc === 'soracannon' ? { abort: false, fired: false, charge: null, foeHp: null, dmg: 0, deaths: 0, noSpot: false, foeLib: false, koAt: -1 } : null;
     }
@@ -892,10 +893,14 @@ export class GameRoom extends Room {
   }
 
   // ブイブイ・コバコ: 試合開始は entrance（中央下部）、復活は巡回経路の両端（玄関・ウッドデッキ）のうち倒された場所から遠い方に出て、荷物を1つ持って隣の地点へ向かい中央3部屋の往復を始める（role1）
-  spawnCourier() {
+  // コバコの次の出現場所（巡回経路の端の番号と位置）。Bot のコバコ狩り対策（integ1b）も使う
+  courierSpawnAt() {
     const R = C.COURIER_ROUTE, k = this.courierKo, last = R.length - 1;
     const end = k && Math.hypot(R[last].x - k.x, R[last].y - k.y) > Math.hypot(R[0].x - k.x, R[0].y - k.y) ? last : 0;
-    const s = end ? R[last] : C.COURIER_START, box = Object.keys(C.COURIER.box)[lottery(Object.values(C.COURIER.box))];
+    return { end, at: end ? R[last] : C.COURIER_START };
+  }
+  spawnCourier() {
+    const R = C.COURIER_ROUTE, last = R.length - 1, { end, at: s } = this.courierSpawnAt(), box = Object.keys(C.COURIER.box)[lottery(Object.values(C.COURIER.box))];
     this.couriers = [{ id: this.nextId++, team: -1, x: s.x, y: s.y, hp: 1, path: [], pathAt: -Infinity, wp: end ? last - 1 : 1, dir: end ? -1 : 1, box }];
   }
 

@@ -1954,6 +1954,10 @@ console.log('--- ユーレイちゃん（壁すり抜け・ジャッジメント
   // 壁で止まる
   const w = mk('yurei', 'sayo'); Object.assign(w.A, { x: 400, y: 150 }); Object.assign(w.B, { x: 480, y: 150, hp: 9999 }); w.r.skill('a'); for (let i = 0; i < 20; i++) { w.r.now += 0.05; w.r.updateEnts(0.05); }
   ok('ジャッジメントは壁で消える', w.B.hp === 9999 && ents(w.r, 'enma').length === 0);
+  // 指名手配には多段（integ1b）: パワーアップ中でも1段目で元のキャラに戻り、2段目で倒し切る。指名手配でなければ1段
+  const ub = (wanted: boolean) => { const z = mk('yurei', 'sayo'); Object.assign(z.B, { x: 1552 + 150, bad: wanted ? C.WANTED_MIN : C.WANTED_MIN / 2 }); z.r.giveUlt(z.B, 1); z.B.ult.pending = false; z.B.hp = z.r.maxHp(z.B); if (wanted) z.r.updateWanted(); const h0 = z.B.hp; z.r.skill('a'); for (let i = 0; i < 20; i++) { z.r.now += 0.05; z.r.updateEnts(0.05); } return { wanted: z.r.teams[1].wanted === z.B.id || !z.B.alive, alive: z.B.alive, ult: !!z.B.ult, d: h0 - z.B.hp }; };
+  const uw = ub(true), un = ub(false);
+  ok(`ジャッジメント: パワーアップ中の指名手配も多段（${S.killHits}回まで）で倒し切る。指名手配でなければ1段（パワーアップのまま）。CT ${S.ct}`, S.killHits === 2 && S.ct === 11 && uw.wanted && !uw.alive && un.alive && un.ult && un.d === Math.round((S.maxDmg / 2) * C.DAMAGE_MULT), { uw, un });
   // Bot: 悪行のある敵が射程内にいれば撃つ
   const bt = mk('yurei', 'sayo'); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + 150, bad: 1 }); const bt0 = mk('yurei', 'sayo'); bt0.A.bot = true; Object.assign(bt0.B, { x: 1552 + 150, bad: 0 });
   ok('Bot: 悪行のある敵が射程内にいれば撃つ（悪行0の敵には撃たない）', SKILLS.yurei.botUse(bt.r, bt.A) && !SKILLS.yurei.botUse(bt0.r, bt0.A));
@@ -2941,7 +2945,7 @@ console.log('--- role1（花丸のハンマー・吹雪の予告・きりたん�
   z.r.addPlayer('d', 1, false); const d = z.r.players.get('d'); Object.assign(d, { char: 'sayo', alive: true, x: x + 45, y: y - 40, hp: 9999 }); d.st.test = NOAUTO();
   z.A.tgt = { k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }; const t0 = z.r.teams[0].toku; z.r.attack('a', Math.PI / 2);
   const hit = Math.round(CHARS.hanamaru.stat.atk * M.dmg * C.DAMAGE_MULT), fx = z.r.fx.find((f: any) => f.kind === 'slash');
-  ok(`花丸: 通常攻撃は狙った敵を中心にした直径${M.area}の円（1発${hit}＝今の2倍）。円の中の敵2人に当たり、円の外（扇なら当たる位置）には当たらない`, M.area === 60 && M.dmg === 2 && 9999 - z.B.hp === hit && 9999 - c.hp === hit && d.hp === 9999 && fx?.color === 'hammer' && fx.cx === x && fx.cr === 30, { b: 9999 - z.B.hp, c: 9999 - c.hp, d: 9999 - d.hp });
+  ok(`花丸: 通常攻撃は狙った敵を中心にした直径${M.area}の円（1発${hit}＝元の1.6倍。integ1b で 2→1.6）。円の中の敵2人に当たり、円の外（扇なら当たる位置）には当たらない`, M.area === 60 && M.dmg === 1.6 && 9999 - z.B.hp === hit && 9999 - c.hp === hit && d.hp === 9999 && fx?.color === 'hammer' && fx.cx === x && fx.cr === 30, { b: 9999 - z.B.hp, c: 9999 - c.hp, d: 9999 - d.hp });
   ok('花丸: 円にかかる壊せる壁を1段階進め、徳は1回だけ下がる', z.r.wallStage(90, 24) === 1 && Math.abs(z.r.teams[0].toku - (t0 + 2 * C.TOKU.hit + C.TOKU.wall)) < 1e-9, { stage: z.r.wallStage(90, 24), toku: z.r.teams[0].toku - t0 });
 }
 {
@@ -2969,6 +2973,20 @@ console.log('--- role1（花丸のハンマー・吹雪の予告・きりたん�
 }
 
 
+console.log('--- integ1b（コバコ狩り対策）');
+{
+  // コバコが倒されたら、kobako 以外の作戦の陣営は、復活地点に一番近い Bot 1人が向かう（kobako の陣営・役割の決まったキャラは出さない）。復活後 chase 秒で解く
+  const z = mk('sayo'); z.r.macros = ['std', 'kobako']; z.r.courierAt = 0; z.r.updateCouriers(0.05);
+  const R = C.COURIER_ROUTE, last = R.length - 1, bots = [...z.r.players.values()].filter((q: any) => q.bot);
+  const t0 = bots.filter((q: any) => q.team === 0), t1 = bots.filter((q: any) => q.team === 1);
+  const put = (q: any, at: any, ch = 'sayo') => Object.assign(q, { alive: true, char: ch, x: at.x, y: at.y });
+  put(t0[0], { x: R[last].x + 40, y: R[last].y }); put(t0[1], { x: R[0].x + 40, y: R[0].y }); put(t0[2], { x: R[last].x + 10, y: R[last].y }, 'yurei'); put(t1[0], { x: R[0].x - 40, y: R[0].y + 400 });
+  const before = z.r.akb[0];
+  const c = z.r.couriers[0]; Object.assign(c, { x: R[0].x, y: R[0].y }); z.r.koCourier(c, 1); z.r.items = []; z.r.updateBots(); // 落ちた荷物は拾いに行くので消す
+  const pick = z.r.akb[0], goal = t0[0].goal;
+  z.r.now = z.r.courierAt + C.BOT_ANTI_KOBAKO.chase + 0.1; z.r.updateCouriers(0.05); z.r.updateBots();
+  ok('コバコ狩り対策: コバコが倒されると、復活地点（玄関で倒したのでウッドデッキ）に一番近い Bot 1人（ユーレイちゃんは除く）が向かい、kobako の陣営は出さない。復活後 chase 秒で解く', before === null && pick === t0[0].id && goal === 'antikb' && z.r.akb[1] === null && z.r.akb[0] === null, { before, pick, goal, akb: z.r.akb });
+}
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
