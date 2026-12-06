@@ -3,7 +3,7 @@
 // 予選 PRE 対（候補・今の各 PRE 試合）→ 差 +5pt 以上なら本選 MAIN 対 → 差の95%区間の下限が0を超えたら採用（champion.json を更新してコミット。push しない）。
 // 記録: logs/botloop/history.jsonl（1周1行）、run.log（標準出力）、m/（チャンピオン側の試合の記録部の jsonl。7日で消す）、docs/botloop_daily.md（毎周書き直す）
 // 止まる: 公開サーバーに人・観戦者／e2e（試合を捨てて空くまで待ち、続きから）、公開側の botsim の最中。ゲームの仕様は変えない（Bot の数値だけ。src/server/bot.ts の teamPatch で陣営ごとに差し替え）
-// 実行: caffeinate -i nohup nice -n 10 npx tsx tools/botloop.ts >> logs/botloop/run.log 2>&1 &（--cycles N: N周で終わる、--pre・--main: 対の数）
+// 実行: caffeinate -i nohup nice -n 19 npx tsx tools/botloop.ts >> logs/botloop/run.log 2>&1 &（--cycles N: N周で終わる、--pre・--main: 対の数、--rest 分: 周の間の休み（既定20）、--day-max N: 1日の周の上限（既定12））
 import { execFileSync, execSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -14,6 +14,7 @@ import { kdInit, teamPatch } from '../src/server/bot';
 import { PICKABLE } from '../src/shared/chars';
 
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i + 1]) : d; };
+const REST = arg('--rest', 20), DAY_MAX = arg('--day-max', 12); // 本体の温度対策（本人）: 周の間に REST 分休む、1日（ローカル日付）DAY_MAX 周まで（ルール改良の評価も含む）
 const CYCLES = arg('--cycles', Infinity), PRE = arg('--pre', 60), MAIN = arg('--main', 200), PROMISE = 0.05, PORT = C.PORT, DT = 1 / C.TICK_HZ;
 const DIR = 'logs/botloop', MDIR = `${DIR}/m`, CHAMP = `${DIR}/champion.json`, HIST = `${DIR}/history.jsonl`, DAILY = 'docs/botloop_daily.md';
 const log = (s: string) => console.log(`${new Date().toISOString()} [botloop] ${s}`);
@@ -181,12 +182,15 @@ function cleanOld() { // 試合の記録は7日で消す（自分の出した物
   for (const f of readdirSync(MDIR)) if (Date.now() - statSync(`${MDIR}/${f}`).mtimeMs > 7 * 86400_000) unlinkSync(`${MDIR}/${f}`);
 }
 
-try { setPriority(10); } catch {}
+try { setPriority(19); } catch {}
 mkdirSync(MDIR, { recursive: true });
 GameRoom.logFile = ''; GameRoom.matchlogSource = 'bot';
 const champ: Champ = existsSync(CHAMP) ? JSON.parse(readFileSync(CHAMP, 'utf8')) : { sides: Object.fromEntries(SIDES.map((s) => [s, {}])), past: Object.fromEntries(SIDES.map((s) => [s, []])), cycle: 0 };
 log(`始める: 周 ${champ.cycle} から、予選 ${PRE} 対・本選 ${MAIN} 対`);
+const today = () => new Date().toLocaleDateString('sv'); // YYYY-MM-DD（ローカル）
 for (let c = 0; c < CYCLES; c++) {
+  if (c > 0) { log(`${REST}分休む`); await sleep(REST * 60_000); }
+  for (;;) { const n = readHist().filter((h) => new Date(h.at).toLocaleDateString('sv') === today()).length; if (n < DAY_MAX) break; log(`今日は ${n} 周回ったので明日まで休む`); await sleep(30 * 60_000); }
   const hist = readHist(), side = SIDES[champ.cycle % SIDES.length], rules: any[] = existsSync(RULES) ? JSON.parse(readFileSync(RULES, 'utf8')) : [];
   const ri = rules.findIndex((r) => r.side === side), rule = ri >= 0 ? rules.splice(ri, 1)[0] : null;
   const cand = rule ? { path: `作戦:${rule.note}`, from: mcOf(champ, side) as any, to: rule.macro } : candidate(side, champ, hist);
