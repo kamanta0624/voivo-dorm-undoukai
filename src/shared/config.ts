@@ -359,8 +359,8 @@ export const CONFIG = {
   BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon', 'kobako', 'kbdef', 'kbdefw', 'kbdefs', 'kbdef2'] as const,
   BOT_COUNTER: { trigger: 2 },
   BOT_ANTI_KOBAKO: { chase: 10 }, // コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されたら1人が復活地点へ向かい、復活後 chase 秒（仮）までコバコを追う（見えた敵はいつもどおり戦う）
-  // マクロ kbdef（kbdef1。コバコ狩り対策）: 守り役 guards 人がコバコの持ち場（BOT_KOBAKO.spots）で狩りを阻む・コバコを奪う、残りは徳稼ぎ（資材）。持ち場の近く gankR に敵が見えた／守り役が倒れたら救援、敵アシストが出たら処理へ。戦力差（生存キャラ1・アシストは強さ ★〜★★★★ で assistW 人）が push 以上か味方がパワーアップ中なら全員で攻め上がる。wipe: 攻め上がりを味方が全滅するまで続ける、spawn: コバコが倒れている間は守り役が2人とも復活地点へ。値は仮置き
-  BOT_KBDEF: { gankR: 300, assistW: [0.5, 1, 1.5, 2], variants: { kbdef: { guards: 2, push: 1, wipe: false, spawn: false }, kbdefw: { guards: 2, push: 1, wipe: true, spawn: false }, kbdefs: { guards: 2, push: 1, wipe: false, spawn: true }, kbdef2: { guards: 2, push: 2, wipe: false, spawn: false } } as Record<string, { guards: number; push: number; wipe: boolean; spawn: boolean }> },
+  // マクロ kbdef（kbdef1。コバコ狩り対策）: 守り役 guards 人がコバコの持ち場（BOT_KOBAKO.spots）で狩りを阻む・コバコを奪う、残りは徳稼ぎ（資材）。持ち場の近く gankR に敵が見えた／守り役が倒れたら救援、敵アシストが出たら処理へ。戦力差（生存キャラ1・アシストは強さ ★〜★★★★ で assistW 人。★1も1人（本人））が push 以上か味方がパワーアップ中なら全員で攻め上がる。wipe: 攻め上がりを味方が全滅するまで続ける、spawn: コバコが倒れている間は守り役が2人とも復活地点へ。値は仮置き
+  BOT_KBDEF: { gankR: 300, assistW: [1, 1, 1.5, 2], variants: { kbdef: { guards: 2, push: 1, wipe: false, spawn: false }, kbdefw: { guards: 2, push: 1, wipe: true, spawn: false }, kbdefs: { guards: 2, push: 1, wipe: false, spawn: true }, kbdef2: { guards: 2, push: 2, wipe: false, spawn: false } } as Record<string, { guards: number; push: number; wipe: boolean; spawn: boolean }> },
   BOT_KOBAKO: { spots: ['entrance', 'smoking'].map((id) => center(ROOMS.find((r) => r.id === id)!)) }, // マクロ kobako の狩り役の持ち場（コバコの出現場所。玄関・ウッドデッキ）。狩り役は持ち場1つに1人
 
   BOT_SORA: { recallHp: 0.7, prep: 15, spotStep: 32, spotNear: 12, scoutStop: 260 }, // マクロ soracannon（botai4。実験用、本番は使わない）: recallHp=そら役が帰還を始めるHP割合、prep=発射の準備を始める残り秒、spotStep=撃つ場所を探す格子(px)、spotNear=撃つ場所に着いたとみなす距離、scoutStop=偵察役が敵の大将の手前で止まる距離。値は仮置き // counter の逆襲に入る敵の撤退中の人数（仮置き）
