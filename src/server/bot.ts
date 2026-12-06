@@ -227,14 +227,14 @@ export function botThink(room: GameRoom, p: Player, obs: Rect[]) {
   if (SKILLS[p.char]?.botPlan?.(room, p, obs)) return; // キャラ専用の動き（ユーレイちゃん: 指名手配の敵へ向かって撃ち、離れる）
   if (enemy) { room.rec.bot(p, 'fight'); return botFight(room, p, enemy, C.PLAYER_RADIUS, obs); }
   if (p.eating) { const f = best(room.items.filter((i) => i.kind === 'heal' && inRect(i.x, i.y, C.RECALL_ROOMS[p.team])), (i) => `item:${i.id}`); if (f) { room.rec.bot(p, 'eat'); return go(f, `item:${f.id}`); } }
-  // マクロ kobako（botai5・kobako1）: 狩り役2人がコバコの出現場所（BOT_KOBAKO.spots＝玄関・ウッドデッキ）に1人ずつ待ち、コバコを狩り続ける。パワーアップを受けたら（68-1 A）大将へ向かい、一番近い、生きていてパワーアップしていない狩り役でない味方へその持ち場を引き継ぐ（68-2 A。戻らない。いなければ空けて、次に条件を満たした味方が継ぐ）
+  // マクロ kobako（botai5・kobako1）: 狩り役2人がコバコの出現場所（BOT_KOBAKO.spots＝玄関・ウッドデッキ）に1人ずつ待ち、コバコを狩り続ける。パワーアップを受けたら（68-1 A）大将へ向かい、一番近い、生きていてパワーアップしていない狩り役でない味方へその持ち場を引き継ぐ（68-2 A。戻らない。いなければ空けて、次に条件を満たした味方が継ぐ）。役割の決まったキャラ（botRole、ユーレイちゃん）は狩り役にしない（kbdef1 ループ前の修正a）
   const kb = room.kb[p.team];
   let spot = -1;
   if (kb && p.bot) {
     spot = kb.hunters.indexOf(p.id);
-    if (spot < 0 && p.alive && !p.ult && (spot = kb.hunters.indexOf(null)) >= 0) { kb.hunters[spot] = p.id; p.role = 'kobako'; }
+    if (spot < 0 && p.alive && !p.ult && !SKILLS[p.char]?.botRole && (spot = kb.hunters.indexOf(null)) >= 0) { kb.hunters[spot] = p.id; p.role = 'kobako'; }
     if (spot >= 0 && p.ult && !p.ult.pending) {
-      const next = [...room.players.values()].filter((q) => q.team === p.team && q.bot && !q.assist && q.alive && !q.ult && !kb.hunters.includes(q.id)).sort((u, v) => dist(u) - dist(v))[0];
+      const next = [...room.players.values()].filter((q) => q.team === p.team && q.bot && !q.assist && q.alive && !q.ult && !kb.hunters.includes(q.id) && !SKILLS[q.char]?.botRole).sort((u, v) => dist(u) - dist(v))[0];
       kb.handoffs.push({ t: Math.round(room.now * 10) / 10, spot, from: p.id, to: next?.id ?? null });
       kb.hunters[spot] = next?.id ?? null; p.role = 'raid'; if (next) next.role = 'kobako'; spot = -1;
     }
