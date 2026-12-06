@@ -1550,6 +1550,8 @@ console.log('--- 猫使ビィ（オーバードライブ。tune_hb1 で tune9b �
   const s0 = mk('bii', 'metan'); const sp0 = s0.r.speedOf(s0.A); s0.r.skill('a');
   const sp1 = s0.r.speedOf(s0.A); s0.A.cooldownUntil = 0; s0.r.attack('a', 0);
   ok(`発動で${B.dur}秒、移動×${B.speed}・通常攻撃しない`, Math.abs(sp1 / sp0 - B.speed) < 1e-9 && s0.A.cooldownUntil === 0, { sp0, sp1 });
+  { const q = mk('bii', 'metan'); Object.assign(q.B, { x: 1552 + 120 }); q.A.tgt = null; q.r.attack('a', 0); const sh = q.r.shots.length; const q2 = mk('bii', 'metan'); Object.assign(q2.B, { x: 1552 + 120 }); q2.r.skill('a'); q2.A.cooldownUntil = 0; q2.r.attack('a', 0);
+    ok('通常攻撃は中距離の弾（あいえるたんと同じ。射程150・間隔1秒・1倍。tune_hb2）、オーバードライブ中は撃たない', aaMode('bii', null).kind === 'shot' && aaMode('bii', null).range === 150 && sh === 1 && q2.r.shots.length === 0, { sh, sh2: q2.r.shots.length }); }
   s0.A.bot = true; s0.A.dx = 1; s0.A.dy = 0; Object.assign(s0.B, { x: -999, y: -999, alive: false, respawnAt: 1e9 }); // 1人で右へ走る
   const counts: number[] = []; for (let i = 0; i < 20; i++) { run(s0, 0.05); counts.push(ents(s0.r, 'biiDecoy').length); }
   const ds = ents(s0.r, 'biiDecoy'), gaps = ds.slice(1).map((d: any, i: number) => +(d.x - ds[i].x).toFixed(1));
