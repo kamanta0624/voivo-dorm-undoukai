@@ -12,7 +12,7 @@ import { WARN as WB_WARN } from '../src/server/skills/whitecul';
 import { circleRect, circleBody, moveBody, lineOfSight, inDashShape } from '../src/shared/geom';
 import { stepPlayer } from '../src/shared/netcode';
 import { findPath } from '../src/server/pathfind';
-import { rerollSec, rerollHold, rerollHolds, liftFxRates, sakiRel } from '../src/server/slot';
+import { rerollSec, rerollHold, rerollHolds, colorRate, colorWeights, decideHold } from '../src/server/slot';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, detail: any = '') => {
@@ -838,11 +838,11 @@ console.log('--- ブイブイ・コバコ（巡回・1発でKO・荷物・復活
 console.log('--- スロット（当たる確率・チャンスアップ・払い出し。handoff_slot4）');
 {
   const N = 10000, { r } = mk('sayo');
-  const rate = (toku: number) => { r.teams[0].toku = toku; let w = 0, bad = 0; for (let i = 0; i < N; i++) { r.startSpin(0); const q = r.teams[0].slot; if (q.win) w++; if (q.win !== (q.reels[0] >= 0 && q.reels[0] === q.reels[1] && q.reels[1] === q.reels[2])) bad++; } return { p: w / N, bad }; };
+  const rate = (toku: number) => { r.teams[0].toku = toku; let w = 0, bad = 0; for (let i = 0; i < N; i++) { Object.assign(r.teams[0].slot.holds[0], { color: 0, saki: false }); r.startSpin(0); const q = r.teams[0].slot; if (q.win) w++; if (q.win !== (q.reels[0] >= 0 && q.reels[0] === q.reels[1] && q.reels[1] === q.reels[2])) bad++; } return { p: w / N, bad }; };
   const M = C.SLOT.rateMult, res = [0, 5, 10].map(rate), want = [0.01, 0.08, 0.25].map((v) => v * M);
-  ok(`当たる確率 徳0/5/10 = ${res.map((x) => (x.p * 100).toFixed(1) + '%').join('/')}（期待 1/8/25%×${M}。各1万回）。当たりだけ3つそろう`, res.every((x, i) => Math.abs(x.p - want[i]) < 3 * Math.sqrt((want[i] * (1 - want[i])) / N) + 0.002 && x.bad === 0));
+  ok(`白の保留の当たる確率 徳0/5/10 = ${res.map((x) => (x.p * 100).toFixed(1) + '%').join('/')}（期待 1/8/25%×${M}。各1万回）。当たりだけ3つそろう`, res.every((x, i) => Math.abs(x.p - want[i]) < 3 * Math.sqrt((want[i] * (1 - want[i])) / N) + 0.002 && x.bad === 0));
   ok(`間は線形補間（徳2.5→4.5%×${M}、徳7.5→16.5%×${M}）`, Math.abs(slotRate(2.5) - 0.045 * M) < 1e-9 && Math.abs(slotRate(7.5) - 0.165 * M) < 1e-9);
-  // チャンスアップ（handoff_slot4）: 必ず当たる設定で、カットインの段が 大当たり L1 → L2 → L3 → L4。徳が下がるのは当選時だけ。払い出しは最後の段で1回
+  // チャンスアップ（handoff_slot4・slot5）: 必ず当たる設定で、カットインの段が 大当たり Lv2 → Lv3 → MAX（Lv1 は無い）。徳が下がるのは当選時だけ。払い出しは最後の段で1回
   const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; const sent: any[] = [], paid: any[] = [];
   Object.defineProperty(q, 'clients', { value: [{ sessionId: 'x', send: (t: string, m: any) => { if (t === 'slot') sent.push([m, q.now]); } }] });
   q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay(); q.teams[0].toku = 6; q.slotChance = 1; q.startSpin(0, 'win'); q.teams[1].slot.start = 1e9;
@@ -850,19 +850,19 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
   const t0 = q.now; let t = 0; while (!paid.length && t < 30) { q.now += 0.05; t += 0.05; q.updateSlots(); }
   const tokuAfter = q.teams[0].toku;
   ok(`チャンスアップ: 段ごとにカットイン（${sent.map(([m]) => `${m.chain}:${C.POWER_TAGS[m.tier]}`).join(' ')}）、最大${C.SLOT.chance.n}回で${C.POWER_TAGS.at(-1)}、徳${C.SLOT.winToku}は当選時だけ`,
-    JSON.stringify(sent.map(([m]) => [m.team, m.chain, m.tier])) === JSON.stringify([[0, 1, 0], [0, 2, 1], [0, 3, 2], [0, 4, 3]]) && tokuAfter === 6 + C.SLOT.winToku && paid.length === 1 && paid[0][0] === 3);
-  ok(`段の間隔は${C.SLOT.gap}秒、払い出しは最後の段で1回、そのあと次の回転`, sent.every(([, at]: any, i: number) => Math.abs(at - (t0 + C.SLOT.spin + i * C.SLOT.gap)) < 0.06 * (i + 1)) && Math.abs(paid[0][1] - sent[3][1]) < 1e-9 && q.teams[0].slot.payoutAt === null && q.teams[0].slot.start === paid[0][1], sent.map(([, at]: any) => +(at - t0).toFixed(2)));
+    JSON.stringify(sent.map(([m]) => [m.team, m.chain, m.tier])) === JSON.stringify([[0, 1, 1], [0, 2, 2], [0, 3, 3]]) && tokuAfter === 6 + C.SLOT.winToku && paid.length === 1 && paid[0][0] === 3);
+  ok(`段の間隔は${C.SLOT.gap}秒、払い出しは最後の段で1回、そのあと次の回転`, sent.every(([, at]: any, i: number) => Math.abs(at - (t0 + C.SLOT.spin + i * C.SLOT.gap)) < 0.06 * (i + 1)) && Math.abs(paid[0][1] - sent[2][1]) < 1e-9 && q.teams[0].slot.payoutAt === null && q.teams[0].slot.start === paid[0][1], sent.map(([, at]: any) => +(at - t0).toFixed(2)));
   {
     q.slotChance = 0; sent.length = 0; paid.length = 0; q.startSpin(0, 'win'); for (let i = 0; i < Math.round((C.SLOT.spin + 0.1) / 0.05); i++) { q.now += 0.05; q.updateSlots(); }
-    ok('チャンスアップが外れたら大当たり（レベル1）だけ', sent.length === 1 && sent[0][0].tier === 0 && paid.length === 1 && paid[0][0] === 0);
+    ok('チャンスアップが外れたら大当たり（レベル2）だけ（Lv1 は出ない）', sent.length === 1 && sent[0][0].tier === 1 && paid.length === 1 && paid[0][0] === 1);
   }
   // 到達率: 徳で連続抽選の確率が変わる（徳が高いほど続く）
   {
     const NB = 20000, z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; Object.defineProperty(z, 'clients', { value: [] });
     z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay(); z.teams[1].slot.start = 1e9; z.payout = () => {}; z.addToku = () => {};
-    const reach = (toku: number) => { const n = [0, 0, 0, 0]; z.teams[0].toku = toku; for (let i = 0; i < NB; i++) { z.startSpin(0, 'win'); z.now += C.SLOT.spin; z.updateSlots(); n[z.teams[0].slot.top]++; } return [1, 2, 3].map((k) => n.slice(k).reduce((a, b) => a + b, 0) / NB); };
-    const res = [0, 5, 10].map(reach), want = [0, 5, 10].map((t) => [1, 2, 3].map((k) => chanceRate(t) ** k));
-    const rep = [0, 5, 10].map((t, i) => `徳${t}（${(chanceRate(t) * 100).toFixed(0)}%）: L2 ${(res[i][0] * 100).toFixed(1)}%・L3 ${(res[i][1] * 100).toFixed(1)}%・L4 ${(res[i][2] * 100).toFixed(1)}%`);
+    const reach = (toku: number) => { const n = [0, 0, 0, 0]; z.teams[0].toku = toku; for (let i = 0; i < NB; i++) { z.startSpin(0, 'win'); z.now += C.SLOT.spin; z.updateSlots(); n[z.teams[0].slot.top]++; } return [2, 3].map((k) => n.slice(k).reduce((a, b) => a + b, 0) / NB); }; // top は払い出しで0に戻る（Lv2 だけの当たりは0のまま）
+    const res = [0, 5, 10].map(reach), want = [0, 5, 10].map((t) => [1, 2].map((k) => chanceRate(t) ** k));
+    const rep = [0, 5, 10].map((t, i) => `徳${t}（${(chanceRate(t) * 100).toFixed(0)}%）: Lv3 ${(res[i][0] * 100).toFixed(1)}%・MAX ${(res[i][1] * 100).toFixed(1)}%`);
     ok(`チャンスアップの到達率（各${NB}回）: ${rep.join(' / ')}`, res.every((r, i) => r.every((v, k) => Math.abs(v - want[i][k]) < 0.015)) && res[0][0] < res[1][0] && res[1][0] < res[2][0]);
   }
   // 追加抽選の徳の消費（fb1130 K2 案A）: 通るたびに（徳−10）÷2（0〜5）を使い、次は使った後の徳で引く。当選の −2 は最後
@@ -872,8 +872,8 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
     ok('追加抽選: 徳10以下の確率は前と同じ・徳を使わない', lo.every((t) => Math.abs(chanceRate(t) - old(t)) < 1e-12 && chanceCost(t) === 0) && chanceRate(-5) === chanceRate(0));
     ok('追加抽選: 徳15→75%・20→90%・30→90%（頭打ち）、使う徳は 15→2.5・20→5・30→5', Math.abs(chanceRate(15) - 0.75) < 1e-12 && Math.abs(chanceRate(20) - 0.9) < 1e-12 && chanceRate(30) === chanceRate(20) && chanceCost(15) === 2.5 && chanceCost(20) === 5 && chanceCost(30) === 5);
     const after = (toku: number, ch = 1) => { q.slotChance = ch; q.teams[0].toku = toku; q.startSpin(0, 'win'); q.now += C.SLOT.spin + 0.01; q.updateSlots(); return q.teams[0].toku; };
-    const got = [5, 10, 15, 20, 30].map(after), want = [5 - 2, 10 - 2, 15 - 2.5 - 1.25 - 0.625 - 2, 20 - 5 - 2.5 - 1.25 - 2, 30 - 5 - 5 - 5 - 2];
-    ok(`追加抽選: 3回とも通した時の徳 5/10/15/20/30 → ${got.join('/')}（徳10以下は当選の −2 だけ）`, got.every((v, i) => Math.abs(v - want[i]) < 1e-9), want);
+    const got = [5, 10, 15, 20, 30].map(after), want = [5 - 2, 10 - 2, 15 - 2.5 - 1.25 - 2, 20 - 5 - 2.5 - 2, 30 - 5 - 5 - 2];
+    ok(`追加抽選: ${C.SLOT.chance.n}回とも通した時の徳 5/10/15/20/30 → ${got.join('/')}（徳10以下は当選の −2 だけ）`, got.every((v, i) => Math.abs(v - want[i]) < 1e-9), want);
     const t1 = after(20, 0); q.slotChance = null;
     ok('追加抽選: 1回目で外れたら徳は当選の −2 だけ', t1 === 18);
   }
@@ -909,40 +909,38 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
   // 7（handoff_slot4 3章）: 徳9以上だけ、当選のうち徳9で3%・徳10で6%。全回転は7専用。7 の外れの出目はない
   const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; Object.defineProperty(q, 'clients', { value: [] });
   q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay(); q.teams[1].slot.start = 1e9;
-  const NS = 60000, seven = (toku: number) => { q.teams[0].toku = toku; let w = 0, s7 = 0, bad = 0; for (let i = 0; i < NS; i++) { const h = q.classicHold(0); if (h.outcome !== 'win') { if (h.act === 'allSpin') bad++; continue; } w++; const is7 = h.target.kind === 'seven'; if (is7) s7++; if (is7 !== (h.act === 'allSpin')) bad++; } return { p: s7 / w, bad }; };
+  const NS = 60000, seven = (toku: number) => { q.teams[0].toku = toku; let w = 0, s7 = 0, bad = 0; for (let i = 0; i < NS; i++) { const h = decideHold(q, 0, q.classicHold(0)); if (h.outcome !== 'win') { if (h.act === 'allSpin') bad++; continue; } w++; const is7 = h.target!.kind === 'seven'; if (is7) s7++; if (is7 !== (h.act === 'allSpin')) bad++; } return { p: s7 / w, bad }; };
   const res = [0, 5, 8.9, 9, 9.5, 10].map(seven), want = [0, 0, 0, 0.03, 0.045, 0.06];
   ok(`7の割合（当選のうち）徳0/5/8.9/9/9.5/10 = ${res.map((x) => (x.p * 100).toFixed(1) + '%').join('/')}（期待 0/0/0/3/4.5/6%）。全回転は7だけ、7は必ず全回転`, res.every((x, i) => x.bad === 0 && (want[i] === 0 ? x.p === 0 : Math.abs(x.p - want[i]) < 0.012)) && sevenRate(9.5) === 0.045, res);
   q.teams[0].toku = 10; const syms = q.slotSyms(0), i7 = 1 + syms.findIndex((x: any) => x.kind === 'seven'); let miss7 = 0, win7 = 0;
   for (let i = 0; i < 5000; i++) { q.startSpin(0); const h = q.teams[0].slot.cur; if (h.outcome !== 'win' && h.reels.includes(i7)) miss7++; } q.startSpin(0, 'win', 'allSpin'); const c = q.teams[0].slot.cur; if (c.target.kind === 'seven' && c.reels.every((v: number) => v === i7)) win7++;
   ok(`7の出目: 当たり（全回転）だけ777、外れ・リーチの出目に7は出ない（絵柄${syms.length}つ）`, miss7 === 0 && win7 === 1 && syms.length === 9, { miss7 });
-  // 効果: プレイヤー全員（反省中は復帰後）。パワーアップしていない人は tier、している人は今+1+tier（上限）、効果時間は最初から。アシストは対象外
+  // 効果: プレイヤー全員（反省中は復帰後）。パワーアップしていない人は tier（Lv2＋通った数）、している人は今+tier＝今+1+通った数（上限）、効果時間は最初から。アシストは対象外（slot5）
   const u = mk('sayo'); const ps = u.r.slotPlayers(0); const [a, b, c2, d] = ps; for (const p of ps) Object.assign(p, { alive: true });
   u.r.giveUlt(b, 1); u.r.giveUlt(c2, 3); Object.assign(d, { alive: false }); const as = u.r.summonAssist(0, 1, 'ritsu'); u.r.now += 10;
-  u.r.payout(0, { kind: 'seven' }, 0);
-  ok('7: 全員レベルアップ（なし→レベル1、レベル2→3、レベル4のまま、反省中は復帰後にレベル1）、効果時間は最初から、アシストは変わらない',
-    a.ult?.tier === 0 && b.ult.tier === 2 && c2.ult.tier === 3 && d.ult?.pending && d.ult.tier === 0 && Math.abs(b.ult.until - u.r.now - C.ULT_DURATION) < 1e-9 && as.tier === 1, ps.map((p: any) => p.ult));
+  u.r.payout(0, { kind: 'seven' }, 1);
+  ok('7: 全員レベルアップ（なし→レベル2、レベル2→3、MAXのまま、反省中は復帰後にレベル2）、効果時間は最初から、アシストは変わらない',
+    a.ult?.tier === 1 && b.ult.tier === 2 && c2.ult.tier === 3 && d.ult?.pending && d.ult.tier === 1 && Math.abs(b.ult.until - u.r.now - C.ULT_DURATION) < 1e-9 && as.tier === 1, ps.map((p: any) => p.ult));
   u.r.payout(0, { kind: 'seven' }, 2);
-  ok('7のあとのチャンスアップは全員さらに+1ずつ（2回当たり: レベル1→4）', a.ult.tier === 3 && b.ult.tier === 3);
+  ok('7のチャンスアップは全員さらに+1ずつ（1回通った: なし→Lv3、Lv3→MAX）', a.ult.tier === 3 && b.ult.tier === 3);
   // 先バレ: 7 の保留は全員に saki.win
-  let n7 = 0, sk = 0; for (let i = 0; i < 4000; i++) { const h = q.classicHold(0, 'win', 'allSpin'); n7++; sk += h.saki.length; }
-  ok(`7の保留の先バレは全員に（1人あたり ${(sk / n7 / 4 * 100).toFixed(1)}%、期待 ${C.SLOT.saki.win * 100}%）`, Math.abs(sk / n7 / 4 - C.SLOT.saki.win) < 0.02);
   // 1試合（MATCH_TIME 秒）あたりの7の出現回数: 徳を固定して回す
   const per = (toku: number, M = 400) => { const z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; Object.defineProperty(z, 'clients', { value: [] }); z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay(); z.teams[1].slot.start = 1e9;
     let n = 0; z.addToku = () => {}; z.payout = (_t: number, g: any) => { if (g.kind === 'seven') n++; };
-    for (let m = 0; m < M; m++) { z.teams[0].toku = toku; z.teams[0].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => z.classicHold(0)); z.startSpin(0); const end = z.now + C.MATCH_TIME; while (z.now < end) { z.now += 0.1; z.updateSlots(); } }
+    for (let m = 0; m < M; m++) { z.teams[0].toku = toku; z.teams[0].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => z.classicHold(0, false)); z.startSpin(0); const end = z.now + C.MATCH_TIME; while (z.now < end) { z.now += 0.1; z.updateSlots(); } }
     return n / M; };
   const pm = [9, 10].map((t) => per(t));
   ok(`7の出現回数（1試合${C.MATCH_TIME}秒、徳固定、各400試合）: 徳9 ${pm[0].toFixed(2)}回・徳10 ${pm[1].toFixed(2)}回`, pm[0] > 0 && pm[0] < pm[1] && pm[1] < 1.5, pm);
 }
 {
-  // 先バレ: 自分がパワーアップの対象で当たる保留だけ本人に。信頼度は徳5・4人で40%（徳が上がると上がる）
+  // 先バレ（slot5）: 補充1回あたり saki.rate（虹・試合開始時の保留には付かない）。最終抽選の当選率は max(色の率, saki.rel)、当たりの対象はアシストか7
   const N = 400000, q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; Object.defineProperty(q, 'clients', { value: [] });
   q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay();
-  const me = q.slotPlayers(0)[0].id;
-  const rel = (toku: number) => { q.teams[0].toku = toku; let n = 0, hit = 0; for (let i = 0; i < N; i++) { const h = q.classicHold(0); if (h.saki.includes(me)) { n++; if (h.outcome === 'win' && h.target.kind === 'ult' && h.target.id === me) hit++; } } return { n, r: hit / n }; };
-  const res = [0, 5, 10].map(rel);
-  const rep = [0, 5, 10].map((t, i) => `徳${t}: ${(res[i].r * 100).toFixed(1)}%（${res[i].n}回）`);
-  ok(`先バレの信頼度（自分の絵柄の当たり、各${N}保留、${q.slotPlayers(0).length}人）: ${rep.join(' / ')}`, Math.abs(res[1].r - 0.4) < 0.04 && res[0].r < res[1].r && res[1].r < res[2].r);
+  const S = C.SLOT.saki, last = C.SLOT_MODERN.colors.length - 1;
+  const rel = (toku: number) => { q.teams[0].toku = toku; let n = 0, hit = 0, rb = 0, tgt = 0, want = 0; for (let i = 0; i < N; i++) { const h = q.classicHold(0); if (!h.saki) continue; n++; if (h.color === last) rb++; want += Math.max(colorRate(h.color, toku), S.rel); decideHold(q, 0, h); if (h.outcome === 'win') { hit++; if (h.target.kind === 'ult') tgt++; } } return { n: n / N, r: hit / n, want: want / n, rb, tgt }; };
+  const res = [0, 5, 10].map(rel), st = Array.from({ length: 4000 }, () => q.classicHold(0, false)).filter((h: any) => h.saki).length;
+  const rep = [0, 5, 10].map((t, i) => `徳${t}: 付く${(res[i].n * 100).toFixed(2)}%・当選${(res[i].r * 100).toFixed(1)}%（期待${(res[i].want * 100).toFixed(1)}%）`);
+  ok(`先バレ（各${N}補充）: ${rep.join(' / ')}。虹・開始時の保留には付かない、当たりの対象はアシストか7`, res.every((x) => Math.abs(x.n - S.rate) < 0.0012 && Math.abs(x.r - x.want) < 0.03 && x.rb === 0 && x.tgt === 0) && st === 0, res);
 }
 
 classic(false);
@@ -1081,13 +1079,13 @@ console.log('--- アシストの同時1体と強化・アシスト同士の優�
   const r: any = new (GameRoom as any)(); r.setSimulationInterval = () => {}; r.lock = () => {}; const sent: any[] = [];
   Object.defineProperty(r, 'clients', { value: ['x', 'y'].map((id) => ({ sessionId: id, send: (t: string, m: any) => sent.push([id, t, m]) })) });
   r.onCreate(); r.addPlayer('a', 0, false); r.startMatch(); r.beginPlay();
-  const a = r.summonAssist(0, 1); a.hp = 10; const b = r.summonAssist(0, 2);
+  const a = r.summonAssist(0, 1); a.hp = 10; const m1 = r.maxHp(a), b = r.summonAssist(0, 2), m2 = r.maxHp(a);
   const up = sent.filter(([, t]) => t === 'assistUp');
-  ok(`各陣営、同時に出ているアシストは${C.ASSIST.max}体まで。超える召喚は今のアシストの強化（強さ+1、HPは新しい最大値まで回復、両陣営に通知）`, b === a && [...r.players.values()].filter((p: any) => p.assist && p.team === 0).length === 1 && a.tier === 2 && a.hp === r.maxHp(a) && up.length === 2 && up.every(([, , m]) => m.tier === 2 && m.char === a.char && m.team === 0));
-  r.summonAssist(0, 1); r.summonAssist(0, 1);
-  ok('強化の上限はバランスブレーカー', a.tier === C.ASSIST_TAGS.length - 1);
+  ok(`各陣営、同時に出ているアシストは${C.ASSIST.max}体まで。超える召喚は今のアシストへ: 上のレベルならそのレベルに上げ、最大HPの増えた分を回復（両陣営に通知。slot5）`, b === a && [...r.players.values()].filter((p: any) => p.assist && p.team === 0).length === 1 && a.tier === 2 && Math.abs(a.hp - (10 + m2 - m1)) < 1e-9 && up.length === 2 && up.every(([, , m]) => m.tier === 2 && m.char === a.char && m.team === 0));
+  a.hp = 10; r.summonAssist(0, 2); const h1 = a.hp; r.summonAssist(0, 1);
+  ok(`同じ・下のレベルの召喚はレベルが上がらず、最大HPの${C.SLOT.assistHeal * 100}%回復だけ（通知なし）`, a.tier === 2 && Math.abs(h1 - (10 + m2 * C.SLOT.assistHeal)) < 1e-9 && Math.abs(a.hp - (10 + 2 * m2 * C.SLOT.assistHeal)) < 1e-9 && sent.filter(([, t]) => t === 'assistUp').length === 2);
   r.items.push({ id: 900, kind: 'box_assist', team: -1, x: 0, y: 0 }); const hp0 = (a.hp = 5); r.takeItem(r.players.get('a'), r.items[r.items.length - 1]);
-  ok('アシスト箱でも強化（上限のままHP回復）', a.tier === 3 && a.hp > hp0 && [...r.players.values()].filter((p: any) => p.assist).length === 1);
+  ok('アシスト箱（Lv1・Lv2）: 出ているアシスト（Lv3）は上がらず HP 回復だけ', a.tier === 2 && Math.abs(a.hp - (hp0 + m2 * C.SLOT.assistHeal)) < 1e-9 && [...r.players.values()].filter((p: any) => p.assist).length === 1);
   r.damagePlayer(a, 1e9, null); const c = r.summonAssist(0, 1);
   ok('アシストが倒れたら、次の召喚は新しく出る', c !== a && c.tier === 1);
   // アシスト同士: 互いを最優先
@@ -1106,10 +1104,10 @@ classic(true);
 console.log('--- スロットの罰の出目');
 {
   const N = 10000, { r } = mk('sayo');
-  const cnt = (toku: number) => { r.teams[0].toku = toku; let pen = 0, win = 0, bad = 0; for (let i = 0; i < N; i++) { r.startSpin(0); const q = r.teams[0].slot; if (q.pen) pen++; if (q.win) win++; if (q.pen !== q.reels.every((v: number) => v === -1)) bad++; if (q.pen && q.win) bad++; } return { pen: pen / N, win: win / N, bad }; };
+  const cnt = (toku: number) => { r.teams[0].toku = toku; let pen = 0, win = 0, bad = 0; for (let i = 0; i < N; i++) { Object.assign(r.teams[0].slot.holds[0], { color: 0, saki: false }); r.startSpin(0); const q = r.teams[0].slot; if (q.pen) pen++; if (q.win) win++; if (q.pen !== q.reels.every((v: number) => v === -1)) bad++; if (q.pen && q.win) bad++; } return { pen: pen / N, win: win / N, bad }; };
   const res = [0, 2.5, 5].map(cnt), want = [0.2, 0.1, 0];
   ok(`罰の出る確率 徳0/2.5/5 = ${res.map((x) => (x.pen * 100).toFixed(1) + '%').join('/')}（期待 20/10/0%。各1万回）。当たり・罰・外れは1回のくじで、罰は ×××`, res.every((x, i) => Math.abs(x.pen - want[i]) < 3 * Math.sqrt((want[i] * (1 - want[i])) / N) + 0.002 && x.bad === 0));
-  ok(`当たりの確率は罰と別に徳で決まる（徳0で1%×${C.SLOT.rateMult}のまま）`, Math.abs(res[0].win - 0.01 * C.SLOT.rateMult) < 0.004, res[0].win);
+  ok(`当たりの確率は罰と別に徳で決まる（白の保留・徳0で1%×${C.SLOT.rateMult}のまま）`, Math.abs(res[0].win - 0.01 * C.SLOT.rateMult) < 0.004, res[0].win);
   // 効果: 生存者全員（アシストを除く）。徳は変わらない。両陣営に通知
   const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; const sent: any[] = [];
   Object.defineProperty(q, 'clients', { value: ['x', 'y'].map((id) => ({ sessionId: id, send: (t: string, m: any) => sent.push([id, t, m]) })) });
@@ -2487,19 +2485,24 @@ console.log('--- クラシックのスロット（保留・演出。handoff_tune
   };
   const run = (q: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { q.now += 0.05; q.updateSlots(); } };
   ok('既定はクラシック（保留つき）', C.SLOT_MODE === 'classic');
-  // 保留: 常に4つ。1回転ごとに先頭を消化して1つ積む。当否は積んだ時点の徳
+  // 保留: 常に4つ。1回転ごとに先頭を消化して1つ積む。積む時は色・先バレだけ、当否は回す瞬間の徳（slot5）
   {
     const q = room(), sl = q.teams[0].slot; q.teams[0].toku = 10;
     for (let i = 0; i < M.holds; i++) { q.slotMiss = false; q.now += C.SLOT.spin; sl.cur = null; q.startSpin(0); } // 徳10 で積み直す
-    const before = sl.holds.map((h: any) => h);
+    const before = sl.holds.map((h: any) => h), undecided = before.every((h: any) => h.outcome === null && h.target === null && h.act === null);
     q.teams[0].toku = 0; const got: any[] = [];
     for (let i = 0; i < M.holds; i++) { q.startSpin(0); got.push(sl.cur); }
-    ok(`保留は常に${M.holds}つ。回転のたびに先頭を消化して1つ積む（積んだ時点の徳の当否のまま回る）`, got.every((h, i) => h === before[i]) && sl.holds.length === M.holds && sl.holds.every((h: any) => !before.includes(h)));
-    const N = 20000, cnt = (toku: number) => { q.teams[0].toku = toku; let w = 0, p = 0; for (let i = 0; i < N; i++) { const h = q.classicHold(0); if (h.outcome === 'win') w++; if (h.outcome === 'pen') p++; } return [w / N, p / N]; };
-    const res = [0, 5, 10].map(cnt), tol = (v: number) => 3 * Math.sqrt((v * (1 - v)) / N) + 0.002;
-    ok(`保留の当否は旧クラシックの確率のまま（当たり ${res.map((x) => (x[0] * 100).toFixed(1)).join('/')}%・罰 ${res.map((x) => (x[1] * 100).toFixed(1)).join('/')}%、徳0/5/10）`, res.every(([w, p], i) => { const t = [0, 5, 10][i]; return Math.abs(w - slotRate(t)) < tol(slotRate(t)) && Math.abs(p - penaltyRate(t)) < tol(penaltyRate(t)); }));
-    const n = q.slotSyms(0).length, hs = Array.from({ length: 4000 }, () => { q.startSpin(0); return sl.cur; }), bad = hs.filter((h: any) => h.outcome === 'win' ? !(h.reels[0] === h.reels[1] && h.reels[1] === h.reels[2] && h.reels[0] >= 1 && h.reels[0] <= n) : h.outcome === 'pen' ? h.reels.some((v: number) => v !== -1) || h.saki.length || h.act : (h.reels[0] === h.reels[1]) !== !!h.act);
-    ok(`出目: 当たりは${n}絵柄の3つそろい、罰は ×××（先バレ・リーチなし）、外れはリーチのときだけ2つそろう`, bad.length === 0, bad.slice(0, 3));
+    ok(`保留は常に${M.holds}つ。回転のたびに先頭を消化して1つ積む。積んだ保留は当否なし、回す時に決まる`, undecided && got.every((h, i) => h === before[i] && h.outcome !== null) && sl.holds.length === M.holds && sl.holds.every((h: any) => !before.includes(h)));
+    // 色の重み（徳0・5・10、間は線形）と色ごとの当選率（引き継ぎ書の表）
+    const W = [0, 5, 10].map(colorWeights), wl = colorWeights(7.5), want = [[0.5, 0.8, 1.7, 11.1, 100], [4, 6, 12, 50, 100], [12.5, 16.6, 29.9, 75.8, 100]];
+    ok('補充の色の重み 徳0/5/10（白青緑赤虹）と間の線形・0〜10 に収める', JSON.stringify(W) === JSON.stringify(C.SLOT.hold.color.map(([, w]) => w)) && wl.every((v, j) => Math.abs(v - (W[1][j] + W[2][j]) / 2) < 1e-9) && JSON.stringify(colorWeights(-3)) === JSON.stringify(W[0]) && JSON.stringify(colorWeights(20)) === JSON.stringify(W[2]), W);
+    ok(`色ごとの当選率 徳0/5/10: ${[0, 5, 10].map((t) => M.colors.map((_, c) => (colorRate(c, t) * 100).toFixed(1)).join('・')).join(' / ')}%`, [0, 5, 10].every((t, i) => M.colors.every((_, c) => Math.abs(colorRate(c, t) * 100 - want[i][c]) < 0.06)));
+    // 最終抽選: 回す瞬間の徳で1回のくじ（当たり＝色の率、罰＝penaltyRate、残りは外れ）
+    const N = 20000, cnt = (color: number, toku: number) => { q.teams[0].toku = toku; let w = 0, p = 0; for (let i = 0; i < N; i++) { const h = decideHold(q, 0, { color, saki: false, outcome: null, act: null, target: null, reels: [] }); if (h.outcome === 'win') w++; if (h.outcome === 'pen') p++; } return [w / N, p / N]; };
+    const cases = [[0, 0], [3, 0], [3, 5], [1, 10], [4, 0]], res = cases.map(([c, t]) => cnt(c, t)), tol = (v: number) => 3 * Math.sqrt((v * (1 - v)) / N) + 0.002;
+    ok(`最終抽選（白徳0・赤徳0・赤徳5・青徳10・虹徳0）: 当たり ${res.map((x) => (x[0] * 100).toFixed(1)).join('/')}%・罰 ${res.map((x) => (x[1] * 100).toFixed(1)).join('/')}%`, res.every(([w, p], i) => { const [c, t] = cases[i], pw = colorRate(c, t), pp = Math.min(1 - pw, penaltyRate(t)); return Math.abs(w - pw) < tol(pw) && Math.abs(p - pp) < tol(pp); }));
+    const n = q.slotSyms(0).length, hs = Array.from({ length: 4000 }, () => { q.startSpin(0); return sl.cur; }), bad = hs.filter((h: any) => h.outcome === 'win' ? !(h.reels[0] === h.reels[1] && h.reels[1] === h.reels[2] && h.reels[0] >= 1 && h.reels[0] <= n) : h.outcome === 'pen' ? h.reels.some((v: number) => v !== -1) || h.act : (h.reels[0] === h.reels[1]) !== !!h.act);
+    ok(`出目: 当たりは${n}絵柄の3つそろい、罰は ×××（リーチなし）、外れはリーチのときだけ2つそろう`, bad.length === 0, bad.slice(0, 3));
   }
   // リーチ・全回転は回転の終わり（SLOT.spin 秒）を変えず、演出の秒数だけ前から
   for (const [res, act] of [['miss', 'plain'], ['win', 'allSpin'], ['miss', 'fish']] as const) {
@@ -2517,13 +2520,13 @@ console.log('--- クラシックのスロット（保留・演出。handoff_tune
     const held = pl.holdUntil > 0 && pl.holds.every((h: any, i: number) => h === p0[i]); run(p, 0.3);
     ok('チャンスアップのカットイン・罰の出目の表示中は保留の消化を止める（終わったら次の回転）', stopped && held && pl.holdUntil === 0 && pl.cur !== null && pl.start > C.SLOT.spin, { stopped, held });
   }
-  // 先バレは積んだ時点で本人（見せる対象のプレイヤーの画面）だけへ。表示は保留4つと回っている保留。先バレの印は見る人ごと
+  // 先バレは積んだ時点で陣営へ通知（slot5）。表示は保留4つと回っている保留。先バレの印は保留の陣営の人だけ（敵陣・観戦者には出さない）
   {
-    const q = room(), me = q.slotPlayers(0)[0].id, other = q.slotPlayers(0)[1].id; q.owners.set('x', me); let sk = 0, mine = 0, bad = 0;
-    for (let i = 0; i < 20000; i++) { q.sent.length = 0; q.startSpin(0); const h = q.teams[0].slot.holds.at(-1), got = q.sent.some(([t, m]: any) => t === 'mslot' && m.type === 'saki'); if (h.saki.includes(me)) mine++; if (got) sk++; if (got !== h.saki.includes(me)) bad++; }
-    const sl = q.teams[0].slot; sl.holds[0].saki = [me];
-    const v = q.classicView(sl, me), vo = q.classicView(sl, other);
-    ok(`先バレは保留を積んだときに、見せる対象の本人にだけ通知（${sk}/20000 回）。表示: 保留${M.holds}つ・回っている保留・陣営の種類、先バレの印は本人の表示だけ`, sk > 0 && sk === mine && bad === 0 && v.kind === 'classic' && v.holds.length === M.holds && Array.isArray(v.cur) && v.holds[0][1] === 1 && vo.holds[0][1] === 0, { sk, mine, bad });
+    const q = room(), me = q.slotPlayers(0)[0].id, mate = q.slotPlayers(0)[1].id, foe = q.slotPlayers(1)[0].id; let sk = 0, has = 0, bad = 0;
+    for (let i = 0; i < 20000; i++) { q.sent.length = 0; q.startSpin(0); const h = q.teams[0].slot.holds.at(-1), got = q.sent.filter(([t, m]: any) => t === 'mslot' && m.type === 'saki'); if (h.saki) has++; if (got.length) sk++; if (!!got.length !== h.saki || got.some(([, m]: any) => m.team !== 0)) bad++; }
+    const sl = q.teams[0].slot; sl.holds[0].saki = true;
+    const v = q.classicView(sl, me, 0), vm = q.classicView(sl, mate, 0), vf = q.classicView(sl, foe, 0), vs = q.classicView(sl, undefined, 0);
+    ok(`先バレは保留を積んだときに陣営0の通知（${sk}/20000 回）。表示: 保留${M.holds}つ・回っている保留・陣営の種類、先バレの印は陣営の全員（敵陣・観戦者は出ない）`, sk > 0 && sk === has && bad === 0 && v.kind === 'classic' && v.holds.length === M.holds && Array.isArray(v.cur) && v.holds[0][1] === 1 && vm.holds[0][1] === 1 && vf.holds[0][1] === 0 && vs.holds[0][1] === 0, { sk, has, bad });
   }
   // 実況のリーチ（既存のクラシックの判定）: リーチの出目の回転で言う
   {
@@ -2700,32 +2703,27 @@ console.log('--- WhiteCUL のクナイ（fb1124）');
   ok('クナイが飛んで当たる（射程150・間隔1秒）', !!sh && sh.kind === 'kunai' && sh.left <= 150 + 1e-9 && w.B.hp < 9999 && Math.abs(cd0 - 1.0) < 1e-9, { kind: sh?.kind, left: sh?.left, cd0, hp: w.B.hp });
 }
 
-console.log('--- 保留の再抽選（holdre1）');
+console.log('--- 保留変化（holdre1・slot5）');
 {
   const R = C.SLOT.reroll;
-  ok(`間隔: |徳|<${R.from} は起きない、${R.from}で${R.slow}秒、${R.to}以上で${R.fast}秒、間は線形（内部の徳の絶対値）`, rerollSec(4.99) === Infinity && rerollSec(-4.99) === Infinity && rerollSec(5) === 10 && rerollSec(-5) === 10 && rerollSec(7.5) === 7.5 && rerollSec(10) === 5 && rerollSec(-30) === 5);
-  // 変わり方: 当たりは外れ・罰にならない、色は下がらない、先バレは変わらない、罰は徳が積んだ時より上がった時だけ外れ・当たりへ
-  const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; q.unlock = () => {}; Object.defineProperty(q, 'clients', { value: [] }); q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay();
-  const tr: Record<string, number> = {}; let bad = 0, sakiCh = 0, fxN = 0, upN = 0;
-  for (let i = 0; i < 40000; i++) {
-    const t0 = Math.random() * 14 - 2, t1 = Math.random() * 14 - 2; q.teams[0].toku = t0; const h = q.classicHold(0), o0 = h.outcome, c0 = h.color, s0 = JSON.stringify(h.saki), seven0 = h.target?.kind === 'seven';
-    const fx = rerollHold(h, t1, Math.random, () => q.slotTarget(0));
-    const k = `${o0}→${h.outcome}${o0 === 'win' && !seven0 && h.target?.kind === 'seven' ? '(7)' : ''}`; tr[k] = (tr[k] ?? 0) + 1;
-    if ((o0 === 'win' && h.outcome !== 'win') || h.color < c0 || (o0 === 'pen' && h.outcome !== 'pen' && !(t1 > t0)) || (h.outcome === 'win' && !h.target) || (h.target?.kind === 'seven') !== (h.act === 'allSpin' && h.outcome === 'win') || (h.outcome === 'pen' && h.act)) bad++;
-    if (JSON.stringify(h.saki) !== s0) sakiCh++;
-    if ((fx !== undefined) !== (h.color > c0)) bad++; if (fx !== undefined) upN++; if (fx) fxN++;
+  ok(`間隔: 徳<${R.from} は起きない（マイナス側も）、${R.from}で${R.slow}秒、${R.to}以上で${R.fast}秒、間は線形`, rerollSec(4.99) === Infinity && rerollSec(-5) === Infinity && rerollSec(-30) === Infinity && rerollSec(5) === 10 && rerollSec(7.5) === 7.5 && rerollSec(10) === 5 && rerollSec(30) === 5);
+  // 変わり方: 今の徳の重みで色を引き、上の時だけ上げる。格下げなし、先バレ・当否（なし）は変えない。演出は上がった先の色の割合
+  const fx = C.SLOT_MODERN.colors.map(() => ({ n: 0, bounce: 0, se: 0, both: 0, none: 0 })); let bad = 0, up = 0;
+  for (let i = 0; i < 200000; i++) {
+    const c0 = Math.floor(Math.random() * 5), sk = Math.random() < 0.5, h: any = { color: c0, saki: sk, outcome: null, act: null, target: null, reels: [] };
+    const f = rerollHold(h, Math.random() * 5 + 5, Math.random);
+    if (h.color < c0 || h.saki !== sk || h.outcome !== null || (f !== undefined) !== (h.color > c0)) bad++;
+    if (f !== undefined) { up++; const g = fx[h.color]; g.n++; (g as any)[f ?? 'none']++; }
   }
-  ok('再抽選の変わり方: 外れ→当たり・罰、罰→外れ・当たり（徳が上がった時だけ）、当たり→7。当たり→外れ・罰と色の格下げは起きない。先バレは変えない。色が上がった時だけ演出を返す', bad === 0 && sakiCh === 0 && !tr['win→miss'] && !tr['win→pen'] && tr['miss→win'] > 0 && tr['miss→pen'] > 0 && tr['pen→miss'] > 0 && tr['pen→win'] > 0 && tr['win→win(7)'] > 0 && upN > fxN && fxN > 0, tr);
-  // 演出の割合: 信頼度は 弾むだけ 20%・効果音だけ＝先バレの信頼度・両方＝max(60%, 効果音だけ＋10点)、選ぶ割合は 0.3 以下
-  const f5 = liftFxRates(5), f10 = liftFxRates(10);
-  ok('演出の信頼度の目標と選ぶ割合（徳5・10）', f5.bounce.r === 0.2 && Math.abs(f5.se.r - sakiRel(5)) < 1e-12 && Math.abs(f5.both.r - Math.max(0.6, sakiRel(5) + 0.1)) < 1e-12 && f10.both.r > f10.se.r && [f5, f10].every((f) => Object.values(f).every((x) => x.w <= 0.3 + 1e-12 && x.m <= 0.3 + 1e-12 && (x.w === 0.3 || x.m === 0.3))), { f5, f10 });
+  const ok2 = fx.every((g, c) => !g.n || (['bounce', 'se', 'both'] as const).every((k, j) => Math.abs((g as any)[k] / g.n - R.fx[c][j]) < 0.03));
+  ok(`保留変化: 上がるだけ（格下げなし・先バレは変えない・当否は決めない）、演出は上がった先の色の割合（${fx.map((g, c) => `${C.SLOT_MODERN.colors[c]} ${g.n}`).join('・')}）`, bad === 0 && up > 0 && ok2 && fx[0].n === 0, fx);
   // 進行: 徳10 なら5秒ごとに1回、回っていない保留を1つ。色が上がった時だけ 'hup' を送る。e2e の固定中（slotMiss）は起きない
   const sent: any[] = []; const z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; z.lock = () => {}; z.unlock = () => {}; Object.defineProperty(z, 'clients', { value: [{ sessionId: 'x', send: (t: string, m: any) => sent.push([t, m]) }] }); z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay();
-  z.teams[0].toku = 10; z.teams[1].toku = 0; let n = 0; const orig = z.teams[0].slot.holds.map((h: any) => ({ ...h }));
+  z.teams[0].toku = 10; z.teams[1].toku = 0; let n = 0;
   const spy = (team: number) => { const sl = z.teams[team].slot; let c = 0; for (let i = 0; i < 200; i++) { const a0 = sl.reAcc ?? 0; rerollHolds(z, 0.1); if ((sl.reAcc ?? 0) < a0) c++; } return c; };
   n = spy(0); const n1 = spy(1);
   ok(`徳10 は5秒ごと（20秒で${n}回）、徳0 は起きない（${n1}回）。回っている保留（cur）は対象外。色が変わった時だけ hup`, n === 4 && n1 === 0 && sent.every(([t, m]) => t !== 'mslot' || m.type !== 'hup' || (m.team === 0 && m.i >= 0 && m.i < C.SLOT_MODERN.holds)), { n, n1, hup: sent.filter(([t, m]) => m?.type === 'hup').length });
-  z.slotMiss = true; const a1 = z.teams[0].slot.reAcc; rerollHolds(z, 30); ok('e2e の固定中（slotMiss）は再抽選しない', z.teams[0].slot.reAcc === a1);
+  z.slotMiss = true; const a1 = z.teams[0].slot.reAcc; rerollHolds(z, 30); ok('e2e の固定中（slotMiss）は保留変化しない', z.teams[0].slot.reAcc === a1);
 }
 
 console.log('--- ルール説明のスロットのスペック表（fb1124）');

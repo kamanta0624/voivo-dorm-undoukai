@@ -42,7 +42,7 @@ export function sendSnapshots(room: GameRoom) {
       ...(process.env.E2E_HOOKS && me ? { e2eFists: room.e2eFists.get(me.id) ?? 0 } : {}),
       ...(me ? {} : { spec: { view: sv, focus: room.cm.focus, abandon: room.abandonLeft === null ? null : Math.ceil(room.abandonLeft) } }), // 観戦者: 視点・実況のフォーカス・打ち切りまでの秒数
       netMeasure: room.measure ? room.measureId : 0, me: me?.id ?? null, t: room.elapsed, roster, buffs: me ? buffView(room, me) : null, ...(room.phase === 'intro' ? { introMess: room.introMess } : {}), back: room.phase === 'ended' ? room.backCount() : null, finale: room.finale, lobbyLeft: room.lobbyLeft, sortie: room.sortieLeft, phase: room.phase, phaseLeft: room.phaseLeft, timeLeft: room.timeLeft, winner: room.winner,
-      teams: room.teams.map((t, i) => ({ toku: t.toku, wanted: t.wanted, reflect: room.reflecting(i), ...(room.tokuGain(i) < 1 ? { half: true } : {}), bossHpRatio: room.bosses[i].hp / C.BOSS_HP, m: t.m ? modernView(room, t.m) : classicView(room, t.slot, me?.id) })),
+      teams: room.teams.map((t, i) => ({ toku: t.toku, wanted: t.wanted, reflect: room.reflecting(i), ...(room.tokuGain(i) < 1 ? { half: true } : {}), bossHpRatio: room.bosses[i].hp / C.BOSS_HP, m: t.m ? modernView(room, t.m) : classicView(room, t.slot, me?.id, i) })),
       wanted: wanted, // 指名手配中のキャラの位置（敵の視界外でもミニマップに出す）
       players: v.players.map((p) => ({
         id: p.id, team: p.team, char: p.char, bot: p.bot, x: p.x, y: p.y, hp: p.hp, alive: p.alive, rage: p.rage, bad: p.bad,
@@ -87,9 +87,9 @@ export function statusView(room: GameRoom, p: Player) {
 }
 
 // モダンのスロットの表示用（当否は送らない）: モード・引き戻しの残り・保留（色・先バレ・高確率）・回転中の保留・レベル（Lv.4+N の表示）
-// クラシックの保留の表示（色・先バレ）。先バレは見る人（me）が対象の保留だけ。cur: 回っている保留（払い出し・罰の表示中はなし）、chain: 払い出し中のカットインの段
-export function classicView(room: GameRoom, sl: Slot, me?: string) {
-  const h = (x: CHold) => [x.color, me && x.saki.includes(me) ? 1 : 0, 0];
+// クラシックの保留の表示（色・先バレ）。先バレは見る人（me）が保留の陣営の時だけ（観戦者・敵陣には出さない。slot5）。cur: 回っている保留（払い出し・罰の表示中はなし）、chain: 払い出し中のカットインの段
+export function classicView(room: GameRoom, sl: Slot, me?: string, team?: number) {
+  const mine = !!me && room.players.get(me)?.team === team, h = (x: CHold) => [x.color, mine && x.saki ? 1 : 0, 0];
   return { kind: 'classic', holds: sl.holds.map(h), cur: sl.cur && sl.payoutAt === null && !sl.holdUntil ? h(sl.cur) : null, chain: sl.payoutAt !== null ? sl.chain : 0 };
 }
 
