@@ -26,7 +26,9 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 
 ## 性能定義（chars.ts）
 
-- HP・攻撃（通常攻撃の基本値）・移動(px/秒)・視界(px)は `stat` に実数で書く（`charHp`・`charAtk`・`charSpeed`・`visionRadius` はこれを返すだけ）。ロールの倍率・近接補正は 2026-11-22 speed1 で廃止。`role` はロール固有の効果（balance の孤立時軽減・defense の軽減・attacker の大将×2）と選択画面のロール表示に使う
+- HP・攻撃（通常攻撃の基本値）・移動(px/秒)・視界(px)は `stat` に実数で書く（`charHp`・`charAtk`・`charSpeed`・`visionRadius` はこれを返すだけ）。ロールの倍率・近接補正は 2026-11-22 speed1 で廃止。`role` は選択画面のロール表示だけ（ロール固有の効果は 2026-12-06 role1 で廃止）。全キャラ共通の奮戦（被ダメ軽減）・集中（止まっている間の通常攻撃の射程・視界・威力）・疾走（交戦なしの移動）と全体の移動の倍率は config.ts の `GRIT`・`FOCUS`・`SPRINT`・`MOVE_SCALE`。移動速度から計算する技（アルの突撃の距離など）は `room.speedOf` を使えばこれらが入る
+- `aa` の `area`（直径）・`walls`: 近接を、狙った敵の足元を中心にした円にし、円にかかる壊せる壁を1段階進める（花丸のハンマー）。`turn`: 弾が撃った時の相手を毎秒 turn ラジアンまで曲がって追う（きりたん砲。共通処理の `room.homing`）
+- 技を予告の後に出すときは、`use` で範囲（場所・向き・時刻）を body: null の場の物にして予告の fx を出し、場の物の `update` で時刻が来たら出して消す。`tick` は生きている間しか呼ばれないので、本人が倒されても出す予告は場の物にする（場の物は結果画面でも更新される。server/skills/whitecul.ts）
 - `aa`: 通常攻撃のモードの配列。使えるモードのうち最後のものを使う。`kind`: `melee`（前方の扇形）／`shot`（弾。`shot` に弾の種類、`speed` に弾速）。`dmg`: ダメージ倍率、`cd`: 間隔、`range`: 射程、`far`: 対象がこれより遠い（対象なしを含む）ときだけ使う。省略時は近接1モード
 - `walk`: `'normal'`（歩きの2コマを交互）／`'hover'`（移動中は歩きの1コマ目で固定、止まると棒立ち）
 - `aa` の `fx`: 近接の通常攻撃の斬撃を、client/skills の `fx.<fx>` の描画に差し替える（判定は変わらない。例: イタコのキツネ `kitsune`）
@@ -77,7 +79,9 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 出す: `room.ents.push({ id: room.nextId++, kind, team, owner, x, y, r, body, hp?, ...種類ごとの値 })`
 - `body`: `'unit'`（ユニット扱い: 自動照準の優先・はじき可・壁から押し出す）／`null`（攻撃対象にならない。弾・ホーミング弾など）
 - 更新は `ents.<kind>.update`（種類ごと、index の順）。`fog: true` なら敵の視界の外では送らない。`down(room, e)` は攻撃で HP が0になって消えた直後に呼ばれる（任意。ビィの分身が次の分身を出す）。`eye(e)` は居る間に陣営の視界に足す半径（任意。visibleTo＝スナップショットの出し分け・自動照準・Bot に効く。クライアントの `ents.<kind>.eye` にも同じ値を書く＝霧・ミニマップの資材。ビィの分身）
-- 場の物の位置から敵を自動照準で選ぶ時は、本人の Player を `Object.create(own)` で包んで x・y だけ差し替え `room.pickTarget(…, Infinity)` に渡す（照準のモード・陣営の視界・見通しは本人と同じ選び方。server/skills/bii.ts の分身）
+- 場の物の位置から敵を自動照準で選ぶ時は、本人の Player を `Object.create(own)` で包んで x・y だけ差し替え `room.pickTarget(…, Infinity)` に渡す（照準のモード・陣営の視界・見通しは本人と同じ選び方）
+- 場の物が居る間 CT を止めるには、場の物の update で毎tick `own.skillReadyAt = room.now + ct`、消える所（時間切れ・当たり・ents の `down`）でも同じ値を入れる（スナップショットの skillCd が有限のまま・ゲージは満タンで止まる。server/skills/bii.ts の分身）
+- 場の物に視界（ents の `eye`）を持たせると、verify/server.ts の「視界外の敵ユニットを送らない」の検証は場の物の視界も足して数える
 - 狙った敵を追う物は id（`thingId`）で持ち、毎tick `enemyThings` から引き直す（倒れた・対象にならない状態になったら外れる。client/skills/kiritan.ts のホーミング弾）
 - 描画: client/skills の `ents.<kind>` に `{ layer: 'ground' | 'fx', eye?(e), draw(g, e, time, 陣営色) }`（eye: 味方の場の物の視界の半径。サーバーの eye と同じ値）
 - 構え中（矢印を出している間）の本人だけの予告: client/skills の `aim(g, { me, a, walls, time })`（a: 矢印の向き、walls: moveWalls の前の壁。サーバーと同じ計算で出る所を描く。client/skills/bii.ts の分身の影）
@@ -88,6 +92,7 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 大将の拠点移動を止める: `Boss.holdUntil` に時刻を入れると、その時刻まで拠点移動（予告・無敵）を始めない（そらのビーム）
 - はじかれない相手: `room.heavy(t)`（アシストの `heavy`）。`room.push` は効かない。はじく技で逆にはじかれる動きは技処理で書く（めたんのドリル）
 - アシストごとの倍率: config の `ASSIST.units.<key>` の `hpMult`・`speedMult`。アシストの技は GameRoom.ts の `updateAssists`（予告に `push`・`color` を付けられる）
+- 一撃で倒す技の注意: パワーアップ中の相手は HP 0 で倒れず、元のキャラに HP100% で戻る（`damagePlayer` → `endUlt`）。倒し切るなら同じ相手へ2回当てる（ユーレイちゃんの `killHits`。integ1b）
 
 ## 新しい状態の効果・呼び口が要るとき
 

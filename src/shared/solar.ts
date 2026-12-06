@@ -3,7 +3,7 @@ import { CONFIG as C } from './config';
 import { CHARS } from './chars';
 
 const S = CHARS.sora.skill, K = S.keys as number[][];
-const BOSS_LAST = S.bossMax / (C.DAMAGE_MULT * C.ATTACKER_BOSS_MULT); // 最大チャージの大将への総ダメージ（倍率を掛ける前）。全倍率の後で bossMax になる
+const BOSS_LAST = S.bossMax / C.DAMAGE_MULT; // 最大チャージの大将への総ダメージ（倍率を掛ける前）。全倍率の後で bossMax になる
 
 // チャージ秒 → キーフレームの線形補間。col: 1=総ダメージ 2=射程 3=爆発半径 4=照射秒。boss: 大将への総ダメージ（最後のキーフレームだけ BOSS_LAST）
 export function solarAt(charge: number, col: number, boss = false) {

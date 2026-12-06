@@ -1,10 +1,12 @@
 // モダンのスロットの演出（リーチ・全回転）を Phaser の canvas に描く（mfxarea1・62）。見た目は slot_modern_fx.ts の reach（DOM）と同じ位置・大きさ・動き
-// 範囲は霧と同じ視界のマスク（反転）で切り抜く（通常・特別とも視界の外。通常の演出は画面の下にしか出ないのでキルログ域とは重ならない。62-3 A）。DOM のマスク（SVG）の作り直しは無くした
+// 範囲は霧と同じ視界のマスク（反転）で切り抜く（視界の外。ちびキャラは画面の下にしか出ないのでキルログ域とは重ならない。62-3 A）。DOM のマスク（SVG）の作り直しは無くした
+// 魚群（fish・fishSp）は窓全体の演出専用 canvas（gyogun.ts。gyogun2）に描く。ここでは出ている演出の一覧（mfxActs）と消す時だけ受け持つ
 // 試合だけで使う。slot.html は今の DOM（slot_modern_fx.ts の reach）のまま
 import Phaser from 'phaser';
 import { CONFIG as C } from '../shared/config';
+import { Gyogun } from './gyogun';
 
-const M = C.SLOT_MODERN, W = C.VIEW_W, H = C.VIEW_H, STEP = 1000 / 6; // STEP: 歩きのコマの切り替え（DOM の mfxwalk と同じ 1/6 秒）
+const H = C.VIEW_H, STEP = 1000 / 6; // STEP: 歩きのコマの切り替え（DOM の mfxwalk と同じ 1/6 秒）
 const RB = ['#f33', '#fd3', '#3f6', '#3cf', '#a3f', '#f33']; // 全回転の「!!」の虹（DOM の linear-gradient と同じ色）
 // CSS の keyframes（線形）: [割合, opacity] の点の間を線形に
 const kf = (pts: number[][], p: number) => { for (let i = 1; i < pts.length; i++) if (p <= pts[i][0]) { const [a, x] = pts[i - 1], [b, y] = pts[i]; return b === a ? y : x + ((y - x) * (p - a)) / (b - a); } return pts[pts.length - 1][1]; };
@@ -15,16 +17,15 @@ type Item = { objs: Phaser.GameObjects.GameObject[]; upd(now: number): boolean; 
 
 export class MfxCanvas {
   items: Item[] = [];
-  layN: Phaser.GameObjects.Layer; layS: Phaser.GameObjects.Layer; // 通常・特別の演出の層。マスクは霧と同じ物を層に1回だけ付ける（同じマスクが続くと Phaser は掛け直さず、霧と一緒に描くので drawcall が増えない）
-  constructor(public scene: Phaser.Scene, mask: Phaser.Display.Masks.GeometryMask, public depth: number) {
+  layN: Phaser.GameObjects.Layer; // 演出の層。マスクは霧と同じ物を層に1回だけ付ける（同じマスクが続くと Phaser は掛け直さず、霧と一緒に描くので drawcall が増えない）
+  constructor(public scene: Phaser.Scene, mask: Phaser.Display.Masks.GeometryMask, public depth: number, public gy: Gyogun) {
     this.layN = scene.add.layer().setDepth(depth).setMask(mask);
-    this.layS = scene.add.layer().setDepth(depth).setMask(mask);
   }
 
   active() { return this.items.length > 0; }
   // 歩くドット: walk1 と walk2 を 1/6 秒ごとに切り替える（ph: 半コマずらす）。left・top・w・h は論理解像度（DOM の .mfx-w と同じ箱）
-  private walker(k: string, left: number, top: number, w: number, h: number, ph: boolean, sp: boolean, flip = false) {
-    const im = this.scene.make.image({ x: left, y: top, key: `${k}_walk1` }, false).setOrigin(0).setDisplaySize(w, h).setScrollFactor(0).setFlipX(flip); (sp ? this.layS : this.layN).add(im);
+  private walker(k: string, left: number, top: number, w: number, h: number, ph: boolean, flip = false) {
+    const im = this.scene.make.image({ x: left, y: top, key: `${k}_walk1` }, false).setOrigin(0).setDisplaySize(w, h).setScrollFactor(0).setFlipX(flip); this.layN.add(im);
     return { im, frame: (now: number, t0: number) => { const f = (Math.floor((now - t0) / STEP) + (ph ? 1 : 0)) % 2 ? `${k}_walk2` : `${k}_walk1`; if (im.texture.key !== f) im.setTexture(f); } };
   }
   private add(objs: Phaser.GameObjects.GameObject[], upd: (now: number) => boolean, act: string) {
@@ -33,11 +34,12 @@ export class MfxCanvas {
   }
   private mark() { (window as any).mfxActs = this.items.map((it) => it.act); } // 出ている演出（perfgate の場面の目印）
 
-  // リーチ演出（sec 秒）。char: リーチの絵柄のキャラ。win: 当否。chars: 魚群のキャラ（陣営のプレイヤー）。rb: 全回転（7）の代わりのちびキャラ（「!!」を虹色に）
-  reach(act: string, char: string, sec: number, win: boolean, chars: string[], rb = false) {
-    const t0 = performance.now(), end = t0 + sec * 1000;
+  // リーチ演出（sec 秒）。char: リーチの絵柄のキャラ。win: 当否。chars: 魚群のキャラ（陣営のプレイヤー）。rb: 全回転（7）の代わりのちびキャラ（「!!」を虹色に）。one: 1人だけの魚群のキャラ（サーバーの fishOne）
+  // box・zoom: 魚群を描くゲーム画面の位置（CSS px）と論理 px → CSS px の倍率
+  reach(act: string, char: string, sec: number, win: boolean, chars: string[], rb = false, one: string | null = null, box?: { left: number; top: number; width: number; height: number }, zoom = 1) {
+    const t0 = performance.now();
     if (act === 'chibi') { // ちびキャラ: 左下の隅をトコトコ歩いて、止まって何かを見つける
-      const w = this.walker(char, -34, H - 44, 32, 42, false, false, true), walk = sec * 0.6 * 1000, objs: Phaser.GameObjects.GameObject[] = [w.im];
+      const w = this.walker(char, -34, H - 44, 32, 42, false, true), walk = sec * 0.6 * 1000, objs: Phaser.GameObjects.GameObject[] = [w.im];
       let stopAt = 0, bang: Phaser.GameObjects.Text[] = [];
       this.add(objs, (now) => {
         const p = now - t0;
@@ -51,13 +53,10 @@ export class MfxCanvas {
         this.bangStep(bang, q, rb);
         return true;
       }, rb ? 'rb' : 'chibi');
-    } else if (act === 'fish') { // 魚群: 陣営のキャラの群れが下の端を横切る
-      const F = M.fish, ws = Array.from({ length: F.n }, (_, i) => this.walker(chars[i % chars.length], W + i * F.gap, H - 42 - (i % 2) * 10, 32, 42, i % 2 === 1, false));
-      this.add(ws.map((x) => x.im), (now) => { if (now >= end) return false; const p = (now - t0) / 1000; ws.forEach((x, i) => { x.im.x = W + i * F.gap - F.speed * p; x.frame(now, t0); }); return true; }, 'fish');
-    } else if (act === 'fishSp') { // 特別な魚群（special）: 大きな群れが画面全体の視界外（上下2列）を横切る
-      const F = M.fishSp, sz = [32 * F.scale, 42 * F.scale];
-      const ws = F.rows.flatMap((y, r) => Array.from({ length: F.n }, (_, i) => ({ i, r, ...this.walker(chars[(i + r) % chars.length], 0, y - sz[1] / 2 + (i % 2) * 8, sz[0], sz[1], i % 2 === 1, true, r === 1) })));
-      this.add(ws.map((x) => x.im), (now) => { if (now >= end) return false; const p = (now - t0) / 1000; ws.forEach((x) => { x.im.x = x.r ? -sz[0] - x.i * F.gap + F.speed * p : W + x.i * F.gap - F.speed * p; x.frame(now, t0); }); return true; }, 'fishSp');
+    } else if ((act === 'fish' || act === 'fishSp') && box) { // 魚群（gyogun2）: 陣営のキャラ（1人だけの魚群はそのキャラ）の群れが窓の端から端まで横切る。特別な魚群（fishSp）も見た目は同じ（Q4 の推し）
+      this.gy.stop(); this.items = this.items.filter((it) => it.act !== 'fish' && it.act !== 'fishSp');
+      this.gy.start(one ? [one] : chars, t0, box, zoom);
+      this.add([], (now) => this.gy.alive(now), act);
     }
     // plain（リーチのみ）は HUD の「リーチ！」だけ
   }
@@ -90,5 +89,5 @@ export class MfxCanvas {
     this.items = this.items.filter((it) => it.upd(now));
     if (this.items.length !== n) this.mark();
   }
-  clear() { for (const it of this.items) it.objs.forEach((o) => o.destroy()); this.items = []; this.mark(); }
+  clear() { for (const it of this.items) it.objs.forEach((o) => o.destroy()); this.items = []; this.gy.stop(); this.mark(); }
 }

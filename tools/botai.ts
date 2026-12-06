@@ -18,7 +18,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Side = { phys: string; macro: string };
 const S = (phys: string, macro: string): Side => ({ phys, macro });
 // 全部を今の本番（中・std）と戦わせる（総当たりはしない。本人）。物理はすべて中
-const VS: [string, string][] = PLANNAME === 'botai4' // [自分, 相手]。botai4: soracannon 対 rush・rush+w・std・steal、基準のそら入り std（std+s）対 rush、じゃんけん（counter 対 rush・std、rush 対 std。各 JANKEN 試合）
+const VS: [string, string][] = PLANNAME.startsWith('botai5') // botai5（botai5b は引き継ぎの往復を直した後の取り直し）: kobako（コバコ狩り）対 既存の作戦
+  ? ['std', 'rush', 'farm', 'steal', 'counter', 'split'].map((o): [string, string] => ['kobako', o])
+  : PLANNAME === 'botai4' // [自分, 相手]。botai4: soracannon 対 rush・rush+w・std・steal、基準のそら入り std（std+s）対 rush、じゃんけん（counter 対 rush・std、rush 対 std。各 JANKEN 試合）
   ? [['soracannon', 'rush'], ['soracannon', 'rush+w'], ['soracannon', 'std'], ['soracannon', 'steal'], ['std+s', 'rush'], ['counter', 'rush'], ['counter', 'std'], ['rush', 'std']]
   : PLANNAME === 'botai3' // botai3: 対 rush と 対 std（handoff_botai3）
   ? [...['steal', 'counter', 'counter+w', 'split', 'rush+w', 'std', 'farm'].map((m): [string, string] => [m, 'rush']), ...['steal', 'counter', 'counter+w', 'split', 'rush+w'].map((m): [string, string] => [m, 'std'])]

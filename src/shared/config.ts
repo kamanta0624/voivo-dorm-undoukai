@@ -85,7 +85,7 @@ export const CONFIG = {
   MAX_CLIENTS: 16, // 超過分は観戦（e2e の部屋だけ。常設の部屋は ROOM_FULL で満員）
   ROOMS: 2, // 常設の部屋の数（サーバー起動時に作り、空になっても残す）。仮置き
   DRILL_ROOM: 2, // 演習戦にする常設の部屋の番号（drill1。人間は全員同じ組・相手の組は Bot 固定）。ほかの常設の部屋は「バトル」
-  DRILL_MACROS: { rush: 'ラッシュ', std: 'バランス', farm: 'ファーム' } as Record<string, string>, // 演習戦の相手 Bot の作戦（BOT_MACROS のキー → 表示名）。既定は std
+  DRILL_MACROS: { rush: 'ラッシュ', std: 'バランス', farm: 'ファーム', kobako: 'コバコ狩り' } as Record<string, string>, // 演習戦の相手 Bot の作戦（BOT_MACROS のキー → 表示名）。既定は std
   PRACTICE_ROOMS: 4, // 練習の部屋を同時に作れる数（仮置き。handoff_practice1）
   NAME_MAX: 10, // プレイヤー名の長さの上限（文字数。タイトルで本人が入力する。仮置き）
   ROOM_FULL: 8, // 常設の部屋の満員（人間の参加者の数）。仮置き
@@ -100,7 +100,7 @@ export const CONFIG = {
   MATCHLOG: { bossBig: 0.05, maxBytes: 2 * 2 ** 30 },
   // 誰もいない時の Bot 戦（tools/botsim.ts）。intervalSec: 前回の開始からこの秒数が経つまで始めない（launchd は短い間隔で起こすだけ）。matches: 1回の本数。maxMin: 1回の上限（分）。値は仮置き
   RESULT: { bucketSec: 60, toku: 20 }, // 試合結果画面（src/client/result.ts）の下半分の時間帯の幅（秒、仮置き）。割り切れない最後の列は端数。toku: 徳のグラフの縦軸 -toku〜+toku（超えた分は枠の端で横ばい。右の数字は本当の値。fb1130 N1）
-  BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30 },
+  BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30, kobako: 0.5 }, // kobako: 誰もいない時の Bot 戦で各陣営がマクロ kobako になる確率（それ以外は std。kobako1）
   // 開始と終了の演出
   INTRO_SPEED,
   INTRO_MODE: 'new' as 'new' | 'old', // 開幕演出: new=カメラが敵大将→味方大将→散らかった一角→味方全員→準備してね→3,2,1,0 / old=旧（横並び万歳→味方カットイン→3,2,1→GAME START）
@@ -147,7 +147,7 @@ export const CONFIG = {
   SPAWNS: TEAM_KEYS.map((t) => { const i = inner(room(t, 'study')); return { x: i.x + i.w / 2, y: i.y + i.h * 0.75 }; }), // 大将の拠点（study中心）と重ならない位置
   START_ROOMS: TEAM_KEYS.map((t) => inner(room(t, 'dining'))), // 開始した部屋（食堂。カウント中はここから出られない）
   RECALL_ROOMS: TEAM_KEYS.map((t) => inner(room(t, 'kitchen'))), // リコールの行き先（給湯室）
-  COURIER_START: center(ROOMS.find((r) => r.id === 'entrance')!), // ブイブイ・コバコの出現・復活場所（マップ中央下部）
+  COURIER_START: center(ROOMS.find((r) => r.id === 'entrance')!), // ブイブイ・コバコの試合開始の出現場所（マップ中央下部）。復活は巡回経路の両端（玄関・ウッドデッキ）のうち倒された場所から遠い方（role1）
   COURIER_ROUTE: ['entrance', 'hall', 'smoking'].map((id) => { const r = ROOMS.find((q) => q.id === id)!; return { ...center(r), room: id, area: inner(r) }; }), // コバコの巡回経路: 中央3部屋の中心を往復する（entrance から出発、両端で折り返し。room: 部屋の id、area: 部屋の内側）
   COURIER_DROP: { n: 2, cap: 9 }, // コバコが巡回の部屋に着くたび、その部屋に高性能の徳（TOKU.materialBig）を n 個置く。部屋の未取得のコバコの徳が cap 個以上なら置かない
   WALL_EDGE, // 移動の当たり判定の壁の終端・凸角（wallRects）
@@ -163,13 +163,11 @@ export const CONFIG = {
   ATTACK_COOLDOWN_RANGED: 1.5, // 遠距離（弾のモード）
   VISION_RADIUS: 300,
   VISION_SCALE: 0.6, // 視界の率: 全キャラ・大将の視界半径（stat.vision・VISION_RADIUS）に掛ける。標準（300）が画面の縦（VIEW_H/2＝180）に収まる値。サーバー・クライアントとも visionRadius 経由で使う
-  // ロール固有の効果（キャラの role は chars.ts。HP・攻撃・移動・視界は各キャラの stat）
-  // ロールの条件つきの効果（role2）。数えるのはプレイヤー・Bot だけ（アシスト・大将・コバコは数えない）。距離は体の中心から
-  FIGHTER: { r: 200, foes: 2, cut: 0.1, atk: 1.1 }, // fighter: r 以内に味方がおらず敵が foes 人以上の間、被ダメ ×(1-cut)・与ダメ ×atk
-  SPEED_ROLE: { calm: 5, mult: 1.1 }, // speed: 与ダメ・被ダメ（0でない）から calm 秒たつと移動 ×mult
-  SUPPORT_ROLE: { r: 200, cd: 0.9 }, // support: r 以内に味方が居る間、通常攻撃の間隔 ×cd
-  DEFENSE_CUT: 0.2, // defense: 被ダメ軽減
-  ATTACKER_BOSS_MULT: 2, // attacker: 大将へのダメージ倍率（技にも掛かる）
+  // 全キャラ共通の仕組み（role1。2026-12-06 本人。ロール固有の効果は廃止。role は選択画面の表示だけ）。数えるのはプレイヤー・Bot だけ（アシスト・大将・コバコは数えない）。アシストには付かない
+  GRIT: { cut: 0.1 }, // 奮戦: 本人の視界（半径・壁で遮られる）に見えている味方（自分を含む）が敵より少ない間、被ダメ ×(1-cut)
+  FOCUS: { time: 5, max: 1.1 }, // 集中: 移動していない秒数で 0〜time 秒に直線で 1→max。通常攻撃の射程・視界・通常攻撃の威力に掛ける。移動（移動入力・自分が動く技＝still でない lock）で即0
+  SPRINT: { calm: 5, mult: 1.05 }, // 疾走: 与ダメ・被ダメ（0でない）から calm 秒たつと移動 ×mult
+  MOVE_SCALE: 0.95, // 全体の移動速度の倍率（プレイヤー・アシストの移動に1か所で掛ける。stat の数字・表示はそのまま。role1）
   BULLET_SPEED: 600, // 弾・矢の速さ(px/秒)
   BULLET_RADIUS: 4,
   AIM_MODES: ['nearest', 'lowhp', 'boss', 'courier'], // 照準モード（Tabで順に切り替え）。courier: コバコ最優先（ほかのモードでは通常攻撃がコバコに当たらない）
@@ -216,21 +214,24 @@ export const CONFIG = {
     spin: 5, // 1回転の秒数
     stops: [0.5, 0.7, 1], // 各リールが止まる時刻（1回転に対する割合）。2つ目が止まった時点で2つそろっていればリーチ
     rate: [[0, 0.01], [5, 0.08], [10, 0.25]] as number[][], // [徳, 当たる確率]。間は線形補間
-    rateMult: 0.7, // 当たる確率（rate）に掛ける倍率
+    rateMult: 0.5, // 当たる確率（rate）に掛ける倍率。白の保留の当選率そのもの（slot5）
+    // 保留（slot5。3段階抽選）: 補充の時は当落を決めず、その時の徳で色（SLOT_MODERN.colors の順）を引く。color: [徳, 白・青・緑・赤・虹の重み]。間は線形（0〜10 に収めた徳）
+    // rate5: 色ごとの最終抽選の当選率の徳5の基準（白は slotRate そのもの・虹は100%）。青・緑・赤は基準のオッズに slotRate(徳)÷slotRate(5) を掛けて確率に戻す
+    hold: { color: [[0, [99.4, 0.5, 0.1, 0, 0]], [5, [93, 4, 1.6, 1.3, 0.1]], [10, [90, 5, 2.5, 2.4, 0.1]]] as [number, number[]][], rate5: [0, 0.06, 0.12, 0.5, 1] },
     winToku: -2, // 当たったときの徳の増減（チャンスアップでは変わらない）
     // 以下 handoff_slot4。値は仮置き
     // リールの絵柄（自陣のプレイヤー4人＋アシスト4人＝ASSIST.units の順＋7＝陣営の大将）。プレイヤーが4人未満なら、いない人の絵柄は外す。7 は当たり（全回転）でだけ止まる
     syms: ['player:0', 'assist:0', 'player:1', 'assist:1', 'player:2', 'assist:2', 'boss', 'assist:3', 'player:3'],
     seven: [[9, 0.03], [10, 0.06]] as number[][], // 当選のうち7（全員レベルアップ・全回転専用）になる割合: [徳, 割合]。間は線形、最初の徳未満は0
     assistShare: 0.5, // 当選がアシストの絵柄になる確率（残りは今いるプレイヤーで等分）。アシストが出ているときはそのアシストの絵柄だけ
-    chance: { n: 3, rate: [[0, 0.2], [5, 0.35], [10, 0.6], [20, 0.9]] as number[][], cost: { from: 10, div: 2, max: 5 } }, // チャンスアップ: 当選後に外れるまで最大 n 回の連続抽選。rate: [徳, 当たる確率]（当選時の徳。間は線形補間。最後の徳を超えたら頭打ち）。当たるたびに強さ+1（初当たりは1段目）
+    chance: { n: 2, rate: [[0, 0.2], [5, 0.35], [10, 0.6], [20, 0.9]] as number[][], cost: { from: 10, div: 2, max: 5 } }, // チャンスアップ: 当選後に外れるまで最大 n 回の連続抽選。rate: [徳, 当たる確率]（当選時の徳。間は線形補間。最後の徳を超えたら頭打ち）。当たるたびに強さ+1（初当たりは2段目。Lv1 は無い。slot5）
     // cost: 抽選に通るたびに使う徳＝（その時の徳 − from）÷ div（0〜max）。次の抽選は使った後の徳で確率を出す。当選の winToku は最後に引く（fb1130 K2 案A）
     assistHeal: 0.2, // 出ているアシストの絵柄で、レベルが上がらないときの回復（最大HPに対する割合）。上がったときは最大HPの増えた分だけ回復
-    // 先バレ: 自分がパワーアップの対象で当たる保留だけ、本人に出す（7 は全員が対象）。miss は外れ側（ほかの保留）で1人ごとに出る固定の確率。徳5・4人のとき信頼度40%になる値
-    saki: { win: 0.3, miss: (0.3 * ((0.7 * 0.08 * 0.5) / 4) * 0.6) / (0.4 * (1 - (0.7 * 0.08 * 0.5) / 4)) },
-    // 保留の再抽選（holdre1）: |徳|（内部の値そのもの）が from 未満なら起きない。from〜to の間は間隔 slow→fast 秒（線形）、to 以上は fast 秒。1回に回っていない保留を1つ選び、今の徳で新しい乱数で引き直す
-    // fx: 色が変わった時の演出の信頼度（弾むだけ bounce、効果音だけ＝先バレの信頼度、両方＝max(bothMin, 効果音だけ＋bothAdd)）と、選ぶ割合の係数 k
-    reroll: { from: 5, to: 10, slow: 10, fast: 5, fx: { bounce: 0.2, bothMin: 0.6, bothAdd: 0.1, k: 0.3 } },
+    // 先バレ（slot5）: 補充1回あたり rate の確率で付く（虹・試合開始時の保留には付けない）。陣営の全員に見せる。最終抽選の当選率は max(色の率, rel)、当たりの対象はアシストか7
+    saki: { rate: 0.01, rel: 0.4 },
+    // 保留変化（holdre1・slot5）: 徳（内部の値そのもの）が from 未満なら起きない。from〜to の間は間隔 slow→fast 秒（線形）、to 以上は fast 秒。1回に回っていない保留を1つ選び、今の徳の重み（hold.color）で色を引き、今より上なら上げる（格下げなし・徳は使わない）
+    // fx: 上がった先の色ごとの演出の割合 [弾むだけ, 効果音だけ, 両方]（残りは演出なし）。色の飾りで、当選率は変えない
+    reroll: { from: 5, to: 10, slow: 10, fast: 5, fx: [[0, 0, 0], [0.3, 0, 0], [0.3, 0, 0], [0.4, 0.1, 0], [0, 0, 1]] as number[][] },
     gap: 1.5, // チャンスアップの段の間隔(秒)。この間スロットは止まる
     penHold: 1.5, // 罰の出目を見せる秒数（この間スロットは止まる）
     // 罰の出目（徳が低いほど出やすい）。当たり・罰・外れを1回のくじで決める。kinds: 罰の内容の抽選
@@ -293,6 +294,11 @@ export const CONFIG = {
     banner: { text: '{team}全滅！\n反省時間＋{s}秒', color: '#ff5050', size: 10, show: 3 },
   }, // 全滅（fb1128）: 陣営の最後の1人が倒れて全員が倒れていたら、全員の復活に sec 秒足す（Bot も。アシストは数えない）。足した時間の間は陣営の徳の増える量を gain 倍（減る量はそのまま）。text: 復活待ちの表示（仮。本人に聞く）
   TOWER_COUNTER: { from: 0.1, step: 0.2 }, // 大将の反撃の対アシスト補正（fb1128）: アシスト1体が大将に与えたダメージが大将の最大HP（全体）の from に届いたら、以後の反撃ごとに攻撃力を 1+step×回数（足し算。上限なし）。アシストが消えたら0から
+  // 魚群（gyogun2。見た目は gyogun1 の試作 v4。リーチの演出 fish・fishSp で出す。fishSp は抽選・信頼度はそのまま、見た目は通常と同じ群れ＝Q4 の推し）
+  // 体はドット 32×42 の scale 倍（ゲーム画面の論理 px）。段の間は体の高さの pitch 倍（上の段ほど奥）、横の間隔は体の幅の gap 倍、ところどころ抜け。先頭が cross 秒で窓の端から端→全部埋まった状態 full 秒→最後尾が抜ける（1波＝cross＋full＋cross）
+  // waves: 波の数（Q3 は本人の返事待ち。推し 1＝1.5秒、対案 2＝3秒）。pad: 共有視界・表示類から離す CSS px
+  // oneTier: 1人だけの魚群（G11・G14 案1）。特定のキャラのパワーアップの当たりで、チャンスアップで決まる強さ（tier。0 始まり・slot5 で初当たりが 1＝Lv2 なので 1＋通った数。2＝「3」）がこれ以上なら、そのキャラだけの群れ。強さの抽選は回転の始め（slot5 の最終抽選と同時。integ1。元は Q1 の推しでリーチの始め）、魚群が選ばれた時だけ差し替え（Q2 の推し）。server/slot.ts の fishPre・fishOne
+  GYOGUN: { scale: 2, pitch: 0.45, gap: 0.83, cross: 0.5, full: 0.5, waves: 1, pad: 4, oneTier: 2 },
   TOKU_GAUGE: { span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128。本人 F7）: 中央が徳 TOKU_INIT（5）、右が善。TOKU_INIT ± span で端に止まる
   KILL_MARK: { show: false, aaHits: 3, view: { r: 4, w: 1.5, x: 0, y: -9 } }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか。show: 出すか（本人が見た目を考える間は出さない。F7。false の間はサーバーも送らない）。view: 見た目（r: 大きさ、w: 線の太さ、x・y: 頭上の HP バーの中央からの位置。ワールド px。仮）
   REFLECT_TOKU: 0.05, // 反省中（KOされて復活待ち）の人数 n に対し、陣営の徳が毎秒 REFLECT_TOKU × n² 上がる
@@ -350,8 +356,11 @@ export const CONFIG = {
   // チームのマクロ（botai1・botai2）。名前は「土台+層」（例 'rush+uae'）。土台 std＝今の割り振り（交互に資材集め・攻め）、rush＝全員攻め、farm＝全員資材集め。本番・練習は std（層なし）
   // botai3: steal＝std の割り振りで、資材役はコバコの資材と敵陣の裏側の資材を優先、counter＝全員で自陣の大将のそばに構え、敵が BOT_COUNTER.trigger 人以上撤退中になったら全員で攻め続ける（味方が全滅したら構えに戻る）、split＝2人は counter・2人は攻め
   // 層: u＝パワーアップ中は攻め、a＝味方のアシストに同行（近い Bot から escort 人）、e＝残り endSec 秒で大将HP%がリードしていたら全員で守り、w＝味方の誰かが撤退中の間は帰還・逃げをやめて攻め切る（そろって撤退する）
-  BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon'] as const,
+  BOT_MACROS: ['std', 'rush', 'farm', 'steal', 'counter', 'split', 'soracannon', 'kobako'] as const,
   BOT_COUNTER: { trigger: 2 },
+  BOT_ANTI_KOBAKO: { chase: 10 }, // コバコ狩り対策（integ1b。kobako 以外の作戦）: コバコが倒されたら1人が復活地点へ向かい、復活後 chase 秒（仮）までコバコを追う（見えた敵はいつもどおり戦う）
+  BOT_KOBAKO: { spots: ['entrance', 'smoking'].map((id) => center(ROOMS.find((r) => r.id === id)!)) }, // マクロ kobako の狩り役の持ち場（コバコの出現場所。玄関・ウッドデッキ）。狩り役は持ち場1つに1人
+
   BOT_SORA: { recallHp: 0.7, prep: 15, spotStep: 32, spotNear: 12, scoutStop: 260 }, // マクロ soracannon（botai4。実験用、本番は使わない）: recallHp=そら役が帰還を始めるHP割合、prep=発射の準備を始める残り秒、spotStep=撃つ場所を探す格子(px)、spotNear=撃つ場所に着いたとみなす距離、scoutStop=偵察役が敵の大将の手前で止まる距離。値は仮置き // counter の逆襲に入る敵の撤退中の人数（仮置き）
   BOT_LAYER: { endSec: 60, escort: 2, escortNear: 80, escortFight: 200, assistWait: 200, defendR: 300 }, // escortNear: 同行役がアシストのそばとみなす距離、escortFight: アシストのこの距離以内の敵と戦う、assistWait: 同行役が全員この距離より遠い間はアシストが待つ、defendR: 守りで迎え撃つ自陣の大将からの距離。値は仮置き
   BOT_REPATH: 0.5, // 経路の再計算間隔(秒)

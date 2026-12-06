@@ -19,6 +19,7 @@ import { HUD_LAYOUT, hudLayoutCss } from './hud_layout';
 import { GUMI, TEAM_GUMI, VOICES } from '../shared/commentary';
 import { ModernFx, CSS as MFX_CSS } from './slot_modern_fx';
 import { MfxCanvas } from './mfx_canvas';
+import { Gyogun } from './gyogun';
 import { uf, ufCss } from './uifont';
 import { openResult, closeResult, resultOpen } from './result';
 import { powerText, assistText } from '../shared/slot_modern';
@@ -615,7 +616,7 @@ export class GameScene extends Phaser.Scene {
     this.fog = this.add.rectangle(0, 0, C.VIEW_W, C.VIEW_H, 0x000000, 0.85).setOrigin(0).setScrollFactor(0).setDepth(50).setMask(mask);
     // スロットの演出（canvas。mfxarea1）: 霧と同じマスク（視界の外）。霧より上、ミニマップ・矢印より下
     // 通常の演出もキルログ域は抜かない（62-3 A）: 別のマスクにすると毎フレーム drawcall が2回増える。通常の演出は画面の下（y 270 より下）にしか出ず、キルログ域と重ならない
-    this.mfxc = new MfxCanvas(this, mask, 99);
+    this.mfxc = new MfxCanvas(this, mask, 99, gyogun);
 
     // HUD（文字以外: ミニマップ・矢印）
     this.ui = this.add.graphics().setScrollFactor(0).setDepth(101);
@@ -1014,7 +1015,7 @@ export class GameScene extends Phaser.Scene {
 
   // 自陣営の視界（位置と半径）: 味方（自キャラは予測位置）と大将と視界を持つ場の物。倒された味方は大爆発の後に縮む（eyeRadius、サーバーの visibleTo と同じ）
   eyes(s: any, myTeam: number, sinceSnap: number) {
-    const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist, p.alive && !!p.ult && p.ult.left !== null) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
+    const out = s.players.filter((p: any) => p.team === myTeam).map((p: any) => ({ ...(p.id === s.me ? this.me : p), r: eyeRadius(p.char, p.alive ? null : p.ko === null ? Infinity : p.ko + sinceSnap, p.assist, p.alive && !!p.ult && p.ult.left !== null, 1 + (C.FOCUS.max - 1) * (p.fo ?? 0)) })).filter((e: any) => e.r > 0) as { x: number; y: number; r: number }[];
     for (const b of s.bosses) if (b.team === myTeam) out.push({ x: b.x, y: b.y, r: visionRadius() });
     for (const e of s.ents) { const r = e.team === myTeam && ENT_VIEW[e.kind]?.eye?.(e); if (r) out.push({ x: e.x, y: e.y, r }); } // 視界を持つ場の物（サーバーの visibleTo と同じ）
     return out;
@@ -1090,7 +1091,7 @@ export class GameScene extends Phaser.Scene {
       f.spin(now, m.reels, m.act);
       if (!own) return;
       const ch = f.syms[m.reels[0] - 1];
-      if (m.act === 'allSpin') this.mfxc.allSpinFx(ch, m.sec, f.chars); else this.mfxc.reach(m.act, ch, m.sec, m.win, f.chars); // 演出は canvas（mfxarea1）
+      if (m.act === 'allSpin') this.mfxc.allSpinFx(ch, m.sec, f.chars); else this.mfxc.reach(m.act, ch, m.sec, m.win, f.chars, false, m.one ?? null, boxes.canvas, this.game.scale.zoom); // 演出は canvas（mfxarea1。魚群は gyogun.ts）。one: 1人だけの魚群のキャラ
     } else if (m.type === 'stop') { f.stop(m.reels, m.outcome); this.mfxIdleAt[m.team] = now + 600; }
   }
 
@@ -1497,6 +1498,7 @@ export class GameScene extends Phaser.Scene {
     this.upGround(myTeam, s, labelSeen, thingPos, mine, time);
     this.upVision(myTeam, s, sinceSnap, dtMs, mine);
     this.upHud(s, myTeam, sinceSnap, now, labelSeen, mine);
+    if (gyogun.run && boxes.canvas) { const cam = this.cameras.main; gyogun.draw(performance.now(), { box: boxes.canvas, zoom: cam.zoom * this.game.scale.zoom, wx: cam.worldView.x, wy: cam.worldView.y, polys: this.fog.visible ? this.visDrawn?.polys ?? null : null }); } // 魚群（gyogun2）: カメラ・視界を動かした後に描く
   }
 
   // update の段（refac3）: 入力: 計測の ping・入力の送信と予測（net.ts）、試合の切り替わり・待機画面
@@ -1717,7 +1719,7 @@ export class GameScene extends Phaser.Scene {
 
     // 自キャラ: 射程の円と、硬直中のクールタイムバー
     if (mine?.alive && s.phase !== 'finale') {
-      feet.lineStyle(1, 0xffffff, C.RANGE_ALPHA).strokeCircle(this.me.x, this.me.y, aaRange(mine.char) * (mine.ult && mine.ult.left !== null ? C.POWER_UP.range : 1)); // 通常攻撃の最長射程（近接と遠距離を持つキャラは遠距離。パワーアップ中は POWER_UP.range 倍）
+      feet.lineStyle(1, 0xffffff, C.RANGE_ALPHA).strokeCircle(this.me.x, this.me.y, aaRange(mine.char) * (mine.ult && mine.ult.left !== null ? C.POWER_UP.range : 1) * (1 + (C.FOCUS.max - 1) * (mine.fo ?? 0))); // 通常攻撃の最長射程（近接と遠距離を持つキャラは遠距離。パワーアップ中は POWER_UP.range 倍）
       // 今狙っている対象の足元に輪
       const tp = thingPos(mine.tgt);
       if (tp) feet.lineStyle(2, 0xff3030, C.TARGET_RING_ALPHA).strokeEllipse(tp.x, tp.y, 28, 11);
@@ -1998,6 +2000,9 @@ export class GameScene extends Phaser.Scene {
 
 // 論理解像度を整数倍で表示（#wrap はノッチなどを除いた範囲）
 const wrap = document.getElementById('wrap')!;
+// 魚群の canvas（gyogun2）: ゲーム画面（#wrap）より手前、余白の反対側の枠（#side2）・立ち絵（#side）・HUD（#fx）より奥。余白の2つを #wrap の後ろへ移して重なりの順をそろえる（余白はゲーム画面と重ならないので見た目は同じ）
+const gyogun = new Gyogun(fx);
+wrap.after(gyogun.cv, side2, side);
 // スマホで等倍に収まらない時（Safari のアドレスバーなど）だけ、収まるように縮小する
 // 倍率: 実画素で整数倍（ドットの1画素を実画素の均一な正方形に）。表示上の zoom はそれを DPR で割った値（非整数になる）。実画素で1倍も取れないタッチ端末だけ縮小
 const zoom = () => { const dpr = devicePixelRatio || 1, k = Math.min((wrap.clientWidth * dpr) / C.VIEW_W, (wrap.clientHeight * dpr) / C.VIEW_H); return (TOUCH && k < 1 ? k : Math.max(1, Math.floor(k))) / dpr; };

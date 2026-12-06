@@ -8,10 +8,11 @@ import { CHARS, PICKABLE, E2E_BOTS, visionRadius, eyeRadius, moveWalls, charAtk,
 import { solarAt } from '../src/server/skills/sora';
 import { solarPct, solarDelay } from '../src/shared/solar';
 import { SKILLS, ENTS } from '../src/server/skills';
+import { WARN as WB_WARN } from '../src/server/skills/whitecul';
 import { circleRect, circleBody, moveBody, lineOfSight, inDashShape } from '../src/shared/geom';
 import { stepPlayer } from '../src/shared/netcode';
 import { findPath } from '../src/server/pathfind';
-import { rerollSec, rerollHold, rerollHolds, liftFxRates, sakiRel } from '../src/server/slot';
+import { rerollSec, rerollHold, rerollHolds, colorRate, colorWeights, decideHold } from '../src/server/slot';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, detail: any = '') => {
@@ -24,6 +25,8 @@ const T = C.TILE;
 // e2e の部屋（options.e2e）を作る確認だけ E2E_HOOKS を立てる（sec1: E2E_HOOKS なしでは作れない。e2e のフックはモジュールを読んだ時に決まるので、ここで立ててもフックは増えない）
 const withE2e = <X>(f: () => X): X => { const s0 = process.env.E2E_HOOKS; process.env.E2E_HOOKS = '1'; try { return f(); } finally { if (s0 === undefined) delete process.env.E2E_HOOKS; else process.env.E2E_HOOKS = s0; } };
 
+// 吹雪は予告（role1）の後に出る: 予告の秒数だけ進めて出す（結果画面は ended）
+const blz = (r: any) => { r.now += WB_WARN; r.updateEnts(0.05); }; // 吹雪の予告を明けさせる（予告は場の物。role1）
 function mk(a: string, b?: string) {
   const r: any = new (GameRoom as any)();
   r.setSimulationInterval = () => {}; r.lock = () => {}; r.unlock = () => {};
@@ -162,7 +165,7 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     const hit = Math.round(atk * m.dmg * C.DAMAGE_MULT), dealt = h0 - t.B.hp;
     const stOk = st.hp === step(hp, STAT_STEPS.hp) && st.speed === step(sp, STAT_STEPS.speed) && st.aa.every((x, i) => x.atk === step((atk * CHARS[ch].aa[i].dmg) / CHARS[ch].aa[i].cd, STAT_STEPS.atk));
     ok(`${ch}（${CHARS[ch].role ?? 'ロールなし'}）HP${r.maxHp(A)} 攻撃${atk}（1発${dealt}） 移動${r.speedOf(A)} 視界${visionRadius(ch)}・選択画面の段階 HP${st.hp} 移動${st.speed} 攻撃${st.aa.map((x) => x.atk).join('/')}`,
-      r.maxHp(A) === hp && charAtk(ch) === atk && dealt === hit && Math.abs(r.speedOf(A) - sp * (CHARS[ch].role === 'speed' ? C.SPEED_ROLE.mult : 1)) < 1e-9 && // speed は交戦なしの +10% 込み（role2）
+      r.maxHp(A) === hp && charAtk(ch) === atk && dealt === hit && Math.abs(r.speedOf(A) - sp * C.SPRINT.mult * C.MOVE_SCALE) < 1e-9 && // 疾走（交戦なし）と全体の倍率込み（role1）
       visionRadius(ch) === vis * C.VISION_SCALE && stOk, { dealt, hit });
   }
 }
@@ -178,7 +181,7 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     const z = mk('sayo', 'metan'); const a = z.r.summonAssist(0, tier, u); Object.assign(a, { x: 1552, y: 900, face: 0 }); a.tgt = null;
     Object.assign(z.B, { x: 1552 + 30, y: 900, hp: 9999 }); z.r.attack(a.id);
     got[u + tier] = [z.r.maxHp(a), 9999 - z.B.hp, z.r.speedOf(a)];
-    return z.r.maxHp(a) === hp && 9999 - z.B.hp === hit && z.r.speedOf(a) === sp;
+    return z.r.maxHp(a) === hp && 9999 - z.B.hp === Math.round(C.ATTACK_DAMAGE * C.POWER_MULT[tier] * C.DAMAGE_MULT) && Math.abs(z.r.speedOf(a) - sp * C.MOVE_SCALE) < 1e-9 && hit > 0; // role1: 相手（めたん）の軽減なし・全体の移動×0.95（表の hit は軽減込みの前の値）
   }));
   ok('アシストの最大HP（tune8b の表）・攻撃・移動（全アシスト・強さ4段階）', same && Object.keys(got).length === 16, got);
 }
@@ -191,42 +194,66 @@ console.log('--- キャラの数値（speed1 でロール補正・近接補正�
     return z.r.speedOf(z.A);
   };
   const w = top('whitecul', false), a = top('aru', false), sy = top('sayo', true), bi = top('bii', true);
-  ok(`最高速度: スピード役 ${w.toFixed(1)}・${a.toFixed(1)}px/秒（約272。交戦なしの +10% 込み。role2）、小夜の技中 ${sy.toFixed(1)}px/秒（約359）。ビィの技中は加速しない ${bi.toFixed(1)}（tune9b）`,
-    Math.abs(w - 187 * 1.1 * 1.2 * C.SPEED_ROLE.mult) < 1e-9 && Math.round(w) === 272 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2) < 1e-9 && Math.round(sy) === 359 && Math.abs(bi - top('bii', false)) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
+  const K = C.SPRINT.mult * C.MOVE_SCALE; // 疾走（交戦なし）・全体の倍率（role1）
+  ok(`最高速度: WhiteCUL・アル ${w.toFixed(1)}・${a.toFixed(1)}px/秒（疾走・全体の倍率込み。role1）、小夜の技中 ${sy.toFixed(1)}px/秒。ビィの技中は加速しない ${bi.toFixed(1)}（tune9b）`,
+    Math.abs(w - 187 * 1.1 * 1.2 * K) < 1e-9 && a === w && Math.abs(sy - 170 * 1.6 * 1.1 * 1.2 * K) < 1e-9 && Math.abs(bi - top('bii', false)) < 1e-9 && C.ASSIST.units.shirakami.boost === 1.1 && C.SAFE.speed === 1.2, { w, a, sy, bi });
 }
 {
-  const a = mk('sayo', 'hanamaru'); a.r.attack('a');
+  // role1: ロール固有の効果は無い（めたんの軽減・大将×2なし）
   const D = CHARS.sayo.stat.atk * C.DAMAGE_MULT; // sayo の通常攻撃（全体の倍率込み）
-  ok('fighter: 敵が1人だけなら効果なし', a.r.maxHp(a.B) - a.B.hp === Math.round(D) && !a.r.roleOn(a.B));
-  // role2: 周囲200に味方がおらず敵（プレイヤー・Bot）が2人以上で被ダメ-10%・与ダメ+10%。アシストは数えない
+  const d = mk('sayo', 'metan'); d.r.attack('a');
+  ok('role1: ディフェンスの軽減は無い', d.r.maxHp(d.B) - d.B.hp === Math.round(D));
+  const b = mk('sayo'); Object.assign(b.r.bosses[1], { x: 1592, y: 900 }); b.r.attack('a');
+  ok('role1: アタッカーの大将×2は無い', Math.abs(C.BOSS_HP - b.r.bosses[1].hp - D) < 1e-9);
+  const su = mk('ierutan'), add0 = (q: any, id: string, team: number, char: string, x: number, y: number, assist = false) => { q.r.addPlayer(id, team, false); const o = q.r.players.get(id); Object.assign(o, { char, alive: true, x, y, assist }); o.st.test = NOAUTO(); return o; };
+  const c0 = su.r.atkCooldown(su.A); add0(su, 'c', 0, 'sayo', 1600, 900); ok('role1: サポートの間隔×0.9は無い', su.r.atkCooldown(su.A) === c0);
+  ok('role1: アルの表示はファイター、ビィはサポートのまま', CHARS.aru.role === 'fighter' && CHARS.bii.role === 'support');
+}
+{
+  // 奮戦（role1）: 本人の視界（半径・壁で遮られる）に見えているプレイヤー・Bot で、味方（自分を含む）＜敵なら被ダメ×0.9。アシストは数えない
+  const D = CHARS.sayo.stat.atk * C.DAMAGE_MULT;
   const add = (q: any, id: string, team: number, char: string, x: number, y: number, assist = false) => { q.r.addPlayer(id, team, false); const o = q.r.players.get(id); Object.assign(o, { char, alive: true, x, y, assist }); o.st.test = NOAUTO(); return o; };
+  const a = mk('sayo', 'hanamaru'); a.r.attack('a');
+  ok('奮戦: 1対1なら付かない', a.r.maxHp(a.B) - a.B.hp === Math.round(D) && !a.r.grit(a.B));
   const f = mk('sayo', 'hanamaru'); add(f, 'c', 0, 'sayo', 1560, 950); f.r.attack('a');
-  ok('fighter: 敵2人で被ダメ-10%', f.r.maxHp(f.B) - f.B.hp === Math.round(D * 0.9) && f.r.roleOn(f.B), f.r.maxHp(f.B) - f.B.hp);
+  ok('奮戦: 見えている敵が2人で被ダメ×0.9', f.r.maxHp(f.B) - f.B.hp === Math.round(D * 0.9) && f.r.grit(f.B), f.r.maxHp(f.B) - f.B.hp);
   const f2 = mk('hanamaru', 'sayo'); add(f2, 'c', 1, 'sayo', 1600, 950); f2.r.attack('a');
-  ok('fighter: 敵2人で与ダメ+10%', f2.r.maxHp(f2.B) - f2.B.hp === Math.round(CHARS.hanamaru.stat.atk * C.DAMAGE_MULT * 1.1), f2.r.maxHp(f2.B) - f2.B.hp);
+  ok('奮戦: 与ダメは増えない', f2.r.maxHp(f2.B) - f2.B.hp === Math.round(CHARS.hanamaru.stat.atk * CHARS.hanamaru.aa[0].dmg * C.DAMAGE_MULT), f2.r.maxHp(f2.B) - f2.B.hp);
   const f3 = mk('sayo', 'hanamaru'); add(f3, 'c', 0, 'sayo', 1560, 950); add(f3, 'd', 1, 'metan', 1650, 900);
   const f4 = mk('sayo', 'hanamaru'); add(f4, 'c', 0, 'sayo', 1560, 950, true);
-  const f5 = mk('sayo', 'hanamaru'); add(f5, 'c', 0, 'sayo', 1560, 950); add(f5, 'd', 1, 'metan', 1592 + 201, 900);
-  ok('fighter: 味方が200以内に居ると付かない・敵のアシストは数えない・201離れた味方は居ないのと同じ', !f3.r.roleOn(f3.B) && !f4.r.roleOn(f4.B) && f5.r.roleOn(f5.B));
-  // speed: 与ダメ・被ダメから5秒たつと移動+10%
+  const R = eyeRadius('hanamaru', null), f5 = mk('sayo', 'hanamaru'); f5.B.x = 1592; add(f5, 'c', 0, 'sayo', 1592 + R + 1, 900);
+  ok('奮戦: 味方が居て同数なら付かない・敵のアシストは数えない・視界の外の敵は数えない', !f3.r.grit(f3.B) && !f4.r.grit(f4.B) && !f5.r.grit(f5.B));
+  const W = C.SEE_WALLS.find((w: any) => w.w >= C.TILE * 6 && w.x > 300 && w.y > 300)!, wx = W.x + W.w / 2;
+  const f6 = mk('sayo', 'hanamaru'); Object.assign(f6.B, { x: wx, y: W.y - 20 }); Object.assign(f6.A, { x: wx - 30, y: W.y - 20 }); add(f6, 'c', 0, 'sayo', wx, W.y + W.h + 20);
+  const f7 = mk('sayo', 'hanamaru'); Object.assign(f7.B, { x: wx, y: W.y - 20 }); Object.assign(f7.A, { x: wx - 30, y: W.y - 20 }); add(f7, 'c', 0, 'sayo', wx + 40, W.y - 20);
+  ok('奮戦: 壁の向こうの敵は数えない', !f6.r.grit(f6.B) && f7.r.grit(f7.B));
+}
+{
+  // 疾走（role1）: 与ダメ・被ダメから5秒たつと移動×1.05（全体の倍率0.95は常に）
   const sp = mk('whitecul', 'sayo'), v0 = sp.r.speedOf(sp.A); sp.r.attack('b'); const v1 = sp.r.speedOf(sp.A);
-  sp.r.now += C.SPEED_ROLE.calm - 0.1; const v2 = sp.r.speedOf(sp.A); sp.r.now += 0.1; const v3 = sp.r.speedOf(sp.A);
-  const sp2 = mk('whitecul', 'sayo'); sp2.r.attack('a'); for (let i = 0; i < 10; i++) sp2.r.updateShots(0.05); const w1 = sp2.r.speedOf(sp2.A);
-  ok('speed: 交戦なしで移動+10%、被ダメ・与ダメで外れ、5秒で戻る', Math.abs(v0 / v1 - C.SPEED_ROLE.mult) < 1e-9 && v2 === v1 && v3 === v0 && Math.abs(w1 * C.SPEED_ROLE.mult - v0) < 1e-9, { v0, v1, v2, v3, w1 });
-  // support: 周囲200に味方（アシストは数えない）が居ると通常攻撃の間隔-10%
-  const su = mk('ierutan'), c0 = su.r.atkCooldown(su.A); const as = add(su, 'c', 0, 'sayo', 1600, 900, true); const c1 = su.r.atkCooldown(su.A);
-  as.assist = false; const c2 = su.r.atkCooldown(su.A); as.x = 1552 + 201; const c3 = su.r.atkCooldown(su.A);
-  ok('support: 200以内に味方で通常攻撃の間隔×0.9（アシストは数えない）', c1 === c0 && Math.abs(c2 - c0 * C.SUPPORT_ROLE.cd) < 1e-9 && c3 === c0, { c0, c1, c2, c3 });
-  ok('きりたんはアタッカー、花丸・イタコはファイター', CHARS.kiritan.role === 'attacker' && CHARS.hanamaru.role === 'fighter' && CHARS.itako.role === 'fighter' && !Object.values(CHARS).some((c: any) => c.role === 'balance'));
-  const d = mk('sayo', 'metan'); d.r.attack('a');
-  ok('defense: 被ダメ-20%', d.r.maxHp(d.B) - d.B.hp === Math.round(D * 0.8));
-  const b = mk('sayo'); Object.assign(b.r.bosses[1], { x: 1592, y: 900 }); b.r.attack('a');
-  ok('attacker: 大将へ×2', Math.abs(C.BOSS_HP - b.r.bosses[1].hp - D * 2) < 1e-9);
+  sp.r.now += C.SPRINT.calm - 0.1; const v2 = sp.r.speedOf(sp.A); sp.r.now += 0.1; const v3 = sp.r.speedOf(sp.A);
+  ok('疾走: 交戦なしで移動×1.05、被ダメ・与ダメで外れ、5秒で戻る。全体の倍率0.95', Math.abs(v0 - 187 * C.SPRINT.mult * C.MOVE_SCALE) < 1e-9 && Math.abs(v1 - 187 * C.MOVE_SCALE) < 1e-9 && v2 === v1 && v3 === v0, { v0, v1, v2, v3 });
+  const z = mk('sayo'); const as = z.r.summonAssist(0, 0, 'kurono');
+  ok('全体の移動速度×0.95はアシストにも掛かる・疾走は付かない', Math.abs(z.r.speedOf(as) - C.PLAYER_SPEED * C.ASSIST.speed * C.MOVE_SCALE) < 1e-9 && !z.r.sprint(as));
+}
+{
+  // 集中（role1）: 移動していない秒数で 0〜5秒に直線で 1→1.1（通常攻撃の射程・視界・威力）。移動・自分が動く技で即0
+  const z = mk('sayo', 'metan'); z.A.stillAt = z.r.now;
+  const f0 = z.r.focusMult(z.A); z.r.now += 2.5; const f1 = z.r.focusMult(z.A); z.r.now += 2.5; const f2 = z.r.focusMult(z.A); z.r.now += 5; const f3 = z.r.focusMult(z.A);
+  ok('集中: 0秒1.0・2.5秒1.05・5秒で1.1で止まる', f0 === 1 && Math.abs(f1 - 1.05) < 1e-9 && Math.abs(f2 - 1.1) < 1e-9 && f3 === f2, { f0, f1, f2, f3 });
+  const h0 = z.B.hp; z.A.cooldownUntil = 0; z.r.attack('a');
+  ok('集中: 通常攻撃の威力×1.1', h0 - z.B.hp === Math.round(CHARS.sayo.stat.atk * C.DAMAGE_MULT * 1.1), h0 - z.B.hp);
+  ok('集中: 射程・視界×1.1', Math.abs(z.r.atkRange(z.A) - aaRange('sayo') * 1.1) < 1e-9 && Math.abs(eyeRadius('sayo', null, false, false, z.r.focusMult(z.A)) - visionRadius('sayo') * 1.1) < 1e-9);
+  z.A.inDx = 1; z.r.updatePlayers(0.05); const m1 = z.r.focusMult(z.A);
+  ok('集中: 移動入力で即0', m1 === 1, m1);
+  const y = mk('aru', 'metan'); y.A.stillAt = y.r.now - 10; y.A.inDx = 0; y.r.updatePlayers(0.05); const y0 = y.r.focusMult(y.A); y.r.skill('a'); y.r.updatePlayers(0.05); const y1 = y.r.focusMult(y.A);
+  for (let i = 0; i < 20; i++) { y.r.now += 0.05; y.r.updatePlayers(0.05); } const y2 = y.r.focusMult(y.A);
+  ok('集中: タメ（その場で止まる技）は保ち、突撃（自分が動く技）で0', Math.abs(y0 - 1.1) < 1e-9 && Math.abs(y1 - 1.1) < 1e-9 && y2 === 1, { y0, y1, y2 });
 }
 
 console.log('--- 技・壁破壊・照準・Bot');
 {
-  const { r } = mk('whitecul'); Object.assign(r.bosses[1], { x: 1620, y: 900 }); r.skill('a');
+  const { r } = mk('whitecul'); Object.assign(r.bosses[1], { x: 1620, y: 900 }); r.skill('a'); blz(r);
   ok('大将ははじかれない（ダメージは入る）', r.bosses[1].x === 1620 && r.bosses[1].hp < C.BOSS_HP);
   const z = mk('zunko', 'metan'); z.r.skill('a'); for (let i = 0; i < 5; i++) z.r.updateShots(0.05);
   ok('ずんだアローで敵が餅になり技を使えない', !!z.r.stat(z.B, 'mochi') && (z.B.skillReadyAt = 0, z.r.skill('b'), z.B.skillReadyAt === 0));
@@ -268,8 +295,8 @@ console.log('--- オートアタック（射程・CT・移動中・照準モー�
 console.log('--- 攻撃力の底上げ・大将の部屋の距離');
 {
   const { r, A, B } = mk('hanamaru', 'sayo'); r.attack('a');
-  ok(`通常攻撃に全体の倍率×${C.DAMAGE_MULT}`, r.maxHp(B) - B.hp === Math.round(CHARS.hanamaru.stat.atk * C.DAMAGE_MULT));
-  const s = mk('whitecul', 'sayo'); s.r.skill('a'); ok('技にも全体の倍率', s.r.maxHp(s.B) - s.B.hp === Math.round(CHARS.whitecul.skill.dmg * C.DAMAGE_MULT));
+  ok(`通常攻撃に全体の倍率×${C.DAMAGE_MULT}`, r.maxHp(B) - B.hp === Math.round(CHARS.hanamaru.stat.atk * CHARS.hanamaru.aa[0].dmg * C.DAMAGE_MULT));
+  const s = mk('whitecul', 'sayo'); s.r.skill('a'); blz(s.r); ok('技にも全体の倍率', s.r.maxHp(s.B) - s.B.hp === Math.round(CHARS.whitecul.skill.dmg * C.DAMAGE_MULT));
   const pass = ROOM_COMBOS.filter((c) => c.sum <= C.BOSS_ROOM_DIST_SUM_MAX);
   ok(`大将の部屋の組み合わせ ${ROOM_COMBOS.length}通り中 ${pass.length}通りが上限${C.BOSS_ROOM_DIST_SUM_MAX}px以下`, ROOM_COMBOS.length === 20 && pass.length >= 1 && pass.length < 20, ROOM_DIST);
   ok('大将の候補は図書室を含む6部屋（開始部屋の dining は除く）', C.BOSS_ROOM_CANDIDATES.length === 6 && !C.BOSS_ROOM_CANDIDATES.includes('dining') && C.BOSS_ROOM_CANDIDATES.includes('library'));
@@ -349,7 +376,7 @@ console.log('--- 技の変更（ierutan のアップグレード）・きりた�
   }
   ok('アップグレード中も味方の移動は変わらない', [mel, rng, ult].every((q: any) => { const s0 = z.r.speedOf(q); const u = q.st.upgrade; delete q.st.upgrade; const s1 = z.r.speedOf(q); q.st.upgrade = u; return s0 === s1; }));
   const k = mk('kiritan', 'metan'); k.A.aim = 'nearest'; delete k.A.st.test;
-  ok('きりたん: 足が遅い（136px/秒。旧 mult.speed 0.8 を焼き込み）', k.r.speedOf(k.A) === 136);
+  ok('きりたん: 足が遅い（136px/秒。旧 mult.speed 0.8 を焼き込み。疾走・全体の倍率は別）', CHARS.kiritan.stat.speed === 136 && Math.abs(k.r.speedOf(k.A) - 136 * C.SPRINT.mult * C.MOVE_SCALE) < 1e-9);
   Object.assign(k.B, { x: 1552 + 170 }); k.r.updatePlayers(0.05); // 170: 視界（180）の内側
   ok('きりたん: 遠い敵にはきりたん砲（弾速遅め）', k.r.shots.length === 1 && k.r.shots[0].kind === 'cannon' && k.r.shots[0].sp < C.BULLET_SPEED);
   const k2 = mk('kiritan', 'metan'); k2.A.aim = 'nearest'; delete k2.A.st.test; k2.r.updatePlayers(0.05);
@@ -623,7 +650,7 @@ console.log('--- バランス（ending1）');
   ok('POWER_MULT は旧の0.7倍 [0.49, 0.7, 0.98, 1.4]（見た目のオーラは据え置き）', JSON.stringify(C.POWER_MULT) === JSON.stringify([0.49, 0.7, 0.98, 1.4]) && JSON.stringify(C.POWERUP_AURA.scale) === JSON.stringify([1.2, 1.2 + 0.8 / 3, 1.2 + 1.6 / 3, 2]));
   ok('POWER_WEIGHTS: レベル3・4はコバコから出ない [30, 40, 0, 0]', JSON.stringify(C.POWER_WEIGHTS) === JSON.stringify([30, 40, 0, 0]));
   const K = CHARS.kiritan, cannon = K.aa.find((m) => m.name === 'きりたん砲')!;
-  ok('きりたん: 通常攻撃はきりたん砲だけ（包丁は aarange1 で試験的に削除）、きりたん砲 射程200（aarange1 で310から短縮）・ダメージ0.85、全弾斉射 射程200（aim1 で310から短縮）・1発6（tune5）', K.aa.length === 1 && cannon.range === 200 && cannon.dmg === 0.85 && K.skill.range === 200 && K.skill.dmg === 6);
+  ok('きりたん: 通常攻撃はきりたん砲だけ（包丁は aarange1 で試験的に削除）、きりたん砲 射程200（aarange1 で310から短縮）・ダメージ1.1（role1: 0.85→1.1）・誘導 毎秒90°（role1: 120°→90°）、全弾斉射 射程200（aim1 で310から短縮）・1発6（tune5）', K.aa.length === 1 && cannon.range === 200 && cannon.dmg === 1.1 && Math.abs(cannon.turn! - Math.PI / 2) < 1e-12 && K.skill.range === 200 && K.skill.dmg === 6);
   ok('めたんのドリル: 持続2.4秒', CHARS.metan.skill.dur === 2.4);
   ok('コバコの徳: 1部屋に2個、上限9は据え置き', C.COURIER_DROP.n === 2 && C.COURIER_DROP.cap === 9);
   const box: number[] = [0, 0, 0, 0]; for (let i = 0; i < 20000; i++) box[lottery(C.POWER_WEIGHTS)]++;
@@ -650,7 +677,7 @@ console.log('--- Botだけの試合・視界外の敵を送らない（e2e の�
     const obs = r.seeWalls; // 敵の表示は視界の壁（透過壁を通す）
     for (const id of ['c0', 'c1']) {
       const team = r.players.get(r.owners.get(id)).team, s = last[id];
-      const eyes = [...[...r.players.values()].filter((p: any) => p.team === team).map((p: any) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : r.now - p.koAt, p.assist, p.alive && r.powered(p)) })).filter((e: any) => e.r > 0), { ...r.bosses[team], r: visionRadius() }]; // 倒されたキャラは大爆発の後に縮む視界を持つ
+      const eyes = [...[...r.players.values()].filter((p: any) => p.team === team).map((p: any) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : r.now - p.koAt, p.assist, p.alive && r.powered(p), r.focusMult(p)) })).filter((e: any) => e.r > 0), { ...r.bosses[team], r: visionRadius() }, ...r.ents.filter((e: any) => e.team === team && ENTS[e.kind].eye).map((e: any) => ({ x: e.x, y: e.y, r: ENTS[e.kind].eye!(e) }))]; // 倒されたキャラは大爆発の後に縮む視界を持つ。視界を持つ場の物（ビィの分身）も
       for (const u of [...r.players.values()].filter((p: any) => p.team !== team && (p.alive || r.dying(p)))) {
         const pts = r.bodyPts({ k: 'p', o: u, x: u.x, y: u.y, r: C.PLAYER_RADIUS }); // 体の箱（壁で切った後）の足元・中心・頭・中心の高さの左右（hitbox1）
         if (pts.some((q: any) => eyes.some((e: any) => Math.abs(Math.hypot(e.x - q.x, e.y - q.y) - e.r) < 1))) continue; // 視界の境目ちょうどは除く
@@ -678,7 +705,7 @@ console.log('--- 徳（各行動の増減・範囲・頭上の表示）');
   ok(`資材を拾う: +${C.TOKU.material}（資材は消え、持ち運ばない。頭上に「${fx?.text} +${fx?.d}」）`, tk(m.r) === C.TOKU_INIT + C.TOKU.material && m.r.materials.length === 0 && fx?.d === C.TOKU.material && !('carry' in m.A));
   const h = mk('sayo', 'metan'); h.r.attack('a');
   ok(`攻撃を当てる: ${C.TOKU.hit}（1回ごと）`, tk(h.r) === +(C.TOKU_INIT + C.TOKU.hit).toFixed(4) && h.A.bad === -C.TOKU.hit);
-  const w = mk('whitecul', 'metan'); w.r.addPlayer('c', 1, false); Object.assign(w.r.players.get('c'), { x: 1600, y: 910, alive: true }); w.r.skill('a');
+  const w = mk('whitecul', 'metan'); w.r.addPlayer('c', 1, false); Object.assign(w.r.players.get('c'), { x: 1600, y: 910, alive: true }); w.r.skill('a'); blz(w.r);
   ok('技の命中も1体ごとに下がる（2体に当てて2回）', tk(w.r) === +(C.TOKU_INIT + 2 * C.TOKU.hit).toFixed(4));
   const k = mk('sayo', 'metan'); k.r.damagePlayer(k.B, 999, 'a');
   ok(`相手をKO: ${C.TOKU.ko}`, tk(k.r) === C.TOKU_INIT + C.TOKU.ko);
@@ -811,11 +838,11 @@ console.log('--- ブイブイ・コバコ（巡回・1発でKO・荷物・復活
 console.log('--- スロット（当たる確率・チャンスアップ・払い出し。handoff_slot4）');
 {
   const N = 10000, { r } = mk('sayo');
-  const rate = (toku: number) => { r.teams[0].toku = toku; let w = 0, bad = 0; for (let i = 0; i < N; i++) { r.startSpin(0); const q = r.teams[0].slot; if (q.win) w++; if (q.win !== (q.reels[0] >= 0 && q.reels[0] === q.reels[1] && q.reels[1] === q.reels[2])) bad++; } return { p: w / N, bad }; };
+  const rate = (toku: number) => { r.teams[0].toku = toku; let w = 0, bad = 0; for (let i = 0; i < N; i++) { Object.assign(r.teams[0].slot.holds[0], { color: 0, saki: false }); r.startSpin(0); const q = r.teams[0].slot; if (q.win) w++; if (q.win !== (q.reels[0] >= 0 && q.reels[0] === q.reels[1] && q.reels[1] === q.reels[2])) bad++; } return { p: w / N, bad }; };
   const M = C.SLOT.rateMult, res = [0, 5, 10].map(rate), want = [0.01, 0.08, 0.25].map((v) => v * M);
-  ok(`当たる確率 徳0/5/10 = ${res.map((x) => (x.p * 100).toFixed(1) + '%').join('/')}（期待 1/8/25%×${M}。各1万回）。当たりだけ3つそろう`, res.every((x, i) => Math.abs(x.p - want[i]) < 3 * Math.sqrt((want[i] * (1 - want[i])) / N) + 0.002 && x.bad === 0));
+  ok(`白の保留の当たる確率 徳0/5/10 = ${res.map((x) => (x.p * 100).toFixed(1) + '%').join('/')}（期待 1/8/25%×${M}。各1万回）。当たりだけ3つそろう`, res.every((x, i) => Math.abs(x.p - want[i]) < 3 * Math.sqrt((want[i] * (1 - want[i])) / N) + 0.002 && x.bad === 0));
   ok(`間は線形補間（徳2.5→4.5%×${M}、徳7.5→16.5%×${M}）`, Math.abs(slotRate(2.5) - 0.045 * M) < 1e-9 && Math.abs(slotRate(7.5) - 0.165 * M) < 1e-9);
-  // チャンスアップ（handoff_slot4）: 必ず当たる設定で、カットインの段が 大当たり L1 → L2 → L3 → L4。徳が下がるのは当選時だけ。払い出しは最後の段で1回
+  // チャンスアップ（handoff_slot4・slot5）: 必ず当たる設定で、カットインの段が 大当たり Lv2 → Lv3 → MAX（Lv1 は無い）。徳が下がるのは当選時だけ。払い出しは最後の段で1回
   const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; const sent: any[] = [], paid: any[] = [];
   Object.defineProperty(q, 'clients', { value: [{ sessionId: 'x', send: (t: string, m: any) => { if (t === 'slot') sent.push([m, q.now]); } }] });
   q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay(); q.teams[0].toku = 6; q.slotChance = 1; q.startSpin(0, 'win'); q.teams[1].slot.start = 1e9;
@@ -823,19 +850,19 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
   const t0 = q.now; let t = 0; while (!paid.length && t < 30) { q.now += 0.05; t += 0.05; q.updateSlots(); }
   const tokuAfter = q.teams[0].toku;
   ok(`チャンスアップ: 段ごとにカットイン（${sent.map(([m]) => `${m.chain}:${C.POWER_TAGS[m.tier]}`).join(' ')}）、最大${C.SLOT.chance.n}回で${C.POWER_TAGS.at(-1)}、徳${C.SLOT.winToku}は当選時だけ`,
-    JSON.stringify(sent.map(([m]) => [m.team, m.chain, m.tier])) === JSON.stringify([[0, 1, 0], [0, 2, 1], [0, 3, 2], [0, 4, 3]]) && tokuAfter === 6 + C.SLOT.winToku && paid.length === 1 && paid[0][0] === 3);
-  ok(`段の間隔は${C.SLOT.gap}秒、払い出しは最後の段で1回、そのあと次の回転`, sent.every(([, at]: any, i: number) => Math.abs(at - (t0 + C.SLOT.spin + i * C.SLOT.gap)) < 0.06 * (i + 1)) && Math.abs(paid[0][1] - sent[3][1]) < 1e-9 && q.teams[0].slot.payoutAt === null && q.teams[0].slot.start === paid[0][1], sent.map(([, at]: any) => +(at - t0).toFixed(2)));
+    JSON.stringify(sent.map(([m]) => [m.team, m.chain, m.tier])) === JSON.stringify([[0, 1, 1], [0, 2, 2], [0, 3, 3]]) && tokuAfter === 6 + C.SLOT.winToku && paid.length === 1 && paid[0][0] === 3);
+  ok(`段の間隔は${C.SLOT.gap}秒、払い出しは最後の段で1回、そのあと次の回転`, sent.every(([, at]: any, i: number) => Math.abs(at - (t0 + C.SLOT.spin + i * C.SLOT.gap)) < 0.06 * (i + 1)) && Math.abs(paid[0][1] - sent[2][1]) < 1e-9 && q.teams[0].slot.payoutAt === null && q.teams[0].slot.start === paid[0][1], sent.map(([, at]: any) => +(at - t0).toFixed(2)));
   {
     q.slotChance = 0; sent.length = 0; paid.length = 0; q.startSpin(0, 'win'); for (let i = 0; i < Math.round((C.SLOT.spin + 0.1) / 0.05); i++) { q.now += 0.05; q.updateSlots(); }
-    ok('チャンスアップが外れたら大当たり（レベル1）だけ', sent.length === 1 && sent[0][0].tier === 0 && paid.length === 1 && paid[0][0] === 0);
+    ok('チャンスアップが外れたら大当たり（レベル2）だけ（Lv1 は出ない）', sent.length === 1 && sent[0][0].tier === 1 && paid.length === 1 && paid[0][0] === 1);
   }
   // 到達率: 徳で連続抽選の確率が変わる（徳が高いほど続く）
   {
     const NB = 20000, z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; Object.defineProperty(z, 'clients', { value: [] });
     z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay(); z.teams[1].slot.start = 1e9; z.payout = () => {}; z.addToku = () => {};
-    const reach = (toku: number) => { const n = [0, 0, 0, 0]; z.teams[0].toku = toku; for (let i = 0; i < NB; i++) { z.startSpin(0, 'win'); z.now += C.SLOT.spin; z.updateSlots(); n[z.teams[0].slot.top]++; } return [1, 2, 3].map((k) => n.slice(k).reduce((a, b) => a + b, 0) / NB); };
-    const res = [0, 5, 10].map(reach), want = [0, 5, 10].map((t) => [1, 2, 3].map((k) => chanceRate(t) ** k));
-    const rep = [0, 5, 10].map((t, i) => `徳${t}（${(chanceRate(t) * 100).toFixed(0)}%）: L2 ${(res[i][0] * 100).toFixed(1)}%・L3 ${(res[i][1] * 100).toFixed(1)}%・L4 ${(res[i][2] * 100).toFixed(1)}%`);
+    const reach = (toku: number) => { const n = [0, 0, 0, 0]; z.teams[0].toku = toku; for (let i = 0; i < NB; i++) { z.startSpin(0, 'win'); z.now += C.SLOT.spin; z.updateSlots(); n[z.teams[0].slot.top]++; } return [2, 3].map((k) => n.slice(k).reduce((a, b) => a + b, 0) / NB); }; // top は払い出しで0に戻る（Lv2 だけの当たりは0のまま）
+    const res = [0, 5, 10].map(reach), want = [0, 5, 10].map((t) => [1, 2].map((k) => chanceRate(t) ** k));
+    const rep = [0, 5, 10].map((t, i) => `徳${t}（${(chanceRate(t) * 100).toFixed(0)}%）: Lv3 ${(res[i][0] * 100).toFixed(1)}%・MAX ${(res[i][1] * 100).toFixed(1)}%`);
     ok(`チャンスアップの到達率（各${NB}回）: ${rep.join(' / ')}`, res.every((r, i) => r.every((v, k) => Math.abs(v - want[i][k]) < 0.015)) && res[0][0] < res[1][0] && res[1][0] < res[2][0]);
   }
   // 追加抽選の徳の消費（fb1130 K2 案A）: 通るたびに（徳−10）÷2（0〜5）を使い、次は使った後の徳で引く。当選の −2 は最後
@@ -845,8 +872,8 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
     ok('追加抽選: 徳10以下の確率は前と同じ・徳を使わない', lo.every((t) => Math.abs(chanceRate(t) - old(t)) < 1e-12 && chanceCost(t) === 0) && chanceRate(-5) === chanceRate(0));
     ok('追加抽選: 徳15→75%・20→90%・30→90%（頭打ち）、使う徳は 15→2.5・20→5・30→5', Math.abs(chanceRate(15) - 0.75) < 1e-12 && Math.abs(chanceRate(20) - 0.9) < 1e-12 && chanceRate(30) === chanceRate(20) && chanceCost(15) === 2.5 && chanceCost(20) === 5 && chanceCost(30) === 5);
     const after = (toku: number, ch = 1) => { q.slotChance = ch; q.teams[0].toku = toku; q.startSpin(0, 'win'); q.now += C.SLOT.spin + 0.01; q.updateSlots(); return q.teams[0].toku; };
-    const got = [5, 10, 15, 20, 30].map(after), want = [5 - 2, 10 - 2, 15 - 2.5 - 1.25 - 0.625 - 2, 20 - 5 - 2.5 - 1.25 - 2, 30 - 5 - 5 - 5 - 2];
-    ok(`追加抽選: 3回とも通した時の徳 5/10/15/20/30 → ${got.join('/')}（徳10以下は当選の −2 だけ）`, got.every((v, i) => Math.abs(v - want[i]) < 1e-9), want);
+    const got = [5, 10, 15, 20, 30].map(after), want = [5 - 2, 10 - 2, 15 - 2.5 - 1.25 - 2, 20 - 5 - 2.5 - 2, 30 - 5 - 5 - 2];
+    ok(`追加抽選: ${C.SLOT.chance.n}回とも通した時の徳 5/10/15/20/30 → ${got.join('/')}（徳10以下は当選の −2 だけ）`, got.every((v, i) => Math.abs(v - want[i]) < 1e-9), want);
     const t1 = after(20, 0); q.slotChance = null;
     ok('追加抽選: 1回目で外れたら徳は当選の −2 だけ', t1 === 18);
   }
@@ -882,40 +909,38 @@ console.log('--- スロット（当たる確率・チャンスアップ・払い
   // 7（handoff_slot4 3章）: 徳9以上だけ、当選のうち徳9で3%・徳10で6%。全回転は7専用。7 の外れの出目はない
   const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; Object.defineProperty(q, 'clients', { value: [] });
   q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay(); q.teams[1].slot.start = 1e9;
-  const NS = 60000, seven = (toku: number) => { q.teams[0].toku = toku; let w = 0, s7 = 0, bad = 0; for (let i = 0; i < NS; i++) { const h = q.classicHold(0); if (h.outcome !== 'win') { if (h.act === 'allSpin') bad++; continue; } w++; const is7 = h.target.kind === 'seven'; if (is7) s7++; if (is7 !== (h.act === 'allSpin')) bad++; } return { p: s7 / w, bad }; };
+  const NS = 60000, seven = (toku: number) => { q.teams[0].toku = toku; let w = 0, s7 = 0, bad = 0; for (let i = 0; i < NS; i++) { const h = decideHold(q, 0, q.classicHold(0)); if (h.outcome !== 'win') { if (h.act === 'allSpin') bad++; continue; } w++; const is7 = h.target!.kind === 'seven'; if (is7) s7++; if (is7 !== (h.act === 'allSpin')) bad++; } return { p: s7 / w, bad }; };
   const res = [0, 5, 8.9, 9, 9.5, 10].map(seven), want = [0, 0, 0, 0.03, 0.045, 0.06];
   ok(`7の割合（当選のうち）徳0/5/8.9/9/9.5/10 = ${res.map((x) => (x.p * 100).toFixed(1) + '%').join('/')}（期待 0/0/0/3/4.5/6%）。全回転は7だけ、7は必ず全回転`, res.every((x, i) => x.bad === 0 && (want[i] === 0 ? x.p === 0 : Math.abs(x.p - want[i]) < 0.012)) && sevenRate(9.5) === 0.045, res);
   q.teams[0].toku = 10; const syms = q.slotSyms(0), i7 = 1 + syms.findIndex((x: any) => x.kind === 'seven'); let miss7 = 0, win7 = 0;
   for (let i = 0; i < 5000; i++) { q.startSpin(0); const h = q.teams[0].slot.cur; if (h.outcome !== 'win' && h.reels.includes(i7)) miss7++; } q.startSpin(0, 'win', 'allSpin'); const c = q.teams[0].slot.cur; if (c.target.kind === 'seven' && c.reels.every((v: number) => v === i7)) win7++;
   ok(`7の出目: 当たり（全回転）だけ777、外れ・リーチの出目に7は出ない（絵柄${syms.length}つ）`, miss7 === 0 && win7 === 1 && syms.length === 9, { miss7 });
-  // 効果: プレイヤー全員（反省中は復帰後）。パワーアップしていない人は tier、している人は今+1+tier（上限）、効果時間は最初から。アシストは対象外
+  // 効果: プレイヤー全員（反省中は復帰後）。パワーアップしていない人は tier（Lv2＋通った数）、している人は今+tier＝今+1+通った数（上限）、効果時間は最初から。アシストは対象外（slot5）
   const u = mk('sayo'); const ps = u.r.slotPlayers(0); const [a, b, c2, d] = ps; for (const p of ps) Object.assign(p, { alive: true });
   u.r.giveUlt(b, 1); u.r.giveUlt(c2, 3); Object.assign(d, { alive: false }); const as = u.r.summonAssist(0, 1, 'ritsu'); u.r.now += 10;
-  u.r.payout(0, { kind: 'seven' }, 0);
-  ok('7: 全員レベルアップ（なし→レベル1、レベル2→3、レベル4のまま、反省中は復帰後にレベル1）、効果時間は最初から、アシストは変わらない',
-    a.ult?.tier === 0 && b.ult.tier === 2 && c2.ult.tier === 3 && d.ult?.pending && d.ult.tier === 0 && Math.abs(b.ult.until - u.r.now - C.ULT_DURATION) < 1e-9 && as.tier === 1, ps.map((p: any) => p.ult));
+  u.r.payout(0, { kind: 'seven' }, 1);
+  ok('7: 全員レベルアップ（なし→レベル2、レベル2→3、MAXのまま、反省中は復帰後にレベル2）、効果時間は最初から、アシストは変わらない',
+    a.ult?.tier === 1 && b.ult.tier === 2 && c2.ult.tier === 3 && d.ult?.pending && d.ult.tier === 1 && Math.abs(b.ult.until - u.r.now - C.ULT_DURATION) < 1e-9 && as.tier === 1, ps.map((p: any) => p.ult));
   u.r.payout(0, { kind: 'seven' }, 2);
-  ok('7のあとのチャンスアップは全員さらに+1ずつ（2回当たり: レベル1→4）', a.ult.tier === 3 && b.ult.tier === 3);
+  ok('7のチャンスアップは全員さらに+1ずつ（1回通った: なし→Lv3、Lv3→MAX）', a.ult.tier === 3 && b.ult.tier === 3);
   // 先バレ: 7 の保留は全員に saki.win
-  let n7 = 0, sk = 0; for (let i = 0; i < 4000; i++) { const h = q.classicHold(0, 'win', 'allSpin'); n7++; sk += h.saki.length; }
-  ok(`7の保留の先バレは全員に（1人あたり ${(sk / n7 / 4 * 100).toFixed(1)}%、期待 ${C.SLOT.saki.win * 100}%）`, Math.abs(sk / n7 / 4 - C.SLOT.saki.win) < 0.02);
   // 1試合（MATCH_TIME 秒）あたりの7の出現回数: 徳を固定して回す
   const per = (toku: number, M = 400) => { const z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; Object.defineProperty(z, 'clients', { value: [] }); z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay(); z.teams[1].slot.start = 1e9;
     let n = 0; z.addToku = () => {}; z.payout = (_t: number, g: any) => { if (g.kind === 'seven') n++; };
-    for (let m = 0; m < M; m++) { z.teams[0].toku = toku; z.teams[0].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => z.classicHold(0)); z.startSpin(0); const end = z.now + C.MATCH_TIME; while (z.now < end) { z.now += 0.1; z.updateSlots(); } }
+    for (let m = 0; m < M; m++) { z.teams[0].toku = toku; z.teams[0].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => z.classicHold(0, false)); z.startSpin(0); const end = z.now + C.MATCH_TIME; while (z.now < end) { z.now += 0.1; z.updateSlots(); } }
     return n / M; };
   const pm = [9, 10].map((t) => per(t));
   ok(`7の出現回数（1試合${C.MATCH_TIME}秒、徳固定、各400試合）: 徳9 ${pm[0].toFixed(2)}回・徳10 ${pm[1].toFixed(2)}回`, pm[0] > 0 && pm[0] < pm[1] && pm[1] < 1.5, pm);
 }
 {
-  // 先バレ: 自分がパワーアップの対象で当たる保留だけ本人に。信頼度は徳5・4人で40%（徳が上がると上がる）
+  // 先バレ（slot5）: 補充1回あたり saki.rate（虹・試合開始時の保留には付かない）。最終抽選の当選率は max(色の率, saki.rel)、当たりの対象はアシストか7
   const N = 400000, q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; Object.defineProperty(q, 'clients', { value: [] });
   q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay();
-  const me = q.slotPlayers(0)[0].id;
-  const rel = (toku: number) => { q.teams[0].toku = toku; let n = 0, hit = 0; for (let i = 0; i < N; i++) { const h = q.classicHold(0); if (h.saki.includes(me)) { n++; if (h.outcome === 'win' && h.target.kind === 'ult' && h.target.id === me) hit++; } } return { n, r: hit / n }; };
-  const res = [0, 5, 10].map(rel);
-  const rep = [0, 5, 10].map((t, i) => `徳${t}: ${(res[i].r * 100).toFixed(1)}%（${res[i].n}回）`);
-  ok(`先バレの信頼度（自分の絵柄の当たり、各${N}保留、${q.slotPlayers(0).length}人）: ${rep.join(' / ')}`, Math.abs(res[1].r - 0.4) < 0.04 && res[0].r < res[1].r && res[1].r < res[2].r);
+  const S = C.SLOT.saki, last = C.SLOT_MODERN.colors.length - 1;
+  const rel = (toku: number) => { q.teams[0].toku = toku; let n = 0, hit = 0, rb = 0, tgt = 0, want = 0; for (let i = 0; i < N; i++) { const h = q.classicHold(0); if (!h.saki) continue; n++; if (h.color === last) rb++; want += Math.max(colorRate(h.color, toku), S.rel); decideHold(q, 0, h); if (h.outcome === 'win') { hit++; if (h.target.kind === 'ult') tgt++; } } return { n: n / N, r: hit / n, want: want / n, rb, tgt }; };
+  const res = [0, 5, 10].map(rel), st = Array.from({ length: 4000 }, () => q.classicHold(0, false)).filter((h: any) => h.saki).length;
+  const rep = [0, 5, 10].map((t, i) => `徳${t}: 付く${(res[i].n * 100).toFixed(2)}%・当選${(res[i].r * 100).toFixed(1)}%（期待${(res[i].want * 100).toFixed(1)}%）`);
+  ok(`先バレ（各${N}補充）: ${rep.join(' / ')}。虹・開始時の保留には付かない、当たりの対象はアシストか7`, res.every((x) => Math.abs(x.n - S.rate) < 0.0012 && Math.abs(x.r - x.want) < 0.03 && x.rb === 0 && x.tgt === 0) && st === 0, res);
 }
 
 classic(false);
@@ -924,7 +949,7 @@ console.log('--- アシスト3人（技の発動条件・効果・予告と回�
   const setup = (char: string, tier = 1) => { const z = mk('sayo', 'metan'); const a = z.r.summonAssist(0, tier, char); Object.assign(a, { x: 1552, y: 900, skillReadyAt: 0 }); Object.assign(z.A, { x: 3000, y: 300 }); z.B.hp = 9999; return { ...z, a }; };
   const run = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updateAssists(); z.r.updateWarns(); } };
   const U = C.ASSIST.units;
-  ok(`共通: HPはプレイヤーの${C.ASSIST.hp}倍、移動は${C.ASSIST.speed}倍、強さはHPに掛かる`, (() => { const z = setup('kurono', 3); return z.r.maxHp(z.a) === C.PLAYER_HP * C.ASSIST.hp * C.ASSIST_HP_MULT[3] && z.r.speedOf(z.a) === C.PLAYER_SPEED * C.ASSIST.speed; })());
+  ok(`共通: HPはプレイヤーの${C.ASSIST.hp}倍、移動は${C.ASSIST.speed}倍、強さはHPに掛かる`, (() => { const z = setup('kurono', 3); return z.r.maxHp(z.a) === C.PLAYER_HP * C.ASSIST.hp * C.ASSIST_HP_MULT[3] && Math.abs(z.r.speedOf(z.a) - C.PLAYER_SPEED * C.ASSIST.speed * C.MOVE_SCALE) < 1e-9; })()); // role1: 全体の移動×0.95
   // 玄野武宏
   let z = setup('kurono'); Object.assign(z.B, { x: 1552 + U.kurono.sense + 20, y: 900 }); run(z, 0.05);
   ok(`玄野武宏: 周囲${U.kurono.sense}pxに敵がいなければ発動しない`, z.r.warns.length === 0);
@@ -953,12 +978,12 @@ console.log('--- アシスト3人（技の発動条件・効果・予告と回�
   const R = U.ritsu, base = (ch: string, tier = 1) => { const q = setup(ch, tier); return { hp: q.r.maxHp(q.a), sp: q.r.speedOf(q.a) }; };
   const rt = base('ritsu', 2), others = ['kurono', 'shirakami', 'aoyama'].map((c) => base(c, 2));
   ok(`波音リツ: HPは他のアシストの${R.hpMult}倍、移動は${R.speedMult}倍（他のアシストは HP ${C.PLAYER_HP}×${C.ASSIST.hp}×強さ・移動 ${C.PLAYER_SPEED}×${C.ASSIST.speed} のまま）`,
-    others.every((o) => o.hp === C.PLAYER_HP * C.ASSIST.hp * C.ASSIST_HP_MULT[2] && o.sp === C.PLAYER_SPEED * C.ASSIST.speed) && rt.hp === others[0].hp * R.hpMult && rt.sp === others[0].sp * R.speedMult, { rt, others });
+    others.every((o) => o.hp === C.PLAYER_HP * C.ASSIST.hp * C.ASSIST_HP_MULT[2] && Math.abs(o.sp - C.PLAYER_SPEED * C.ASSIST.speed * C.MOVE_SCALE) < 1e-9) && rt.hp === others[0].hp * R.hpMult && Math.abs(rt.sp - others[0].sp * R.speedMult) < 1e-9, { rt, others });
   z = setup('ritsu'); Object.assign(z.B, { x: 1552 + R.sense + 20, y: 900 }); run(z, 0.05);
   ok(`波音リツ: 周囲${R.sense}pxに敵がいなければ吹雪を出さない`, z.r.warns.length === 0);
   z = setup('ritsu'); Object.assign(z.B, { x: 1552 + 100, y: 900 }); Object.assign(z.r.bosses[1], { x: 1552, y: 900 - 110 }); run(z, 0.05); const wr = z.r.warns[0], bossAt = { ...z.r.bosses[1] };
   run(z, R.warn - 0.15); const bHp = z.B.hp, bx = z.B.x; z.r.fx = []; run(z, 0.15);
-  const rdmg = Math.round(R.dmg * C.POWER_MULT[1] * C.DAMAGE_MULT * (1 - C.DEFENSE_CUT));
+  const rdmg = Math.round(R.dmg * C.POWER_MULT[1] * C.DAMAGE_MULT); // role1: ディフェンスの軽減なし
   ok(`波音リツ: 敵がいると自分中心・半径${R.r}の予告を${R.warn}秒出してから吹雪（${R.dmg}×強さ、外向きに${R.push}pxはじく。はじく距離は強さを掛けない）。大将ははじかれない`,
     !!wr && wr.r === R.r && wr.follow === z.a.id && bHp === 9999 && 9999 - z.B.hp === rdmg && Math.abs(z.B.x - bx - R.push) < 1e-6 && z.r.bosses[1].x === bossAt.x && z.r.bosses[1].y === bossAt.y && z.r.bosses[1].hp < C.BOSS_HP && z.r.fx.some((f: any) => f.color === 'snow'), { dmg: 9999 - z.B.hp, rdmg, push: z.B.x - bx });
   // 重い: めたんのドリル・WhiteCUL の吹雪ではじかれない。ドリルは逆にめたんをはじき、ダメージは入る
@@ -967,7 +992,7 @@ console.log('--- アシスト3人（技の発動条件・効果・予告と回�
   for (let i = 0; i < Math.round(CHARS.metan.skill.dur / 0.05); i++) { dr.q.r.now += 0.05; dr.q.r.updatePlayers(0.05); mx.push(dr.q.A.x); }
   const bounces = mx.filter((x, i) => x < (i ? mx[i - 1] : mx0) - 1).length;
   ok(`波音リツ: めたんのドリルではじかれず（ダメージは入る）、めたんが離れる向きへ${CHARS.metan.skill.push}pxはじかれる（再ヒット間隔ごと）`, dr.a.x === dr.ax && dr.a.hp < dr.hp0 && Math.abs(mx[0] - (mx0 - CHARS.metan.skill.push)) < 1e-6 && bounces >= 1, { ritsu: dr.a.x - dr.ax, metan: mx.slice(0, 3).map((x) => x - mx0), bounces });
-  const bl = heavy('whitecul'); bl.q.r.skill('a');
+  const bl = heavy('whitecul'); bl.q.r.skill('a'); blz(bl.q.r);
   ok('波音リツ: WhiteCUL の吹雪でダメージは入るが、はじかれない（WhiteCUL も弾き返されない）', bl.a.x === bl.ax && bl.a.hp < bl.hp0 && bl.q.A.x === 1552);
   const dr2 = mk('metan', 'sayo'); dr2.r.skill('a'); dr2.r.updatePlayers(0.05);
   ok('重くない相手には今までどおりドリルではじく', dr2.B.x > 1592 && dr2.A.x === 1552);
@@ -1009,7 +1034,7 @@ console.log('--- アルの突撃（タメ・方向・壁とバリケードの破
   ok(`マップ外周の壁は壊さず、正面からぶつかっても突撃は${AR.dur}秒続く（壁の手前で止まる）`, z.r.broken.length === 0 && mid && !z.r.stat(z.A, 'rush') && z.A.y >= 3 * T && clear(z.r, z.A), { y: z.A.y });
   // 触れた敵に大ダメージ、同じ相手には1回だけ
   z = aru(1400, 900, 1, 0, 'metan'); Object.assign(z.B, { x: 1500, y: 900, hp: 9999 }); delete z.B.st.rush; z.r.skill('a'); step(z, AR.windup + 1.0);
-  ok(`触れた敵に${AR.dmg}（×全体の倍率・被ダメ軽減）を1回だけ`, 9999 - z.B.hp === Math.round(AR.dmg * C.DAMAGE_MULT * 0.8), { dmg: 9999 - z.B.hp });
+  ok(`触れた敵に${AR.dmg}（×全体の倍率）を1回だけ`, 9999 - z.B.hp === Math.round(AR.dmg * C.DAMAGE_MULT), /* role1: めたんの軽減なし */ { dmg: 9999 - z.B.hp });
   z = aru(1400, 900, 1, 0); Object.assign(z.r.bosses[1], { x: 1520, y: 900 }); z.r.skill('a'); step(z, AR.windup + 1.0);
   ok('敵大将にも当たる（大将はひるまない）', C.BOSS_HP - z.r.bosses[1].hp === AR.dmg * C.DAMAGE_MULT);
   z = aru(1400, 900, 1, 0); z.r.spawnCourier(); Object.assign(z.r.couriers[0], { x: 1500, y: 900 }); z.r.skill('a'); step(z, AR.windup + 0.6);
@@ -1054,13 +1079,13 @@ console.log('--- アシストの同時1体と強化・アシスト同士の優�
   const r: any = new (GameRoom as any)(); r.setSimulationInterval = () => {}; r.lock = () => {}; const sent: any[] = [];
   Object.defineProperty(r, 'clients', { value: ['x', 'y'].map((id) => ({ sessionId: id, send: (t: string, m: any) => sent.push([id, t, m]) })) });
   r.onCreate(); r.addPlayer('a', 0, false); r.startMatch(); r.beginPlay();
-  const a = r.summonAssist(0, 1); a.hp = 10; const b = r.summonAssist(0, 2);
+  const a = r.summonAssist(0, 1); a.hp = 10; const m1 = r.maxHp(a), b = r.summonAssist(0, 2), m2 = r.maxHp(a);
   const up = sent.filter(([, t]) => t === 'assistUp');
-  ok(`各陣営、同時に出ているアシストは${C.ASSIST.max}体まで。超える召喚は今のアシストの強化（強さ+1、HPは新しい最大値まで回復、両陣営に通知）`, b === a && [...r.players.values()].filter((p: any) => p.assist && p.team === 0).length === 1 && a.tier === 2 && a.hp === r.maxHp(a) && up.length === 2 && up.every(([, , m]) => m.tier === 2 && m.char === a.char && m.team === 0));
-  r.summonAssist(0, 1); r.summonAssist(0, 1);
-  ok('強化の上限はバランスブレーカー', a.tier === C.ASSIST_TAGS.length - 1);
+  ok(`各陣営、同時に出ているアシストは${C.ASSIST.max}体まで。超える召喚は今のアシストへ: 上のレベルならそのレベルに上げ、最大HPの増えた分を回復（両陣営に通知。slot5）`, b === a && [...r.players.values()].filter((p: any) => p.assist && p.team === 0).length === 1 && a.tier === 2 && Math.abs(a.hp - (10 + m2 - m1)) < 1e-9 && up.length === 2 && up.every(([, , m]) => m.tier === 2 && m.char === a.char && m.team === 0));
+  a.hp = 10; r.summonAssist(0, 2); const h1 = a.hp; r.summonAssist(0, 1);
+  ok(`同じ・下のレベルの召喚はレベルが上がらず、最大HPの${C.SLOT.assistHeal * 100}%回復だけ（通知なし）`, a.tier === 2 && Math.abs(h1 - (10 + m2 * C.SLOT.assistHeal)) < 1e-9 && Math.abs(a.hp - (10 + 2 * m2 * C.SLOT.assistHeal)) < 1e-9 && sent.filter(([, t]) => t === 'assistUp').length === 2);
   r.items.push({ id: 900, kind: 'box_assist', team: -1, x: 0, y: 0 }); const hp0 = (a.hp = 5); r.takeItem(r.players.get('a'), r.items[r.items.length - 1]);
-  ok('アシスト箱でも強化（上限のままHP回復）', a.tier === 3 && a.hp > hp0 && [...r.players.values()].filter((p: any) => p.assist).length === 1);
+  ok('アシスト箱（Lv1・Lv2）: 出ているアシスト（Lv3）は上がらず HP 回復だけ', a.tier === 2 && Math.abs(a.hp - (hp0 + m2 * C.SLOT.assistHeal)) < 1e-9 && [...r.players.values()].filter((p: any) => p.assist).length === 1);
   r.damagePlayer(a, 1e9, null); const c = r.summonAssist(0, 1);
   ok('アシストが倒れたら、次の召喚は新しく出る', c !== a && c.tier === 1);
   // アシスト同士: 互いを最優先
@@ -1079,10 +1104,10 @@ classic(true);
 console.log('--- スロットの罰の出目');
 {
   const N = 10000, { r } = mk('sayo');
-  const cnt = (toku: number) => { r.teams[0].toku = toku; let pen = 0, win = 0, bad = 0; for (let i = 0; i < N; i++) { r.startSpin(0); const q = r.teams[0].slot; if (q.pen) pen++; if (q.win) win++; if (q.pen !== q.reels.every((v: number) => v === -1)) bad++; if (q.pen && q.win) bad++; } return { pen: pen / N, win: win / N, bad }; };
+  const cnt = (toku: number) => { r.teams[0].toku = toku; let pen = 0, win = 0, bad = 0; for (let i = 0; i < N; i++) { Object.assign(r.teams[0].slot.holds[0], { color: 0, saki: false }); r.startSpin(0); const q = r.teams[0].slot; if (q.pen) pen++; if (q.win) win++; if (q.pen !== q.reels.every((v: number) => v === -1)) bad++; if (q.pen && q.win) bad++; } return { pen: pen / N, win: win / N, bad }; };
   const res = [0, 2.5, 5].map(cnt), want = [0.2, 0.1, 0];
   ok(`罰の出る確率 徳0/2.5/5 = ${res.map((x) => (x.pen * 100).toFixed(1) + '%').join('/')}（期待 20/10/0%。各1万回）。当たり・罰・外れは1回のくじで、罰は ×××`, res.every((x, i) => Math.abs(x.pen - want[i]) < 3 * Math.sqrt((want[i] * (1 - want[i])) / N) + 0.002 && x.bad === 0));
-  ok(`当たりの確率は罰と別に徳で決まる（徳0で1%×${C.SLOT.rateMult}のまま）`, Math.abs(res[0].win - 0.01 * C.SLOT.rateMult) < 0.004, res[0].win);
+  ok(`当たりの確率は罰と別に徳で決まる（白の保留・徳0で1%×${C.SLOT.rateMult}のまま）`, Math.abs(res[0].win - 0.01 * C.SLOT.rateMult) < 0.004, res[0].win);
   // 効果: 生存者全員（アシストを除く）。徳は変わらない。両陣営に通知
   const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; const sent: any[] = [];
   Object.defineProperty(q, 'clients', { value: ['x', 'y'].map((id) => ({ sessionId: id, send: (t: string, m: any) => sent.push([id, t, m]) })) });
@@ -1129,7 +1154,7 @@ console.log('--- 開始前のスロット・結果画面の技');
   Object.assign(z.A, { x: 200, y: 400, face: Math.PI / 2, skillReadyAt: 0 }); const toku = z.r.teams[0].toku; z.r.fx = []; z.r.skill('a'); z.r.skillUp('a'); const fist = ents(z.r, 'fist').length;
   for (let i = 0; i < 40; i++) z.r.tick(0.05, false);
   ok('結果画面: 技を使える（拳は出て飛ぶ）が、壁は壊れず徳も変わらない', z.A.skillReadyAt > 0 && fist === 1 && z.r.broken.length === 0 && z.r.teams[0].toku === toku);
-  const w = mk('whitecul', 'metan'); w.r.endMatch(2); const room = w.r.cageOf(w.A); Object.assign(w.B, { x: w.A.x + 30, y: w.A.y }); w.A.face = 0; w.A.skillReadyAt = 0; const hb = w.B.hp; w.r.skill('a');
+  const w = mk('whitecul', 'metan'); w.r.endMatch(2); const room = w.r.cageOf(w.A); Object.assign(w.B, { x: w.A.x + 30, y: w.A.y }); w.A.face = 0; w.A.skillReadyAt = 0; const hb = w.B.hp; w.r.skill('a'); blz(w.r);
   ok('結果画面: 技が当たってもダメージはない', w.B.hp === hb && w.r.fx.some((f: any) => f.kind === 'rect'));
   const m = mk('mochiko', 'metan'); m.r.endMatch(2); m.A.skillReadyAt = 0; m.r.skill('a'); const f0 = ents(m.r, 'funnel').map((f: any) => f.x + f.y).join(); m.A.x += 60; for (let i = 0; i < 10; i++) m.r.tick(0.05, false); // 持ち主が動くと付いていく
   ok('結果画面: ファンネルなどの物も出て動く', ents(m.r, 'funnel').length === CHARS.mochiko.skill.n && ents(m.r, 'funnel').map((f: any) => f.x + f.y).join() !== f0);
@@ -1296,7 +1321,7 @@ console.log('--- 花丸（パッシブの押し込み・花丸パンチ）');
   Object.assign(f.A, { x: 1400, y: 900, face: 0 }); f.A.tgt = null; Object.assign(f.B, { x: 1460, y: 900, hp: 9999 }); Object.assign(Cc, { x: 1540, y: 905, hp: 9999, alive: true, char: 'metan' });
   f.r.skill('a'); f.r.skillUp('a'); const ct = f.A.skillReadyAt - f.r.now;
   const xs: number[] = []; for (let i = 0; i < 8; i++) { upd(f.r, 'fist', 0.05); if (ents(f.r, 'fist')[0]) xs.push(+(ents(f.r, 'fist')[0].x).toFixed(1)); }
-  const one = Math.round(H.dmg * H.lv[0].dmg * C.DAMAGE_MULT * 0.8 * C.FIGHTER.atk); // 0.8: めたん（ディフェンス）、FIGHTER.atk: 味方なし・敵2人（role2）
+  const one = Math.round(H.dmg * H.lv[0].dmg * C.DAMAGE_MULT); // role1: ロールの倍率なし
   ok(`花丸パンチ: 前方へ直進（毎秒${H.speed}px）、CT${H.ct}秒`, xs.every((x, i) => !i || Math.abs(x - xs[i - 1] - H.speed * 0.05) < 1e-6) && Math.abs(ents(f.r, 'fist')[0].y - 900) < 1e-9 && ct === H.ct, xs);
   ok(`花丸パンチ: キャラを貫通し、同じキャラには1回だけ当たる（${H.dmg}×レベル1の${H.lv[0].dmg}×全体の倍率）`, 9999 - f.B.hp === one && 9999 - Cc.hp === one, { b: 9999 - f.B.hp, c: 9999 - Cc.hp });
   fly(f.r);
@@ -1366,7 +1391,7 @@ console.log('--- 花丸（パッシブの押し込み・花丸パンチ）');
   };
   const L = H.lv, res = [0, L[1].t - 0.1, L[1].t, L[2].t - 0.1, L[2].t, L[2].t + 30].map((c) => shot(c)), want = [0, 0, 1, 1, 2, 2].map((k) => L[k]);
   ok(`チャージ: CT 明けから0／${L[1].t}秒／${L[2].t}秒で3段階、max 以降は変わらない（半径・威力・弾速 = 基本 ×${L.map((l: any) => `${l.size}・${l.dmg}・${l.speed}`).join(' / ')}）。CT${H.ct}秒`,
-    res.every((q, i) => Math.abs(q.r - H.r * want[i].size) < 1e-9 && Math.abs(q.v - H.speed * want[i].speed) < 1e-6 && q.dmg === Math.round(H.dmg * want[i].dmg * C.DAMAGE_MULT * (1 - C.DEFENSE_CUT)) && Math.abs(q.ct - H.ct) < 1e-9), res.map((q) => ({ r: q.r, v: q.v, dmg: q.dmg })));
+    res.every((q, i) => Math.abs(q.r - H.r * want[i].size) < 1e-9 && Math.abs(q.v - H.speed * want[i].speed) < 1e-6 && q.dmg === Math.round(H.dmg * want[i].dmg * C.DAMAGE_MULT) && Math.abs(q.ct - H.ct) < 1e-9), res.map((q) => ({ r: q.r, v: q.v, dmg: q.dmg })));
   ok(`火力は全レベル一律×0.8（${L.map((l: any) => l.dmg).join('・')}）`, JSON.stringify(L.map((l: any) => l.dmg)) === JSON.stringify([0.8, 1.2, 1.76]));
   ok(`溜め: レベル1はすぐ、レベル2は${L[1].wind}秒、レベル3は${L[2].wind}秒の溜めの後に発射。溜め中は移動不可`, res.every((q, i) => Math.abs(q.at - want[i].wind) < 0.026 && q.wind === want[i].wind > 0 && !q.moved), res.map((q) => ({ at: +q.at.toFixed(3), moved: q.moved })));
   ok('チャージは技を使える間だけ頭上に表示（状態 fistCharge、t=チャージ秒）。発射で消える（CT 中は出さない）', Math.abs(res[2].view.t - L[1].t) < 0.051 && res.every((q) => !q.charging));
@@ -1444,16 +1469,16 @@ console.log('--- 冥鳴ひまり（死神の鎌: 透明化・鎌・跳ぶ）');
   // 鎌: 通常キャラは倒れ、ひまりは攻撃の向きへ5キャラ分跳ぶ
   const s = mk('himari', 'sayo'); s.A.face = 0; s.A.tgt = null; s.r.skill('a'); const x0 = s.A.x; s.r.attack('a'); const cloak = !!s.r.stat(s.A, 'cloak'); tick(s, 1);
   ok(`鎌: 当たった通常キャラは倒れ、ひまりは${H.jump}px（5キャラ分）跳ぶ。透明化は解ける`, !s.B.alive && Math.abs(s.A.x - x0 - H.jump) < 1 && !cloak && !s.A.st.leap, { moved: s.A.x - x0 });
-  // 基礎ダメージ160: ディフェンス（めたん・もち子）だけ残りHP約2で耐え、ほかのプレイヤーは一撃
+  // 基礎ダメージ160: ほかのプレイヤーは一撃（role1 でディフェンスの軽減が無くなり、めたん・もち子も一撃）
   const left = Object.fromEntries(PICKABLE.filter((c) => c !== 'himari').map((c) => { const q = mk('himari', c); q.A.face = 0; q.A.tgt = null; q.B.hp = q.r.maxHp(q.B); q.r.skill('a'); q.r.attack('a'); return [c, q.B.alive ? q.B.hp : 0]; }));
-  ok(`鎌の基礎ダメージ${H.dmg}（全体の倍率込み${H.dmg * C.DAMAGE_MULT}）: めたん・もち子は残りHP約2で耐え、ほかは一撃`, H.dmg === 160 && left.metan === 2 && left.mochiko === 2 && Object.entries(left).every(([c, hp]) => c === 'metan' || c === 'mochiko' || hp === 0), left);
+  ok(`鎌の基礎ダメージ${H.dmg}（全体の倍率込み${H.dmg * C.DAMAGE_MULT}）: 全員一撃（role1）`, H.dmg === 160 && Object.values(left).every((hp) => hp === 0), left);
   const j = mk('himari', 'metan'); j.A.face = 0; j.A.tgt = null; j.r.skill('a'); j.r.attack('a'); const sp = j.r.speedOf(j.A); const jx = j.A.x; tick(j, 0.05);
   ok(`跳ぶ速さは通常移動の${H.jumpSpeed}倍、跳ぶ間は動けない`, Math.abs(j.A.x - jx - sp * H.jumpSpeed * 0.05) < 1e-6 && j.r.effect(j.A, 'lock'));
   const w = mk('himari', 'metan'); Object.assign(w.A, { x: 400, y: 150, face: 0 }); Object.assign(w.B, { x: 420, y: 150 }); w.A.tgt = null; w.r.skill('a'); w.r.attack('a'); tick(w, 1);
   ok('跳ぶのは壁で止まる（study の東壁）', w.A.x < 27 * T && clear(w.r, w.A), { x: w.A.x });
   // 大将には旧めたんのドリル相当（同じ基本値30。全体の倍率・ロール倍率は他の攻撃と同じく掛かる）。めたんの技はドリル出しっぱなしに変わったが、ひまりの値は変えない
   const b = mk('himari'); Object.assign(b.r.bosses[1], { x: 1592, y: 900 }); b.A.face = 0; b.A.tgt = null; b.r.skill('a'); b.r.attack('a');
-  ok(`鎌の大将へのダメージは旧ドリルと同じ基本値（${H.bossDmg}。ひまり ${C.BOSS_HP - b.r.bosses[1].hp}＝${H.bossDmg}×全体の倍率×attacker の${C.ATTACKER_BOSS_MULT}倍）`, H.bossDmg === 30 && Math.abs((C.BOSS_HP - b.r.bosses[1].hp) - 30 * C.DAMAGE_MULT * C.ATTACKER_BOSS_MULT) < 1e-9);
+  ok(`鎌の大将へのダメージは旧ドリルと同じ基本値（${H.bossDmg}。ひまり ${C.BOSS_HP - b.r.bosses[1].hp}＝${H.bossDmg}×全体の倍率。role1 で大将×2なし）`, H.bossDmg === 30 && Math.abs((C.BOSS_HP - b.r.bosses[1].hp) - 30 * C.DAMAGE_MULT) < 1e-9);
   // 透明化していないときの Space は通常の近接攻撃
   const n = mk('himari', 'metan'); n.A.face = 0; n.A.tgt = null; n.r.attack('a');
   ok('透明化していないときは通常攻撃（鎌ではない）', n.B.alive && n.B.hp < n.r.maxHp(n.B) && !n.A.st.leap);
@@ -1516,82 +1541,74 @@ console.log('--- 東北きりたん（全弾斉射）');
   ok('Bot: ロックして発射する', fired);
 }
 
-console.log('--- 猫使ビィ（オーバードライブ。tune9b で分身4体に作り直し）');
+console.log('--- 猫使ビィ（オーバードライブ。bii5 で分身1体・走り続ける・接触に作り直し）');
 {
-  const B = CHARS.bii.skill, STOP = B.spawn + B.move, HIT = STOP + B.stop, END = HIT + B.still;
-  const run = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateEnts(0.05); } };
+  const B = CHARS.bii.skill, EYE = visionRadius('bii');
+  const ref = (c: string) => { const z = mk('bii', c); z.B.hp = 9999; z.r.hitThing(z.A, { k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }, B.dmg); return 9999 - z.B.hp; }; // 本人が同じ相手へ dmg を当てた時の被ダメ（ロールの軽減込み）
+  const run = (z: any, sec: number, each?: () => void) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateEnts(0.05); each?.(); } };
   const cl = (z: any) => ents(z.r, 'biiClone');
-  const aura = (z: any) => { const at: number[][] = [], t0 = z.r.now, fx0 = z.r.addFx.bind(z.r); z.r.addFx = (...a: any[]) => { if (a[1] === 'aura') at.push([+(z.r.now - t0).toFixed(2), Math.round(a[0].x - 1552), Math.round(a[0].y - 900)]); return (fx0 as any)(...a); }; return at; };
-  const ALL = STOP * (B.n - 1) + END + 0.1;
-  // 時間の流れ: 分身は発生→前進（step px）→停止（次の分身がその場所に出る）→攻撃→静止→消滅。1体目は本人から矢印の向きへ ahead px（bii3）。ビィ本人は動かず、縛られない
-  const EYE = eyeRadius('bii', null, false, false); // ビィ本人の視界の半径
-  const s0 = mk('bii', 'sayo'); Object.assign(s0.B, { x: 1552 + EYE - 5, y: 900, hp: 9999 }); s0.A.skillA = 0; const sp0 = s0.r.speedOf(s0.A); s0.r.skill('a');
-  const seen: { t: number; n: number }[] = [], ends: number[] = [];
-  for (let i = 0; i < Math.round((STOP * (B.n - 1) + END) / 0.05) + 2; i++) { run(s0, 0.05); seen.push({ t: +(i * 0.05 + 0.05).toFixed(2), n: cl(s0).length }); for (const e of cl(s0)) ends[e.i] = Math.round(e.x - 1552); }
-  const at = (t: number) => seen.find((x) => Math.abs(x.t - t) < 1e-6)!;
-  ok(`1体目は本人から${B.ahead}px先に出て、分身は${STOP}秒ごとに前の分身の止まった所へ出て、敵へ1体${B.step}px進む（2体目の攻撃が当たると3体目はそこで止まり、4体目は進まない）。最後の分身は${(STOP * (B.n - 1) + END).toFixed(2)}秒で消える`, ends[0] === B.ahead + B.step && ends[1] === B.ahead + 2 * B.step && ends[2] > ends[1] && ends[2] < ends[1] + B.step && ends[3] === ends[2] && Math.max(...seen.map((x) => x.n)) <= 3 && seen[seen.length - 1].n === 0 && at(+(STOP * (B.n - 1) + END - 0.1).toFixed(2)).n === 1, { ends, n: seen.map((x) => x.n).join('') });
-  s0.A.cooldownUntil = 0; s0.r.attack('a', 0);
-  ok('ビィ本人はその場（技で動かない・足の速さは変わらない・通常攻撃もできる）', s0.A.x === 1552 && s0.r.speedOf(s0.A) === sp0 && s0.A.cooldownUntil > s0.r.now);
-  // 1体目の出る所（bii3）: 本人の足元から矢印の向きへ ahead px。矢印の向きは真下でも、狙う敵が居なければその場
-  const f0 = mk('bii'); f0.r.skill('a', Math.PI / 2); const c1 = cl(f0)[0];
-  ok(`1体目は本人から矢印の向きへ${B.ahead}pxの所に出る`, Math.abs(c1.x - 1552) < 1e-9 && Math.abs(c1.y - (900 + B.ahead)) < 1e-9, { x: c1.x, y: c1.y });
-  // 敵が居ない: 前進せずその場で攻撃（4体とも1体目の所）
-  const nz = mk('bii'); nz.A.skillA = 0; const na = aura(nz); nz.r.skill('a'); run(nz, ALL);
-  ok(`敵が居なければ分身は前進せず、その場で攻撃する（4体とも${B.ahead}pxの所）: ${JSON.stringify(na)}`, na.length === B.n && na.every((x) => x[1] === B.ahead && x[2] === na[0][2]) && na.map((x) => x[0]).join(',') === '0.5,0.85,1.2,1.55', na);
-  // 壁の手前に出る（壁を貫通しない）
-  const wz = mk('bii'); wz.A.skillA = 0; wz.r.walls = [...wz.r.walls, { x: 1552 + 30, y: 850, w: 20, h: 100 }]; wz.r.skill('a'); const wc = cl(wz)[0];
-  ok(`1体目の出る所までに壁があれば壁の手前に出る（壁の向こうに出ない）`, wc.x < 1552 + 30 - C.PLAYER_RADIUS + 1e-6 && wc.x > 1552 && Math.abs(wc.y - 900) < 1e-9, { x: wc.x - 1552 });
-  // 向き（bii3）: 各分身は出た瞬間の自動照準の敵（の足元）へまっすぐ進む。前進中に敵が動いても向きは変わらない
-  const mv = mk('bii', 'sayo'); Object.assign(mv.B, { x: 1552 + 120, y: 900 + 100, hp: 9999 }); mv.A.skillA = 0; mv.r.skill('a');
-  const born: Record<number, { a: number; want: number; x0: number; y0: number }> = {}; let bent = 0, offLine = 0;
-  const note = () => { for (const e of cl(mv)) { if (!born[e.id]) born[e.id] = { a: e.a, want: Math.atan2(mv.B.y - e.y, mv.B.x - e.x), x0: e.x, y0: e.y }; const b0 = born[e.id]; if (e.a !== b0.a) bent++; if (Math.hypot(e.x - b0.x0, e.y - b0.y0) > 1e-6 && Math.abs(Math.atan2(e.y - b0.y0, e.x - b0.x0) - b0.a) > 1e-6) offLine++; } };
-  note(); for (let i = 0; i < Math.round(ALL / 0.05); i++) { mv.B.y -= 4; run(mv, 0.05); note(); } // 敵は上へ動き続ける
-  const bs0 = Object.values(born);
-  ok(`各分身は出た時の敵へ向き（毎回向き直す）、前進中は向きを変えずまっすぐ進む: ${bs0.map((b) => (b.a * 180 / Math.PI).toFixed(0)).join(',')}°`, bs0.length === B.n && bs0.every((b) => Math.abs(b.a - b.want) < 1e-9) && new Set(bs0.map((b) => b.a.toFixed(3))).size === B.n && bent === 0 && offLine === 0, { bs0, bent, offLine });
-  // 敵が前進の距離より近い時は敵の所で止まる（追い越さない。bii3 12）
-  const nr = mk('bii', 'sayo'); Object.assign(nr.B, { x: 1552 + B.ahead + 30, y: 900, hp: 9999 }); nr.r.skill('a', 0); const nr0 = cl(nr)[0]; run(nr, STOP);
-  ok(`敵が${B.step}pxより近ければ、分身は敵の足元で止まる（追い越さない）`, Math.abs(nr0.x - nr.B.x) < 1e-6 && Math.abs(nr0.y - 900) < 1e-6 && Math.abs(nr0.went - 30) < 1e-6, { x: nr0.x - 1552, went: nr0.went });
-  // 狙うのは陣営の視界に映っている敵だけ（距離の上限なし）。映っていない敵へは向かない
-  const vz = mk('bii', 'sayo'); Object.assign(vz.B, { x: 1552 + EYE - 5, y: 900, hp: 9999 }); vz.A.skillA = 0; vz.r.skill('a'); const vz0 = cl(vz)[0];
-  const hz = mk('bii', 'sayo'); Object.assign(hz.B, { x: 1552 + EYE + 50, y: 900, hp: 9999 }); hz.A.skillA = 0; const hzSeen = hz.r.seenBy(0, { k: 'p', o: hz.B, x: hz.B.x, y: hz.B.y, r: C.PLAYER_RADIUS }); hz.r.skill('a'); const hz0 = cl(hz)[0]; // hz: 敵は本人の視界の外
-  ok(`陣営の視界に映る敵なら${B.step}pxより遠くても狙って進む・映っていない敵は狙わず進まない`, vz0.went === 0 && Math.abs(vz0.a) < 1e-9 && !hzSeen && hz0.went === B.step, { vz: vz0.went, hzSeen, hz: hz0.went });
-  // 分身の視界（bii3）: 半径 step の視界を陣営に足す。分身が消えると見えなくなる
-  const ez = mk('bii', 'sayo'); ez.A.skillA = 0; Object.assign(ez.B, { x: 1552 + 42 + 30, y: 900 + 20, hp: 9999 }); ez.r.skill('a'); Object.assign(ez.A, { x: 1552 - 600 }); // 本人は遠くへ（本人の視界の外）
-  const ezSeen = () => ez.r.seenBy(0, { k: 'p', o: ez.B, x: ez.B.x, y: ez.B.y, r: C.PLAYER_RADIUS }), ezSnap = () => ez.r.visibleTo(0, ez.B.x, ez.B.y, ez.r.seeWalls);
-  const in0 = ezSeen() && ezSnap(); Object.assign(ez.B, { x: 1552 + 42 + B.step + 30 }); const out0 = ezSeen(); Object.assign(ez.B, { x: 1552 + 42 + 30 }); run(ez, ALL); const gone = ezSeen();
-  ok(`分身の周り${B.step}pxの敵はビィの陣営に見える（${B.step}pxの外・分身が消えた後は見えない）`, in0 && !out0 && !gone && cl(ez).length === 0, { in0, out0, gone, n: cl(ez).length, A: [ez.A.x, ez.A.y], B: [ez.B.x, ez.B.y] });
-  // 攻撃: 停止の後に半径 r の敵へ1回
-  const hit = (dx: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + dx, y: 900, hp: 9999 }); z.r.skill('a'); run(z, ALL); return 9999 - z.B.hp; };
-  const one = Math.round(B.dmg * C.DAMAGE_MULT), h0 = hit(500);
-  ok(`分身の攻撃は半径${B.r}・${B.dmg}×全体の倍率を1回。視界の外の敵には当たらない`, h0 === 0, { h0, one });
-  // おとり: HP1。止まる前に攻撃を受けた分身はその場で消えて攻撃しない。次の分身は消えた所から出る（12-04）
-  const dk = mk('bii', 'sayo'); dk.A.skillA = 0; Object.assign(dk.B, { x: 1552 + 60, y: 900 + 150, hp: 9999 }); const dka = aura(dk);
-  dk.r.skill('a'); run(dk, 0.2); const c0 = cl(dk)[0], bx = [Math.round(c0.x - 1552), Math.round(c0.y - 900)];
-  dk.r.hitThing(dk.B, { k: 'e', o: c0, x: c0.x, y: c0.y, r: C.PLAYER_RADIUS }, 1); const nx = cl(dk).map((e: any) => [e.i, Math.round(e.x - 1552), Math.round(e.y - 900)]);
-  run(dk, END + STOP * B.n);
-  ok(`分身は HP1。止まる前に壊されると消えて攻撃せず、次の分身は消えた所（${bx}）から出る`, !cl(dk).includes(c0) && JSON.stringify(nx) === JSON.stringify([[1, ...bx]]) && dka.length === B.n - 1 && cl(dk).length === 0, { bx, nx, dka });
-  // 当たった時（12-04）: 攻撃の時刻は変えない（0.35秒おき）。すぐ次の分身はその場で前進をやめ、そこから出た分身も前進しない。外れたらその時から前進の残りだけ進む
-  const hs = (move?: number) => { const z = mk('bii', 'sayo'); z.A.skillA = 0; Object.assign(z.B, { x: 1552 + 84, y: 900, hp: 9999 }); const at = aura(z);
-    const t0 = z.r.now; z.r.skill('a'); for (let i = 0; i < Math.round(ALL / 0.05); i++) { run(z, 0.05); if (move !== undefined && z.r.now - t0 > move) Object.assign(z.B, { x: 1552 + 84, y: 900 + 240 }); }
-    return { at: at.map((x) => x.slice(0, 2)), dmg: 9999 - z.B.hp }; };
-  const h4 = hs(), times = (r: any) => r.at.map((x: number[]) => x[0]).join(',');
-  ok(`当たると次の分身はその場で止まり、続く分身もそこで攻撃する（時刻は0.35秒おきのまま）: ${JSON.stringify(h4.at)}`, times(h4) === '0.5,0.85,1.2,1.55' && h4.at.every((x: number[]) => x[1] === h4.at[0][1]) && h4.dmg === one * 4, h4);
-  const hm2 = hs(0.6), dy = (r: any) => r.at.map((x: number[]) => x[1]);
-  ok(`当たった後に外れたら、次の分身はその時から前進する: ${JSON.stringify(hm2.at)}`, times(hm2) === '0.5,0.85,1.2,1.55' && dy(hm2)[1] === dy(hm2)[0] && hm2.dmg === one, hm2);
-  // 大将へは bossDmg
-  const bs = mk('bii'); bs.A.skillA = 0; Object.assign(bs.r.bosses[1], { x: 1552 + 84 + 20, y: 900 }); bs.r.skill('a'); run(bs, ALL);
-  ok(`大将へは${B.bossDmg}×全体の倍率（当たった分身の数だけ）`, Math.abs((C.BOSS_HP - bs.r.bosses[1].hp) % (B.bossDmg * C.DAMAGE_MULT)) < 1e-6 && C.BOSS_HP - bs.r.bosses[1].hp > 0, C.BOSS_HP - bs.r.bosses[1].hp);
+  const open = (z: any, walls: any[] = []) => { z.r.walls = walls; z.r.seeWalls = []; return z; }; // 壁のない場（壁は各テストで置く）
+  const far = (z: any) => Object.assign(z.B, { x: 1552 - 3000, y: 900, hp: 9999 }); // 敵を視界の外へ
+  ok(`視界の半径は本人と同じ ${EYE}（stat.vision 300 × 視界の率）`, EYE === eyeRadius('bii', null, false, false) && Math.abs(EYE - 180) < 1e-9);
+  // 出る所: 1体だけ、本人の足元から矢印の向きへ ahead px。本人は動かない・縛られない
+  const f0 = open(mk('bii', 'sayo')); far(f0); const sp0 = f0.r.speedOf(f0.A); f0.r.skill('a', Math.PI / 2); const c1 = cl(f0)[0];
+  ok(`分身は1体、本人から矢印の向きへ${B.ahead}pxの所に出る`, cl(f0).length === 1 && Math.abs(c1.x - 1552) < 1e-9 && Math.abs(c1.y - (900 + B.ahead)) < 1e-9, { x: c1.x, y: c1.y });
+  f0.A.cooldownUntil = 0; f0.r.attack('a', 0);
+  ok('ビィ本人はその場（技で動かない・足の速さは変わらない・通常攻撃もできる）', f0.A.x === 1552 && f0.A.y === 900 && f0.r.speedOf(f0.A) === sp0 && f0.A.cooldownUntil > f0.r.now);
+  // 敵が居なければ出した向きへ止まらず走る（speed px/秒）
+  run(f0, 1);
+  ok(`敵が居なければ出した向きへ ${B.speed}px/秒で走り続ける`, Math.abs(c1.x - 1552) < 1e-6 && Math.abs(c1.y - (900 + B.ahead + B.speed)) < 1e-6, { x: c1.x - 1552, y: c1.y - 900 });
+  // 出ている間は CT を進めない。life 秒で消え、消えた時から CT
+  let ctHeld = true; run(f0, B.life - 1 - 0.1, () => { if (cl(f0).length && f0.A.skillReadyAt < f0.r.now + B.ct - 1e-9) ctHeld = false; });
+  const alive = cl(f0).length; run(f0, 0.15); const goneAt = f0.r.now;
+  ok(`出ている間は CT が進まず、${B.life}秒で消えて、消えた時から ${B.ct}秒の CT`, ctHeld && alive === 1 && cl(f0).length === 0 && Math.abs(f0.A.skillReadyAt - (goneAt - 0.05 + B.ct)) < 0.051 && f0.A.skillReadyAt > goneAt, { ctHeld, alive, ready: f0.A.skillReadyAt - goneAt });
+  f0.r.skill('a'); ok('出ている間・CT 中はもう一度使えない', cl(f0).length === 0);
+  // 敵を捕捉: 視界に入った一番近い敵へ毎tick向き直して走り、触れたら dmg を与えて消える
+  const ch = open(mk('bii', 'sayo')); Object.assign(ch.B, { x: 1552 + 60, y: 900 + 100, hp: 9999 }); ch.r.skill('a', Math.PI); // 敵と反対へ出す
+  const a0 = cl(ch)[0].a; let turned = false; run(ch, 0.05, () => {}); turned = cl(ch).length > 0 && Math.abs(cl(ch)[0].a - Math.atan2(ch.B.y - cl(ch)[0].y, ch.B.x - cl(ch)[0].x)) < 0.2;
+  let t = 0; const hp0 = ch.B.hp; while (cl(ch).length && t < 3) { ch.B.y += 1; run(ch, 0.05); t += 0.05; }
+  ok(`視界（${EYE}px）に敵が入ると、すぐその敵へ向きを変えて追い、触れたら ${B.dmg}×全体の倍率を与えて消える`, Math.abs(a0 - Math.PI) < 1e-9 && turned && cl(ch).length === 0 && Math.abs(hp0 - ch.B.hp - ref('sayo')) < 1e-6, { turned, dmg: hp0 - ch.B.hp, t });
+  // 視界の外の敵は追わない
+  const vz = open(mk('bii', 'sayo')); Object.assign(vz.B, { x: 1552 + B.ahead + EYE + 30, y: 900 + 200, hp: 9999 }); vz.r.skill('a', 0); run(vz, 0.05);
+  ok('視界の外の敵へは向かない（出した向きのまま）', Math.abs(cl(vz)[0].a) < 1e-9);
+  // 壁で見えない敵は追わない
+  const wv = open(mk('bii', 'sayo')); Object.assign(wv.B, { x: 1552 + B.ahead, y: 900 + 100, hp: 9999 }); wv.r.seeWalls = [{ x: 1552 - 100, y: 940, w: 300, h: 20 }]; wv.r.skill('a', 0); run(wv, 0.05);
+  ok('壁の向こうの敵へは向かない', Math.abs(cl(wv)[0].a) < 1e-9);
+  // 見失ったら、その時の向きのまま走る（透明化）
+  const ls = open(mk('bii', 'himari')); Object.assign(ls.B, { x: 1552 + 150, y: 900 + 100 }); ls.r.skill('a', 0); run(ls, 0.1); const la = cl(ls)[0].a; ls.r.skill('b'); Object.assign(ls.B, { x: ls.B.x + 100, y: ls.B.y - 200 }); run(ls, 0.5);
+  ok('敵を見失ったら（透明化）、その時の向きのまま走る', cl(ls).length === 1 && Math.abs(la) > 0.1 && Math.abs(cl(ls)[0].a - la) < 1e-9, { la, a: cl(ls)[0]?.a });
+  // 壁に当たったら壁に沿って走る（消えない・壊さない）。斜めは滑る、真正面は曲がる
+  const wl = { x: 1552 + 120, y: 0, w: 40, h: 2000 };
+  const wd = open(mk('bii', 'sayo'), [wl]); far(wd); wd.r.skill('a', Math.PI / 4); run(wd, 1.5); const wd0 = cl(wd)[0];
+  ok('斜めに壁へ当たったら、壁に沿って走る（壁を越えない・消えない）', !!wd0 && wd0.x <= wl.x - wd0.r + 1e-6 && Math.abs(wd0.a - Math.PI / 2) < 1e-9 && wd0.y > 900 + 200, { x: wd0?.x - 1552, y: wd0?.y - 900, a: wd0?.a });
+  const wh = open(mk('bii', 'sayo'), [wl]); far(wh); wh.r.skill('a', 0); const wy = cl(wh)[0].y; run(wh, 1.5); const wh0 = cl(wh)[0];
+  ok('真正面から壁へ当たったら、曲がって壁に沿って走る', !!wh0 && wh0.x <= wl.x - wh0.r + 1e-6 && Math.abs(wh0.y - wy) > 100, { x: wh0?.x - 1552, y: wh0?.y - 900 });
+  const tiles0 = wh.r.tiles.join(''); ok('壁は壊さない', tiles0 === mk('bii').r.tiles.join(''));
+  // 同じ tick に触れていた敵には全員当たる。大将へは bossDmg
+  const two = open(mk('bii', 'sayo')); two.r.addPlayer('c', 1, false); const Cc = two.r.players.get('c'); Cc.char = 'metan'; Cc.alive = true;
+  Object.assign(two.B, { x: 1552 + B.ahead + 5, y: 900 - 8, hp: 9999 }); Object.assign(Cc, { x: 1552 + B.ahead + 5, y: 900 + 8, hp: 9999 }); Cc.st.test = { until: Infinity, noAuto: true };
+  two.r.skill('a', 0); run(two, 0.05);
+  ok('同じ tick に触れていた敵には全員当たって消える', cl(two).length === 0 && Math.abs(9999 - two.B.hp - ref('sayo')) < 1e-6 && Math.abs(9999 - Cc.hp - ref('metan')) < 1e-6, { b: 9999 - two.B.hp, c: 9999 - Cc.hp });
+  const bs = open(mk('bii')); Object.assign(bs.r.bosses[1], { x: 1552 + B.ahead + 30, y: 900 }); bs.r.skill('a', 0); run(bs, 1);
+  ok(`大将へは ${B.bossDmg}×全体の倍率`, Math.abs(C.BOSS_HP - bs.r.bosses[1].hp - B.bossDmg * C.DAMAGE_MULT) < 1e-6 && cl(bs).length === 0, C.BOSS_HP - bs.r.bosses[1].hp);
   // 透明化中の敵には当たらない
-  const hm = mk('bii', 'himari'); hm.A.skillA = 0; Object.assign(hm.B, { x: 1552 + 84, y: 900 }); hm.r.skill('b'); const hp0 = hm.B.hp; hm.r.skill('a'); run(hm, HIT + 0.1);
-  ok('透明化中の敵には分身の攻撃が当たらない', hm.B.hp === hp0);
-  // 旧技（加速・印・ポーズ・爆発）はない
-  ok('旧技の加速・印・ポーズはない', !s0.A.st.overload && !s0.A.st.overloadPose && ents(s0.r, 'overload').length === 0 && ents(s0.r, 'biiDecoy').length === 0);
-  // Bot: 一番近い敵が合計の距離（step×n）以内の時だけ使う
-  const bt = mk('bii', 'metan'); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + B.step * B.n - 10 }); const use = bt.r.botSkillUseful(bt.A); Object.assign(bt.B, { x: 1552 + B.step * B.n + 40 }); const far = bt.r.botSkillUseful(bt.A);
-  ok(`Bot: 一番近い敵が${B.botRange}px以内の時だけ使う（${B.step}×${B.n}）`, use && !far && B.botRange === B.step * B.n);
-  // 矢印の技: 離した向きへ出す。矢印の長さは合計の距離
-  const ar = mk('bii'); const av = ar.r.arrowView(ar.A); ar.r.skillUp('a', Math.PI / 2); run(ar, STOP + 0.05);
-  ok(`矢印で狙う技（矢印の長さ ${B.step * B.n}px、離した向きへ1体目を出す）`, av.skR === B.step * B.n && cl(ar).length >= 1 && Math.abs(cl(ar)[0].x - 1552) < 1e-9 && cl(ar)[0].y > 900, { av, x: cl(ar)[0]?.x, y: cl(ar)[0]?.y });
+  const hm = open(mk('bii', 'himari')); Object.assign(hm.B, { x: 1552 + B.ahead + 20, y: 900 }); hm.r.skill('b'); const hh = hm.B.hp; hm.r.skill('a', 0); run(hm, 0.3);
+  ok('透明化中の敵には当たらない', hm.B.hp === hh);
+  // HP hp: 敵の攻撃で倒せる。倒された時から CT
+  const dk = open(mk('bii', 'sayo')); far(dk); dk.r.skill('a', 0); run(dk, 0.1); const d0 = cl(dk)[0];
+  const th = { k: 'e', o: d0, x: d0.x, y: d0.y, r: C.PLAYER_RADIUS }; dk.r.hitThing(dk.B, th, (B.hp - 1) / C.DAMAGE_MULT); const still = cl(dk).length; dk.r.hitThing(dk.B, th, 1 / C.DAMAGE_MULT);
+  ok(`分身は HP${B.hp}。倒されると消え、その時から ${B.ct}秒の CT`, still === 1 && cl(dk).length === 0 && Math.abs(dk.A.skillReadyAt - (dk.r.now + B.ct)) < 1e-9, { still, n: cl(dk).length });
+  // 敵の自動照準の対象
+  const tg = open(mk('bii', 'sayo')); Object.assign(tg.B, { x: 1552 - 3000 }); tg.r.skill('a', 0); const tc = cl(tg)[0]; Object.assign(tg.B, { x: tc.x + 30, y: tc.y + 25 });
+  ok('分身は敵の自動照準の対象になる', tg.r.pickTarget(tg.B)?.o === tc);
+  // 旧技（分身4体の連鎖・止まった時の範囲攻撃）はない
+  ok('旧技の数値（n・step・r）はない', B.n === undefined && B.step === undefined && B.r === undefined);
+  // Bot: 本人の視界に見えている敵キャラ・大将が居る時だけ使う
+  const bt = open(mk('bii', 'metan')); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + EYE - 10 }); const use = bt.r.botSkillUseful(bt.A); Object.assign(bt.B, { x: 1552 + EYE + 40 }); const farU = bt.r.botSkillUseful(bt.A);
+  ok(`Bot: 本人の視界（${EYE}px）に敵が居る時だけ使う`, use && !farU, { use, farU });
+  // 矢印の技: 矢印の長さは視界の半径。離した向きへ出す
+  const ar = open(mk('bii')); const av = ar.r.arrowView(ar.A); ar.r.skillUp('a', Math.PI / 2); run(ar, 0.05);
+  ok(`矢印で狙う技（矢印の長さ ${EYE}px、離した向きへ出す）`, av.skR === EYE && cl(ar).length === 1 && Math.abs(cl(ar)[0].x - 1552) < 1e-9 && cl(ar)[0].y > 900, { av });
 }
 
 console.log('--- もち子（ホバー）・ずん子');
@@ -1697,13 +1714,13 @@ console.log('--- 友人テストの反映（通常攻撃の見た目・撃破の
   ok('近接の通常攻撃: 斬撃（攻撃の向き・射程・角度）と、当たった側に汗', f && f.a === 0 && f.r === CHARS.sayo.aa[0].range && f.arc === C.ATTACK_ARC && sw && sw.x === sl.B.x && sw.y === sl.B.y);
   const zs = mk('zunko', 'metan'); zs.B.x = zs.A.x + 150; /* 近接に切り替わらない距離 */ zs.A.tgt = { k: 'p', o: zs.B, x: zs.B.x, y: zs.B.y, r: C.PLAYER_RADIUS }; zs.r.attack('a', 0); const noSlash = !zs.r.fx.some((x: any) => x.kind === 'slash'); zs.r.updateShots(0.5);
   ok('遠距離の通常攻撃: 斬撃は出さず、当たった側に汗', noSlash && zs.r.fx.some((x: any) => x.kind === 'sweat') && zs.B.hp < zs.r.maxHp(zs.B));
-  const sk = mk('whitecul', 'metan'); sk.r.skill('a'); ok('技の命中では汗を出さない', !sk.r.fx.some((x: any) => x.kind === 'sweat'));
+  const sk = mk('whitecul', 'metan'); sk.r.skill('a'); blz(sk.r); ok('技の命中では汗を出さない', !sk.r.fx.some((x: any) => x.kind === 'sweat'));
   // 撃破の表示: 倒した側へ ko（相手・手段）、倒された側へ koed（相手のキャラ・手段）
   const msgs = (k: any) => { const got: any[] = []; for (const id of ['a', 'b']) { k.r.owners.set(id, id); k.r.clients.push({ sessionId: id, send: (tp: string, m: any) => got.push([id, tp, m]) }); } return got; };
   const ka = mk('sayo', 'metan'), ga = msgs(ka); ka.B.hp = 1; ka.r.attack('a', 0);
   const koA = ga.find((x) => x[0] === 'a' && x[1] === 'ko')?.[2], koedA = ga.find((x) => x[0] === 'b' && x[1] === 'koed')?.[2];
   ok('通常攻撃で撃破: 倒した側に相手と「通常攻撃」、倒された側に相手のキャラと「通常攻撃」', koA?.victimChar === 'metan' && koA.how === '通常攻撃' && koedA?.kc === 'sayo' && koedA.how === '通常攻撃', { koA, koedA });
-  const ks = mk('whitecul', 'metan'), gs = msgs(ks); ks.B.hp = 1; ks.r.skill('a');
+  const ks = mk('whitecul', 'metan'), gs = msgs(ks); ks.B.hp = 1; ks.r.skill('a'); blz(ks.r);
   ok('技で撃破: 手段は技名', gs.find((x) => x[0] === 'b' && x[1] === 'koed')?.[2].how === CHARS.whitecul.skill.name && gs.find((x) => x[0] === 'a' && x[1] === 'ko')?.[2].how === CHARS.whitecul.skill.name);
   const kb = mk('sayo', 'metan'), gb = msgs(kb); kb.r.damagePlayer(kb.B, 1e9, null); const kp = mk('sayo', 'metan'), gp = msgs(kp); kp.r.damagePlayer(kp.B, 1e9, null, true);
   const kbm = gb.find((x) => x[1] === 'koed')?.[2], kpm = gp.find((x) => x[1] === 'koed')?.[2];
@@ -1813,8 +1830,8 @@ console.log('--- 東北イタコ（通常攻撃・狐火）');
   const S = CHARS.itako.skill, M = CHARS.itako.aa[0];
   const tick = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateShots(0.05); z.r.updateEnts(0.05); } };
   const dealt = (ch: string) => { const z = mk(ch, 'sayo'); z.B.hp = 9999; z.A.tgt = null; z.r.attack('a'); return { d: 9999 - z.B.hp, cd: z.A.cooldownUntil - z.r.now, fx: z.r.fx.find((f: any) => f.kind === 'slash') }; };
-  const it = dealt('itako'), hm = dealt('hanamaru'); // 同じ balance・近接の花丸と比べる
-  ok(`通常攻撃: 間隔は半分（${it.cd}秒）、1発は半分（${it.d} / 花丸 ${hm.d}）、エフェクトはキツネ（color ${it.fx?.color}）`, it.cd === hm.cd / 2 && M.dmg === 0.5 && it.d === Math.round(charAtk('itako') * 0.5 * C.DAMAGE_MULT) && it.fx?.color === 'kitsune' && !hm.fx?.color, { it, hm });
+  const it = dealt('itako'), hm = dealt('hanamaru'); // 同じ近接の花丸と比べる（花丸は role1 でハンマー）
+  ok(`通常攻撃: 間隔は半分（${it.cd}秒）、1発は半分（${it.d} / 花丸 ${hm.d}）、エフェクトはキツネ（color ${it.fx?.color}）`, it.cd === hm.cd / 2 && M.dmg === 0.5 && it.d === Math.round(charAtk('itako') * 0.5 * C.DAMAGE_MULT) && it.fx?.color === 'kitsune' && hm.fx?.color === 'hammer', { it, hm });
   // 展開: n 個が半径 r の円周に並び、時計回りに回る。CT はまだ
   const z = mk('itako', 'sayo'); Object.assign(z.B, { x: 1552 + 300, hp: 9999 }); const ready0 = z.A.skillReadyAt; z.r.skill('a');
   const fb = () => ents(z.r, 'foxfire');
@@ -1937,6 +1954,10 @@ console.log('--- ユーレイちゃん（壁すり抜け・ジャッジメント
   // 壁で止まる
   const w = mk('yurei', 'sayo'); Object.assign(w.A, { x: 400, y: 150 }); Object.assign(w.B, { x: 480, y: 150, hp: 9999 }); w.r.skill('a'); for (let i = 0; i < 20; i++) { w.r.now += 0.05; w.r.updateEnts(0.05); }
   ok('ジャッジメントは壁で消える', w.B.hp === 9999 && ents(w.r, 'enma').length === 0);
+  // 指名手配には多段（integ1b）: パワーアップ中でも1段目で元のキャラに戻り、2段目で倒し切る。指名手配でなければ1段
+  const ub = (wanted: boolean) => { const z = mk('yurei', 'sayo'); Object.assign(z.B, { x: 1552 + 150, bad: wanted ? C.WANTED_MIN : C.WANTED_MIN / 2 }); z.r.giveUlt(z.B, 1); z.B.ult.pending = false; z.B.hp = z.r.maxHp(z.B); if (wanted) z.r.updateWanted(); const h0 = z.B.hp; z.r.skill('a'); for (let i = 0; i < 20; i++) { z.r.now += 0.05; z.r.updateEnts(0.05); } return { wanted: z.r.teams[1].wanted === z.B.id || !z.B.alive, alive: z.B.alive, ult: !!z.B.ult, d: h0 - z.B.hp }; };
+  const uw = ub(true), un = ub(false);
+  ok(`ジャッジメント: パワーアップ中の指名手配も多段（${S.killHits}回まで）で倒し切る。指名手配でなければ1段（パワーアップのまま）。CT ${S.ct}`, S.killHits === 2 && S.ct === 11 && uw.wanted && !uw.alive && un.alive && un.ult && un.d === Math.round((S.maxDmg / 2) * C.DAMAGE_MULT), { uw, un });
   // Bot: 悪行のある敵が射程内にいれば撃つ
   const bt = mk('yurei', 'sayo'); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + 150, bad: 1 }); const bt0 = mk('yurei', 'sayo'); bt0.A.bot = true; Object.assign(bt0.B, { x: 1552 + 150, bad: 0 });
   ok('Bot: 悪行のある敵が射程内にいれば撃つ（悪行0の敵には撃たない）', SKILLS.yurei.botUse(bt.r, bt.A) && !SKILLS.yurei.botUse(bt0.r, bt0.A));
@@ -1975,7 +1996,7 @@ console.log('--- プレイテスト2（技の照準・きりたん・ひまり�
   const aims = { whitecul: SK('whitecul').len, yurei: SK('yurei').range, zunko: SK('zunko').range, hanamaru: SK('hanamaru').range, metan: SK('metan').len } as Record<string, number>;
   ok('技の照準: 技の射程内の対象の方向（通常攻撃の射程外でも）、対象なしは向いている方向', Object.entries(aims).every(([c, R]) => aimCase(c, R)));
   // 吹雪: 横向きでも対象へ
-  const wc = mk('whitecul', 'sayo'); wc.A.face = Math.PI; Object.assign(wc.B, { x: 1552, y: 900 + 120, hp: 9999 }); wc.r.skill('a');
+  const wc = mk('whitecul', 'sayo'); wc.A.face = Math.PI; Object.assign(wc.B, { x: 1552, y: 900 + 120, hp: 9999 }); wc.r.skill('a'); blz(wc.r);
   ok('吹雪: 向きと違う方向（下）の対象に当たる', wc.B.hp < 9999);
   const yu = mk('yurei', 'sayo'); yu.A.face = Math.PI; Object.assign(yu.B, { x: 1552, y: 900 + 170, hp: 9999 }); yu.r.skill('a'); runE(yu.r, 1); // 170: 視界（180）の内側
   ok('ジャッジメント: 向きと違う方向（下）の対象に当たる', yu.B.hp < 9999);
@@ -2155,13 +2176,13 @@ console.log('--- 九州そら（ソーラーキャノン）');
   c.A.skillReadyAt = 0; c.A.sk.charge = 40; c.A.sk.koAt = c.A.koAt; c.r.skill('a'); const c0 = c.A.sk.charge, p0 = Math.round(solarPct(c0)); run(c, S.ct - 0.5); const cCt = c.A.sk.charge, inCt = c.A.skillReadyAt > c.r.now; run(c, 1.5); const cAfter = c.A.sk.charge;
   ok(`チャージ: 試合開始・復活・発射の後は CT${S.ct}秒（撃てず溜まらない）、明けてから0秒で溜まる。撤退で0から、発射で0`, Math.abs(ready0 - S.ct) < 0.06 && Math.abs(c10 - (10 - S.ct)) < 0.11 && koCt > S.ct - 0.15 && cKo === 0 && Math.abs(cKo2 - (2 + 0.05 - 0.05 * 2)) < 0.15 && c0 === 0 && inCt && cCt === 0 && Math.abs(cAfter - 1) < 0.11, { ready0, c10, koCt, cKo, cKo2, c0, cCt, cAfter })
   ok('技ボタンの％: 発射後・撤退後は0%', p0 === 0 && pKo === 0, { p0, pKo });
-  { // ％: 25秒の総ダメージを100%。0〜5秒は比例、5秒以降は総ダメージ÷25秒の総ダメージ（威力と同じ solarAt）
+  { // ％: 100%の秒（K[2]。integ1c で15秒）の総ダメージを100%。0〜5秒は比例、5秒以降は総ダメージ÷その総ダメージ（威力と同じ solarAt）
     const want = (c: number) => Math.round(((c < 5 ? (c / 5) * solarAt(5, 1) : solarAt(c, 1)) / solarAt(F, 1)) * 100);
     const got = [0, 2.5, 5, 10, 20, F, L, M].map((c) => ({ c, got: Math.round(solarPct(c)), want: want(c) }));
     ok(`技ボタンの％: 威力と同じ補間から出る（0秒0%・${F}秒100%・それ以降も同じ式で100%超え）`, got.every((g) => g.got === g.want) && got[0].got === 0 && got[5].got === 100 && got[7].got > got[6].got && got[6].got > 100, got);
   }
   ok('チャージの光の状態を送る（チャージ秒）', c.r.statusView(c.A).solarCharge === c.A.sk.charge);
-  ok(`キーフレームの間は線形補間（${F}秒の100%＝${K[2][1]}、${M}秒が最大）、5秒より前は5秒の値。100%は25秒、265秒、最大は285秒`, F === 25 && L === 265 && M === 285 && solarAt(F, 1) === 80 && Math.abs(solarAt(17.5, 1) - 62.5) < 1e-9 && solarAt(0, 1) === K[0][1] && solarAt(M, 2) === K[K.length - 1][2] && solarAt(400, 3) === K[K.length - 1][3]);
+  ok(`キーフレームの間は線形補間（${F}秒の100%＝${K[2][1]}、${M}秒が最大）、5秒より前は5秒の値。100%は15秒（integ1c で 25→15）、265秒、最大は285秒`, F === 15 && L === 265 && M === 285 && solarAt(F, 1) === 80 && Math.abs(solarAt(12.5, 1) - 62.5) < 1e-9 && solarAt(0, 1) === K[0][1] && solarAt(M, 2) === K[K.length - 1][2] && solarAt(400, 3) === K[K.length - 1][3]);
   // 照射秒: チャージ265秒までは0.5秒、265秒から最大（289秒）まで0.5秒→5秒へ線形に伸びる。本人が止まる時間も同じ
   ok(`照射秒: チャージ${L}秒以下は0.5秒、${L}〜${M}秒で0.5→5秒（線形）、${M}秒以降は5秒`, [5, F, 100, L].every((c) => DUR(c) === 0.5) && Math.abs(DUR((L + M) / 2) - 2.75) < 1e-9 && DUR(M) === 5 && DUR(400) === 5, [5, L, (L + M) / 2, M, 400].map(DUR));
   const ends = [5, L, (L + M) / 2, M].map((ch) => { const z = mk('sora'); fire(z, ch, 0); let n = 0; while (z.A.st.solar && n < 200) { run(z, 0.05); n++; } return +(n * 0.05).toFixed(2); });
@@ -2213,9 +2234,9 @@ console.log('--- 九州そら（ソーラーキャノン）');
     let got = 0; for (let i = 0; i < 200 && z.r.phase === 'playing'; i++) { z.r.tick(0.05, false); if (z.r.now <= C.MATCH_TIME + 1e-9) got = hp0 - b.hp; }
     return { T, charge: +charge.toFixed(2), got: Math.round(got), base: b.base, warned: z.r.warns.length, dist: Math.round(Math.hypot(b.x - far.x, b.y - far.y)) };
   });
-  const want = (c: number) => Math.round(solarAt(c, 1, true) * C.DAMAGE_MULT * C.ATTACKER_BOSS_MULT); // 撃った時のチャージの大将への総ダメージ（全倍率の後）
+  const want = (c: number) => Math.round(solarAt(c, 1, true) * C.DAMAGE_MULT); // 撃った時のチャージの大将への総ダメージ（全倍率の後）
   ok(`最大チャージ: 試合開始から撃たずに溜め、試合時計の4分50秒・4分55秒・4分58秒に対角の端から撃つと、どれも試合終了（${C.MATCH_TIME}秒）までに大将へ${S.bossMax}以上が入りきり、遅く撃つほど多い（大将はワープしない）`, res.every((q) => q.charge >= M - 1e-6 && q.got >= S.bossMax - 10 && Math.abs(q.got - want(q.charge)) <= 10 && q.base === 0 && q.warned === 0) && res[0].got < res[1].got && res[1].got < res[2].got, res.map((q) => ({ ...q, want: want(q.charge) })));
-  ok(`最大チャージの大将への合計は全倍率の後で${S.bossMax}（プレイヤーへは${K[K.length - 1][1]}）`, Math.abs(solarAt(M, 1, true) * C.DAMAGE_MULT * C.ATTACKER_BOSS_MULT - S.bossMax) < 1e-9 && solarAt(M, 1) === K[K.length - 1][1]);
+  ok(`最大チャージの大将への合計は全倍率の後で${S.bossMax}（プレイヤーへは${K[K.length - 1][1]}）`, Math.abs(solarAt(M, 1, true) * C.DAMAGE_MULT - S.bossMax) < 1e-9 && solarAt(M, 1) === K[K.length - 1][1]);
   // Bot: チャージ botMin 秒以上で、ビームの線上に敵か大将がいれば撃つ
   const bt = mk('sora', 'metan'); bt.A.bot = true; Object.assign(bt.B, { x: 1552 + 200, y: 900 }); bt.A.sk.charge = S.botMin - 1; const low = bt.r.botSkillUseful(bt.A);
   bt.A.sk.charge = S.botMin + 1; const yes = bt.r.botSkillUseful(bt.A); bt.B.y = 900 + 200; const no = bt.r.botSkillUseful(bt.A);
@@ -2404,7 +2425,7 @@ console.log('--- モダンのスロット（handoff_slot3）');
     ok('フィーバータイム中: 偶数＝レベルそのまま、奇数＝+1、7＝+2（両方に同じ）。時間+10秒。耐久＝上がった先と今の最大値の差（偶数は次の1段分、Lv4以降は Lv3→Lv4 の差、7 は2段分）。上限を超えず、減っていた分は持ち越す', good, rows);
     const q = room(); pay(q, 'even', true); for (const o of q.team0) o.ult.tier = 3; q.teams[0].powerTier = 3; const p = q.team0[0];
     const mx4 = q.maxHp(p); pay(q, 'odd', false); const mx5 = q.maxHp(p);
-    const w = mk('sayo', 'metan'); w.r.payModern(0, { group: 'even', add: 1 }, true, 1); Object.assign(w.A.ult, { tier: 3 }); w.B.hp = 1e6; w.r.attack('a'); const d4 = 1e6 - w.B.hp; w.A.ult.tier = 4; w.A.cooldownUntil = 0; w.r.now += 1; w.B.hp = 1e6; w.r.attack('a'); const d5 = 1e6 - w.B.hp;
+    const w = mk('sayo', 'metan'); w.r.payModern(0, { group: 'even', add: 1 }, true, 1); Object.assign(w.A.ult, { tier: 3 }); w.B.hp = 1e6; w.r.attack('a'); const d4 = 1e6 - w.B.hp; w.A.ult.tier = 4; w.A.cooldownUntil = 0; w.r.now += 1; w.A.stillAt = w.r.now; w.B.hp = 1e6; /* 集中（role1）を揃える */ w.r.attack('a'); const d5 = 1e6 - w.B.hp;
     ok(`Lv4+N: 1段ごとにシールド（最大値）・攻撃を Lv4 の値から +${G.lvStep * 100}%`, Math.abs(mx5 / mx4 - (1 + G.lvStep)) < 1e-9 && Math.abs(d5 / d4 - (1 + G.lvStep)) < 0.02, { mx4, mx5, d4, d5 });
   }
   {
@@ -2460,19 +2481,24 @@ console.log('--- クラシックのスロット（保留・演出。handoff_tune
   };
   const run = (q: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { q.now += 0.05; q.updateSlots(); } };
   ok('既定はクラシック（保留つき）', C.SLOT_MODE === 'classic');
-  // 保留: 常に4つ。1回転ごとに先頭を消化して1つ積む。当否は積んだ時点の徳
+  // 保留: 常に4つ。1回転ごとに先頭を消化して1つ積む。積む時は色・先バレだけ、当否は回す瞬間の徳（slot5）
   {
     const q = room(), sl = q.teams[0].slot; q.teams[0].toku = 10;
     for (let i = 0; i < M.holds; i++) { q.slotMiss = false; q.now += C.SLOT.spin; sl.cur = null; q.startSpin(0); } // 徳10 で積み直す
-    const before = sl.holds.map((h: any) => h);
+    const before = sl.holds.map((h: any) => h), undecided = before.every((h: any) => h.outcome === null && h.target === null && h.act === null);
     q.teams[0].toku = 0; const got: any[] = [];
     for (let i = 0; i < M.holds; i++) { q.startSpin(0); got.push(sl.cur); }
-    ok(`保留は常に${M.holds}つ。回転のたびに先頭を消化して1つ積む（積んだ時点の徳の当否のまま回る）`, got.every((h, i) => h === before[i]) && sl.holds.length === M.holds && sl.holds.every((h: any) => !before.includes(h)));
-    const N = 20000, cnt = (toku: number) => { q.teams[0].toku = toku; let w = 0, p = 0; for (let i = 0; i < N; i++) { const h = q.classicHold(0); if (h.outcome === 'win') w++; if (h.outcome === 'pen') p++; } return [w / N, p / N]; };
-    const res = [0, 5, 10].map(cnt), tol = (v: number) => 3 * Math.sqrt((v * (1 - v)) / N) + 0.002;
-    ok(`保留の当否は旧クラシックの確率のまま（当たり ${res.map((x) => (x[0] * 100).toFixed(1)).join('/')}%・罰 ${res.map((x) => (x[1] * 100).toFixed(1)).join('/')}%、徳0/5/10）`, res.every(([w, p], i) => { const t = [0, 5, 10][i]; return Math.abs(w - slotRate(t)) < tol(slotRate(t)) && Math.abs(p - penaltyRate(t)) < tol(penaltyRate(t)); }));
-    const n = q.slotSyms(0).length, hs = Array.from({ length: 4000 }, () => { q.startSpin(0); return sl.cur; }), bad = hs.filter((h: any) => h.outcome === 'win' ? !(h.reels[0] === h.reels[1] && h.reels[1] === h.reels[2] && h.reels[0] >= 1 && h.reels[0] <= n) : h.outcome === 'pen' ? h.reels.some((v: number) => v !== -1) || h.saki.length || h.act : (h.reels[0] === h.reels[1]) !== !!h.act);
-    ok(`出目: 当たりは${n}絵柄の3つそろい、罰は ×××（先バレ・リーチなし）、外れはリーチのときだけ2つそろう`, bad.length === 0, bad.slice(0, 3));
+    ok(`保留は常に${M.holds}つ。回転のたびに先頭を消化して1つ積む。積んだ保留は当否なし、回す時に決まる`, undecided && got.every((h, i) => h === before[i] && h.outcome !== null) && sl.holds.length === M.holds && sl.holds.every((h: any) => !before.includes(h)));
+    // 色の重み（徳0・5・10、間は線形）と色ごとの当選率（引き継ぎ書の表）
+    const W = [0, 5, 10].map(colorWeights), wl = colorWeights(7.5), want = [[0.5, 0.8, 1.7, 11.1, 100], [4, 6, 12, 50, 100], [12.5, 16.6, 29.9, 75.8, 100]];
+    ok('補充の色の重み 徳0/5/10（白青緑赤虹）と間の線形・0〜10 に収める', JSON.stringify(W) === JSON.stringify(C.SLOT.hold.color.map(([, w]) => w)) && wl.every((v, j) => Math.abs(v - (W[1][j] + W[2][j]) / 2) < 1e-9) && JSON.stringify(colorWeights(-3)) === JSON.stringify(W[0]) && JSON.stringify(colorWeights(20)) === JSON.stringify(W[2]), W);
+    ok(`色ごとの当選率 徳0/5/10: ${[0, 5, 10].map((t) => M.colors.map((_, c) => (colorRate(c, t) * 100).toFixed(1)).join('・')).join(' / ')}%`, [0, 5, 10].every((t, i) => M.colors.every((_, c) => Math.abs(colorRate(c, t) * 100 - want[i][c]) < 0.06)));
+    // 最終抽選: 回す瞬間の徳で1回のくじ（当たり＝色の率、罰＝penaltyRate、残りは外れ）
+    const N = 20000, cnt = (color: number, toku: number) => { q.teams[0].toku = toku; let w = 0, p = 0; for (let i = 0; i < N; i++) { const h = decideHold(q, 0, { color, saki: false, outcome: null, act: null, target: null, reels: [] }); if (h.outcome === 'win') w++; if (h.outcome === 'pen') p++; } return [w / N, p / N]; };
+    const cases = [[0, 0], [3, 0], [3, 5], [1, 10], [4, 0]], res = cases.map(([c, t]) => cnt(c, t)), tol = (v: number) => 3 * Math.sqrt((v * (1 - v)) / N) + 0.002;
+    ok(`最終抽選（白徳0・赤徳0・赤徳5・青徳10・虹徳0）: 当たり ${res.map((x) => (x[0] * 100).toFixed(1)).join('/')}%・罰 ${res.map((x) => (x[1] * 100).toFixed(1)).join('/')}%`, res.every(([w, p], i) => { const [c, t] = cases[i], pw = colorRate(c, t), pp = Math.min(1 - pw, penaltyRate(t)); return Math.abs(w - pw) < tol(pw) && Math.abs(p - pp) < tol(pp); }));
+    const n = q.slotSyms(0).length, hs = Array.from({ length: 4000 }, () => { q.startSpin(0); return sl.cur; }), bad = hs.filter((h: any) => h.outcome === 'win' ? !(h.reels[0] === h.reels[1] && h.reels[1] === h.reels[2] && h.reels[0] >= 1 && h.reels[0] <= n) : h.outcome === 'pen' ? h.reels.some((v: number) => v !== -1) || h.act : (h.reels[0] === h.reels[1]) !== !!h.act);
+    ok(`出目: 当たりは${n}絵柄の3つそろい、罰は ×××（リーチなし）、外れはリーチのときだけ2つそろう`, bad.length === 0, bad.slice(0, 3));
   }
   // リーチ・全回転は回転の終わり（SLOT.spin 秒）を変えず、演出の秒数だけ前から
   for (const [res, act] of [['miss', 'plain'], ['win', 'allSpin'], ['miss', 'fish']] as const) {
@@ -2490,13 +2516,13 @@ console.log('--- クラシックのスロット（保留・演出。handoff_tune
     const held = pl.holdUntil > 0 && pl.holds.every((h: any, i: number) => h === p0[i]); run(p, 0.3);
     ok('チャンスアップのカットイン・罰の出目の表示中は保留の消化を止める（終わったら次の回転）', stopped && held && pl.holdUntil === 0 && pl.cur !== null && pl.start > C.SLOT.spin, { stopped, held });
   }
-  // 先バレは積んだ時点で本人（見せる対象のプレイヤーの画面）だけへ。表示は保留4つと回っている保留。先バレの印は見る人ごと
+  // 先バレは積んだ時点で陣営へ通知（slot5）。表示は保留4つと回っている保留。先バレの印は保留の陣営の人だけ（敵陣・観戦者には出さない）
   {
-    const q = room(), me = q.slotPlayers(0)[0].id, other = q.slotPlayers(0)[1].id; q.owners.set('x', me); let sk = 0, mine = 0, bad = 0;
-    for (let i = 0; i < 20000; i++) { q.sent.length = 0; q.startSpin(0); const h = q.teams[0].slot.holds.at(-1), got = q.sent.some(([t, m]: any) => t === 'mslot' && m.type === 'saki'); if (h.saki.includes(me)) mine++; if (got) sk++; if (got !== h.saki.includes(me)) bad++; }
-    const sl = q.teams[0].slot; sl.holds[0].saki = [me];
-    const v = q.classicView(sl, me), vo = q.classicView(sl, other);
-    ok(`先バレは保留を積んだときに、見せる対象の本人にだけ通知（${sk}/20000 回）。表示: 保留${M.holds}つ・回っている保留・陣営の種類、先バレの印は本人の表示だけ`, sk > 0 && sk === mine && bad === 0 && v.kind === 'classic' && v.holds.length === M.holds && Array.isArray(v.cur) && v.holds[0][1] === 1 && vo.holds[0][1] === 0, { sk, mine, bad });
+    const q = room(), me = q.slotPlayers(0)[0].id, mate = q.slotPlayers(0)[1].id, foe = q.slotPlayers(1)[0].id; let sk = 0, has = 0, bad = 0;
+    for (let i = 0; i < 20000; i++) { q.sent.length = 0; q.startSpin(0); const h = q.teams[0].slot.holds.at(-1), got = q.sent.filter(([t, m]: any) => t === 'mslot' && m.type === 'saki'); if (h.saki) has++; if (got.length) sk++; if (!!got.length !== h.saki || got.some(([, m]: any) => m.team !== 0)) bad++; }
+    const sl = q.teams[0].slot; sl.holds[0].saki = true;
+    const v = q.classicView(sl, me, 0), vm = q.classicView(sl, mate, 0), vf = q.classicView(sl, foe, 0), vs = q.classicView(sl, undefined, 0);
+    ok(`先バレは保留を積んだときに陣営0の通知（${sk}/20000 回）。表示: 保留${M.holds}つ・回っている保留・陣営の種類、先バレの印は陣営の全員（敵陣・観戦者は出ない）`, sk > 0 && sk === has && bad === 0 && v.kind === 'classic' && v.holds.length === M.holds && Array.isArray(v.cur) && v.holds[0][1] === 1 && vm.holds[0][1] === 1 && vf.holds[0][1] === 0 && vs.holds[0][1] === 0, { sk, has, bad });
   }
   // 実況のリーチ（既存のクラシックの判定）: リーチの出目の回転で言う
   {
@@ -2572,8 +2598,8 @@ console.log('--- 技の矢印照準・そらの弾速・きりたん弾の射程
   const run = (z: any, sec: number) => { for (let i = 0; i < Math.round(sec / 0.05); i++) { z.r.now += 0.05; z.r.updatePlayers(0.05); z.r.updateShots(0.05); z.r.updateEnts(0.05); } };
   const S90 = Math.PI / 2;
   // 吹雪・ジャッジメント・ソーラーキャノン: 離した時の向き
-  const wc = human('whitecul'); wc.r.fx = []; wc.r.messages.skillUp(wc.cl, { a: S90 }); const wcFx = wc.r.fx.find((f: any) => f.color === 'blizzard');
-  const wcAuto = human('whitecul'); wcAuto.r.fx = []; wcAuto.r.messages.skillUp(wcAuto.cl, {}); const wcAutoFx = wcAuto.r.fx.find((f: any) => f.color === 'blizzard');
+  const wc = human('whitecul'); wc.r.fx = []; wc.r.messages.skillUp(wc.cl, { a: S90 }); const wcFx = wc.r.fx.find((f: any) => f.color === 'blizzardWarn');
+  const wcAuto = human('whitecul'); wcAuto.r.fx = []; wcAuto.r.messages.skillUp(wcAuto.cl, {}); const wcAutoFx = wcAuto.r.fx.find((f: any) => f.color === 'blizzardWarn'); blz(wc.r); blz(wcAuto.r);
   ok('吹雪: 離した時の矢印の向きに出る（東の敵には当たらない）。向きなし（矢印を動かしていない）は自動照準の向き', wcFx?.a === S90 && wc.B.hp === 9999 && wcAutoFx && ang(wcAutoFx.a, 0) < 1e-9 && wcAuto.B.hp < 9999, { a: wcFx?.a, auto: wcAutoFx?.a });
   const yu = human('yurei'); yu.r.messages.skillUp(yu.cl, { a: -S90 }); const enma = ents(yu.r, 'enma')[0];
   ok('ジャッジメント: 離した時の矢印の向きに撃つ', enma?.a === -S90);
@@ -2673,32 +2699,27 @@ console.log('--- WhiteCUL のクナイ（fb1124）');
   ok('クナイが飛んで当たる（射程150・間隔1秒）', !!sh && sh.kind === 'kunai' && sh.left <= 150 + 1e-9 && w.B.hp < 9999 && Math.abs(cd0 - 1.0) < 1e-9, { kind: sh?.kind, left: sh?.left, cd0, hp: w.B.hp });
 }
 
-console.log('--- 保留の再抽選（holdre1）');
+console.log('--- 保留変化（holdre1・slot5）');
 {
   const R = C.SLOT.reroll;
-  ok(`間隔: |徳|<${R.from} は起きない、${R.from}で${R.slow}秒、${R.to}以上で${R.fast}秒、間は線形（内部の徳の絶対値）`, rerollSec(4.99) === Infinity && rerollSec(-4.99) === Infinity && rerollSec(5) === 10 && rerollSec(-5) === 10 && rerollSec(7.5) === 7.5 && rerollSec(10) === 5 && rerollSec(-30) === 5);
-  // 変わり方: 当たりは外れ・罰にならない、色は下がらない、先バレは変わらない、罰は徳が積んだ時より上がった時だけ外れ・当たりへ
-  const q: any = new (GameRoom as any)(); q.setSimulationInterval = () => {}; q.lock = () => {}; q.unlock = () => {}; Object.defineProperty(q, 'clients', { value: [] }); q.onCreate(); q.notice = () => {}; q.startMatch(); q.beginPlay();
-  const tr: Record<string, number> = {}; let bad = 0, sakiCh = 0, fxN = 0, upN = 0;
-  for (let i = 0; i < 40000; i++) {
-    const t0 = Math.random() * 14 - 2, t1 = Math.random() * 14 - 2; q.teams[0].toku = t0; const h = q.classicHold(0), o0 = h.outcome, c0 = h.color, s0 = JSON.stringify(h.saki), seven0 = h.target?.kind === 'seven';
-    const fx = rerollHold(h, t1, Math.random, () => q.slotTarget(0));
-    const k = `${o0}→${h.outcome}${o0 === 'win' && !seven0 && h.target?.kind === 'seven' ? '(7)' : ''}`; tr[k] = (tr[k] ?? 0) + 1;
-    if ((o0 === 'win' && h.outcome !== 'win') || h.color < c0 || (o0 === 'pen' && h.outcome !== 'pen' && !(t1 > t0)) || (h.outcome === 'win' && !h.target) || (h.target?.kind === 'seven') !== (h.act === 'allSpin' && h.outcome === 'win') || (h.outcome === 'pen' && h.act)) bad++;
-    if (JSON.stringify(h.saki) !== s0) sakiCh++;
-    if ((fx !== undefined) !== (h.color > c0)) bad++; if (fx !== undefined) upN++; if (fx) fxN++;
+  ok(`間隔: 徳<${R.from} は起きない（マイナス側も）、${R.from}で${R.slow}秒、${R.to}以上で${R.fast}秒、間は線形`, rerollSec(4.99) === Infinity && rerollSec(-5) === Infinity && rerollSec(-30) === Infinity && rerollSec(5) === 10 && rerollSec(7.5) === 7.5 && rerollSec(10) === 5 && rerollSec(30) === 5);
+  // 変わり方: 今の徳の重みで色を引き、上の時だけ上げる。格下げなし、先バレ・当否（なし）は変えない。演出は上がった先の色の割合
+  const fx = C.SLOT_MODERN.colors.map(() => ({ n: 0, bounce: 0, se: 0, both: 0, none: 0 })); let bad = 0, up = 0;
+  for (let i = 0; i < 200000; i++) {
+    const c0 = Math.floor(Math.random() * 5), sk = Math.random() < 0.5, h: any = { color: c0, saki: sk, outcome: null, act: null, target: null, reels: [] };
+    const f = rerollHold(h, Math.random() * 5 + 5, Math.random);
+    if (h.color < c0 || h.saki !== sk || h.outcome !== null || (f !== undefined) !== (h.color > c0)) bad++;
+    if (f !== undefined) { up++; const g = fx[h.color]; g.n++; (g as any)[f ?? 'none']++; }
   }
-  ok('再抽選の変わり方: 外れ→当たり・罰、罰→外れ・当たり（徳が上がった時だけ）、当たり→7。当たり→外れ・罰と色の格下げは起きない。先バレは変えない。色が上がった時だけ演出を返す', bad === 0 && sakiCh === 0 && !tr['win→miss'] && !tr['win→pen'] && tr['miss→win'] > 0 && tr['miss→pen'] > 0 && tr['pen→miss'] > 0 && tr['pen→win'] > 0 && tr['win→win(7)'] > 0 && upN > fxN && fxN > 0, tr);
-  // 演出の割合: 信頼度は 弾むだけ 20%・効果音だけ＝先バレの信頼度・両方＝max(60%, 効果音だけ＋10点)、選ぶ割合は 0.3 以下
-  const f5 = liftFxRates(5), f10 = liftFxRates(10);
-  ok('演出の信頼度の目標と選ぶ割合（徳5・10）', f5.bounce.r === 0.2 && Math.abs(f5.se.r - sakiRel(5)) < 1e-12 && Math.abs(f5.both.r - Math.max(0.6, sakiRel(5) + 0.1)) < 1e-12 && f10.both.r > f10.se.r && [f5, f10].every((f) => Object.values(f).every((x) => x.w <= 0.3 + 1e-12 && x.m <= 0.3 + 1e-12 && (x.w === 0.3 || x.m === 0.3))), { f5, f10 });
+  const ok2 = fx.every((g, c) => !g.n || (['bounce', 'se', 'both'] as const).every((k, j) => Math.abs((g as any)[k] / g.n - R.fx[c][j]) < 0.03));
+  ok(`保留変化: 上がるだけ（格下げなし・先バレは変えない・当否は決めない）、演出は上がった先の色の割合（${fx.map((g, c) => `${C.SLOT_MODERN.colors[c]} ${g.n}`).join('・')}）`, bad === 0 && up > 0 && ok2 && fx[0].n === 0, fx);
   // 進行: 徳10 なら5秒ごとに1回、回っていない保留を1つ。色が上がった時だけ 'hup' を送る。e2e の固定中（slotMiss）は起きない
   const sent: any[] = []; const z: any = new (GameRoom as any)(); z.setSimulationInterval = () => {}; z.lock = () => {}; z.unlock = () => {}; Object.defineProperty(z, 'clients', { value: [{ sessionId: 'x', send: (t: string, m: any) => sent.push([t, m]) }] }); z.onCreate(); z.notice = () => {}; z.startMatch(); z.beginPlay();
-  z.teams[0].toku = 10; z.teams[1].toku = 0; let n = 0; const orig = z.teams[0].slot.holds.map((h: any) => ({ ...h }));
+  z.teams[0].toku = 10; z.teams[1].toku = 0; let n = 0;
   const spy = (team: number) => { const sl = z.teams[team].slot; let c = 0; for (let i = 0; i < 200; i++) { const a0 = sl.reAcc ?? 0; rerollHolds(z, 0.1); if ((sl.reAcc ?? 0) < a0) c++; } return c; };
   n = spy(0); const n1 = spy(1);
   ok(`徳10 は5秒ごと（20秒で${n}回）、徳0 は起きない（${n1}回）。回っている保留（cur）は対象外。色が変わった時だけ hup`, n === 4 && n1 === 0 && sent.every(([t, m]) => t !== 'mslot' || m.type !== 'hup' || (m.team === 0 && m.i >= 0 && m.i < C.SLOT_MODERN.holds)), { n, n1, hup: sent.filter(([t, m]) => m?.type === 'hup').length });
-  z.slotMiss = true; const a1 = z.teams[0].slot.reAcc; rerollHolds(z, 30); ok('e2e の固定中（slotMiss）は再抽選しない', z.teams[0].slot.reAcc === a1);
+  z.slotMiss = true; const a1 = z.teams[0].slot.reAcc; rerollHolds(z, 30); ok('e2e の固定中（slotMiss）は保留変化しない', z.teams[0].slot.reAcc === a1);
 }
 
 console.log('--- ルール説明のスロットのスペック表（fb1124）');
@@ -2916,6 +2937,56 @@ console.log('--- ユーレイちゃんの Bot（tune9b）');
   ok('人間のユーレイちゃんには Bot の動きが付かない', hu.A.sk.yu === undefined);
 }
 
+console.log('--- role1（花丸のハンマー・吹雪の予告・きりたん砲の誘導・コバコの復活地点）');
+{
+  // 花丸の通常攻撃: 狙った敵の足元を中心にした直径60の円。円の中の敵全員に当たり、円にかかる壊せる壁を1段階進める（徳は1回）
+  const M = CHARS.hanamaru.aa[0], x = 90 * T + 8, y = 24 * T - 2;
+  const z = mk('hanamaru', 'sayo'); Object.assign(z.A, { x, y: y - 40 }); Object.assign(z.B, { x, y, hp: 9999 }); z.r.addPlayer('c', 1, false); const c = z.r.players.get('c'); Object.assign(c, { char: 'sayo', alive: true, x: x + 25, y: y - 5, hp: 9999 }); c.st.test = NOAUTO();
+  z.r.addPlayer('d', 1, false); const d = z.r.players.get('d'); Object.assign(d, { char: 'sayo', alive: true, x: x + 45, y: y - 40, hp: 9999 }); d.st.test = NOAUTO();
+  z.A.tgt = { k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }; const t0 = z.r.teams[0].toku; z.r.attack('a', Math.PI / 2);
+  const hit = Math.round(CHARS.hanamaru.stat.atk * M.dmg * C.DAMAGE_MULT), fx = z.r.fx.find((f: any) => f.kind === 'slash');
+  ok(`花丸: 通常攻撃は狙った敵を中心にした直径${M.area}の円（1発${hit}＝元の1.6倍。integ1b で 2→1.6）。円の中の敵2人に当たり、円の外（扇なら当たる位置）には当たらない`, M.area === 60 && M.dmg === 1.6 && 9999 - z.B.hp === hit && 9999 - c.hp === hit && d.hp === 9999 && fx?.color === 'hammer' && fx.cx === x && fx.cr === 30, { b: 9999 - z.B.hp, c: 9999 - c.hp, d: 9999 - d.hp });
+  ok('花丸: 円にかかる壊せる壁を1段階進め、徳は1回だけ下がる', z.r.wallStage(90, 24) === 1 && Math.abs(z.r.teams[0].toku - (t0 + 2 * C.TOKU.hit + C.TOKU.wall)) < 1e-9, { stage: z.r.wallStage(90, 24), toku: z.r.teams[0].toku - t0 });
+}
+{
+  // 吹雪の予告: 予告の間はダメージなし。範囲は予告した時の場所・向きのまま（予告の間に動いても）。予告の間に倒されても出る
+  const z = mk('whitecul', 'sayo'); Object.assign(z.B, { x: 1552 + 100, y: 900, hp: 9999 }); z.A.face = 0; z.A.tgt = null; z.r.skill('a');
+  const warn = z.r.fx.some((f: any) => f.color === 'blizzardWarn'), h0 = z.B.hp; z.A.y += 200; z.r.now += WB_WARN - 0.05; z.r.updateEnts(0.05); const h1 = z.B.hp; z.r.now += 0.05; z.r.updateEnts(0.05);
+  ok(`吹雪: ${WB_WARN.toFixed(3)}秒（そらの発射の遅れの最短）の予告の後に出る。範囲は予告した時の場所のまま（WhiteCUL が動いても）`, warn && Math.abs(WB_WARN - CHARS.sora.skill.delay[1]) < 1e-12 && h0 === 9999 && h1 === 9999 && z.B.hp === 9999 - Math.round(CHARS.whitecul.skill.dmg * C.DAMAGE_MULT), { h0, h1, h2: z.B.hp });
+  const k = mk('whitecul', 'sayo'); Object.assign(k.B, { x: 1552 + 100, y: 900, hp: 9999 }); k.A.face = 0; k.A.tgt = null; k.r.skill('a'); k.r.now += 0.1; k.r.damagePlayer(k.A, 9999, 'b'); const dead = !k.A.alive; blz(k.r);
+  ok('吹雪: 予告の間に WhiteCUL が倒されても出る', dead && k.B.hp === 9999 - Math.round(CHARS.whitecul.skill.dmg * C.DAMAGE_MULT), { dead, hp: k.B.hp });
+}
+{
+  // きりたん砲: 撃った時の相手を毎秒120°まで曲がって追う。1発22
+  const z = mk('kiritan', 'sayo'); Object.assign(z.B, { x: 1552 + 150, y: 900, hp: 9999 }); z.A.tgt = { k: 'p', o: z.B, x: z.B.x, y: z.B.y, r: C.PLAYER_RADIUS }; z.r.attack('a', 0);
+  for (let i = 0; i < 4; i++) { z.r.updateShots(0.05); z.B.y += 6; } for (let i = 0; i < 20; i++) z.r.updateShots(0.05);
+  const n = mk('kiritan', 'sayo'); Object.assign(n.B, { x: 1552 + 150, y: 900, hp: 9999 }); n.A.tgt = null; n.r.attack('a', 0); for (let i = 0; i < 4; i++) { n.r.updateShots(0.05); n.B.y += 6; } for (let i = 0; i < 20; i++) n.r.updateShots(0.05);
+  ok(`きりたん砲: 横へ逃げる相手を曲がって追って当たる（1発${Math.round(20 * 1.1 * C.DAMAGE_MULT)}）。相手なしで撃った弾は曲がらない`, 9999 - z.B.hp === Math.round(20 * 1.1 * C.DAMAGE_MULT) && n.B.hp === 9999, { hit: 9999 - z.B.hp, none: 9999 - n.B.hp });
+}
+{
+  // コバコ: 試合開始は玄関。倒されたら、玄関とウッドデッキのうち倒された場所から遠い方で復活し、隣の地点（ホール）へ向かう
+  const R = C.COURIER_ROUTE, last = R.length - 1;
+  const z = mk('sayo'); z.r.courierAt = 0; z.r.updateCouriers(0.05); const s0 = { ...z.r.couriers[0] };
+  const ko = (at: any) => { const c = z.r.couriers[0]; Object.assign(c, { x: at.x, y: at.y }); z.r.koCourier(c, 0); z.r.now = z.r.courierAt; z.r.updateCouriers(0.05); return { ...z.r.couriers[0] }; };
+  const s1 = ko(R[0]), s2 = ko(R[last]);
+  ok(`コバコ: 開始は玄関。玄関で倒すとウッドデッキ（${R[last].room}）から、ウッドデッキで倒すと玄関から復活し、ホールへ向かう`, R[0].room === 'entrance' && R[last].room === 'smoking' && s0.x === C.COURIER_START.x && s1.x === R[last].x && s1.y === R[last].y && s1.wp === last - 1 && s1.dir === -1 && s2.x === C.COURIER_START.x && s2.wp === 1 && s2.dir === 1, { s0, s1, s2 });
+}
+
+
+console.log('--- integ1b（コバコ狩り対策）');
+{
+  // コバコが倒されたら、kobako 以外の作戦の陣営は、復活地点に一番近い Bot 1人が向かう（kobako の陣営・役割の決まったキャラは出さない）。復活後 chase 秒で解く
+  const z = mk('sayo'); z.r.macros = ['std', 'kobako']; z.r.courierAt = 0; z.r.updateCouriers(0.05);
+  const R = C.COURIER_ROUTE, last = R.length - 1, bots = [...z.r.players.values()].filter((q: any) => q.bot);
+  const t0 = bots.filter((q: any) => q.team === 0), t1 = bots.filter((q: any) => q.team === 1);
+  const put = (q: any, at: any, ch = 'sayo') => Object.assign(q, { alive: true, char: ch, x: at.x, y: at.y });
+  put(t0[0], { x: R[last].x + 40, y: R[last].y }); put(t0[1], { x: R[0].x + 40, y: R[0].y }); put(t0[2], { x: R[last].x + 10, y: R[last].y }, 'yurei'); put(t1[0], { x: R[0].x - 40, y: R[0].y + 400 });
+  const before = z.r.akb[0];
+  const c = z.r.couriers[0]; Object.assign(c, { x: R[0].x, y: R[0].y }); z.r.koCourier(c, 1); z.r.items = []; z.r.updateBots(); // 落ちた荷物は拾いに行くので消す
+  const pick = z.r.akb[0], goal = t0[0].goal;
+  z.r.now = z.r.courierAt + C.BOT_ANTI_KOBAKO.chase + 0.1; z.r.updateCouriers(0.05); z.r.updateBots();
+  ok('コバコ狩り対策: コバコが倒されると、復活地点（玄関で倒したのでウッドデッキ）に一番近い Bot 1人（ユーレイちゃんは除く）が向かい、kobako の陣営は出さない。復活後 chase 秒で解く', before === null && pick === t0[0].id && goal === 'antikb' && z.r.akb[1] === null && z.r.akb[0] === null, { before, pick, goal, akb: z.r.akb });
+}
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
 process.exit(fails ? 1 : 0);
