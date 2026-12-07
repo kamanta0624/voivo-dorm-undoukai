@@ -7,21 +7,21 @@ function setup() {
   const r = new GameRoom(); r.setSimulationInterval = (() => {}) as any; r.lock = (() => {}) as any;
   Object.defineProperty(r, 'clients', { value: [] }); { const s0 = process.env.E2E_HOOKS; process.env.E2E_HOOKS = '1'; r.onCreate({ e2e: 'netfix' }); if (s0 === undefined) delete process.env.E2E_HOOKS; } // e2e の部屋は E2E_HOOKS のときだけ作れる（sec1）
   const a = r.addPlayer('a', 0, false), b = r.addPlayer('b', 1, false);
-  a.char = b.char = 'bii'; r.startMatch(); r.beginPlay();
+  a.char = b.char = 'hanamaru'; r.startMatch(); r.beginPlay(); // swap1: 接触の技はビィのオーバードライブから花丸のピンポンダッシュへ
   for (const p of r.players.values()) { p.st.test = { until: Infinity, noAuto: true }; if (p.bot) { p.alive = false; p.respawnAt = Infinity; } }
   r.bosses.forEach((boss) => Object.assign(boss, { x: -500, y: -500 }));
   Object.assign(a, { x: 1500, y: 900 }); Object.assign(b, { x: 1600, y: 900 });
   r.walls = []; r.materials = []; r.items = []; r.couriers = []; r.courierAt = Infinity;
   r.skill('a');
   const effect = r.ents.find((e) => e.kind === 'overload' && e.owner === 'a')!;
-  const has = (id = 'p:b') => effect.marks.some((m: any) => m.id === id);
+  const has = (id = 'p:b') => effect.hit.has(id);
   return { r, a, b, effect, has };
 }
 const finish = (r: GameRoom) => { r.updateEnts(.05); r.finishContactTick(); };
 const target = (r: GameRoom) => r.enemyThings(0).find((t) => thingId(t) === 'p:b')!;
 
 // 停止・低速: 終点判定と同じ結果。相対速度0、最接近時刻の両端、接線も確認。境目 R は相手の体の箱（カプセルの半径）＋ touch（hitbox1）。接線は相手が上（カプセルの下端が近い側）
-const [R, K, HI] = (() => { const { r, b } = setup(), t = target(r), sh = r.hitShape(t); return [sh.r + (CHARS.bii.skill as any).touch, b.y - r.body(t).y, sh.hi]; })(); // K: 足元と体の中心の差（判定は体の中心から測る）、HI: カプセルの線分の上端（足元から）
+const [R, K, HI] = (() => { const { r, b } = setup(), t = target(r), sh = r.hitShape(t); return [sh.r + (CHARS.hanamaru.skill as any).touch, b.y - r.body(t).y, sh.hi]; })(); // K: 足元と体の中心の差（判定は体の中心から測る）、HI: カプセルの線分の上端（足元から）
 for (const [label, start, end, expected] of [
   ['stopped-in', [R - 1, 0], [R - 1, 0], true], ['stopped-out', [R + 1, 0], [R + 1, 0], false],
   ['slow-in', [45, 0], [44, 0], true], ['slow-out', [60, 0], [58, 0], false],
@@ -30,7 +30,7 @@ for (const [label, start, end, expected] of [
 ] as const) {
   const { r, a, b, has, effect } = setup(); b.x = a.x + start[0]; b.y = a.y + start[1];
   r.beginContactTick(); b.x = a.x + end[0]; b.y = a.y + end[1]; finish(r);
-  assert.equal(has(), expected, label); r.updateEnts(.05); assert.equal(effect.marks.length, expected ? 1 : 0, '同じ相手は1回');
+  assert.equal(has(), expected, label); r.updateEnts(.05); assert.equal(effect.hit.size, expected ? 1 : 0, '同じ相手は1回');
   console.log('PASS contact', label);
 }
 {
@@ -50,7 +50,7 @@ for (const lateJump of [false, true]) {
   r.tick(.05); assert.equal(has(), !lateJump); assert.equal(r.contactTick, null);
   console.log('PASS full tick catchup', { lateJump, hit: has() });
 }
-// 相手だけ／ビィだけ／両方の不連続は終点のみ。終点接触は有効。
+// 相手だけ／花丸だけ／両方の不連続は終点のみ。終点接触は有効。
 for (const which of ['owner', 'target', 'both'] as const) for (const endContact of [false, true]) {
   const { r, a, b, has } = setup(); a.x = 1400; b.x = 1600; r.beginContactTick();
   if (which !== 'target') r.relocate('p:a', a, { x: 1700, y: 900 }); else a.x = 1700;

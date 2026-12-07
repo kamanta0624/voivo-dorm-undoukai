@@ -58,7 +58,7 @@ export const HANDLERS = {
     const id = room.owners.get(client.sessionId);
     if (id) room.skillUp(id, m?.a);
   },
-  // タメ中に技の入力を押し直して矢印を動かした（アルの突撃・花丸パンチ）。a: 矢印の向き
+  // タメ中に技の入力を押し直して矢印を動かした（アルの突撃・ビィのねこパンチ）。a: 矢印の向き
   skillAim: (room: GameRoom, client: Client, m?: { a?: number }) => {
     const p = room.players.get(room.owners.get(client.sessionId) ?? '');
     if (p?.alive && Number.isFinite(m?.a)) SKILLS[p.char]?.reAim?.(room, p, m!.a!);

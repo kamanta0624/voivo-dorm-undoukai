@@ -562,7 +562,7 @@ async function assistCheck(A: Tab, B: Tab) {
   check('アシスト同士: 両陣営のアシストが互いを最優先で交戦（予告 → 発動、両方が被弾。白上は大将しか攻撃しない）', ids.length >= 2 && ids.every((id: string) => dmg(id) || foeOf(id)?.char === 'shirakami'), { ids, warned, chars: as.map((p: any) => p.char) });
 }
 
-// 花丸: 花丸パンチ（タメて離すと半透明の拳が直進し、壁を壊して貫通。タメで大きくなる）とパッシブ（壁へ押し込み続けると壊す）
+// ビィ: ねこパンチ（swap1。タメて離すと半透明の拳が直進し、壁を壊して貫通。タメで大きくなる）と花丸のパッシブ（壁へ押し込み続けると壊す）
 // 花丸のパッシブを確かめる場所: 立つマス (x,y) と上下が床、西隣の縦3マスが壊れていない壁（外周以外）、東隣も床。自陣側（マップの左半分）で図書室に一番近いもの
 function pushSpot(broken: number[][]) {
   const tile = (x: number, y: number) => (broken.some(([bx, by]) => bx === x && by === y) ? '.' : MAP.tiles[y]?.[x] ?? ' ');
@@ -580,12 +580,12 @@ async function hanamaruCheck(A: Tab) {
   await aliveOf(A);
   const kitchen = { x: C.RECALL_ROOMS[0].x + C.RECALL_ROOMS[0].w / 2, y: C.RECALL_ROOMS[0].y + C.RECALL_ROOMS[0].h - 20 }; // 給湯室から、壁が壊れていない方（上か下）へ撃つ
   await send(A, 'e2eClearUlt'); // 前の確認で荷物を拾って変身していると技が封印される。変身を解き、落ちている箱も片付ける
-  await send(A, 'e2eChar', { char: 'hanamaru' }); await send(A, 'e2eTeleport', kitchen); await send(A, 'e2eReady'); await sleep(200);
+  await send(A, 'e2eChar', { char: 'bii' }); await send(A, 'e2eTeleport', kitchen); await send(A, 'e2eReady'); await sleep(200); // swap1: 拳はビィのねこパンチ
   const snap0 = await A.snap(), b0 = snap0.broken.length;
   // 撃つ向き: 上下のうち、射程内の最初の壁が壊れていない（外周以外の）方（前の確認や Bot が壊していることがある）
   const intact = (dy: number) => {
     const tx = Math.floor(kitchen.x / 16);
-    for (let ty = Math.floor(kitchen.y / 16) + dy; Math.abs(ty * 16 - kitchen.y) <= DEFS.hanamaru.skill.range; ty += dy) {
+    for (let ty = Math.floor(kitchen.y / 16) + dy; Math.abs(ty * 16 - kitchen.y) <= DEFS.bii.skill.range; ty += dy) {
       const c = snap0.broken.some(([bx, by]: number[]) => bx === tx && by === ty) ? '.' : MAP.tiles[ty]?.[tx] ?? ' ';
       if (c !== '.') return c === '#' && ![-1, 0, 1].some((ey) => [-1, 0, 1].some((ex) => (MAP.tiles[ty + ey]?.[tx + ex] ?? ' ') === ' '));
     }
@@ -600,12 +600,12 @@ async function hanamaruCheck(A: Tab) {
   const flying = await A.until((x) => (x.e2eFists ?? 0) > f0, 1500), drawn = ((await A.snap()).e2eFists ?? 0) - f0; await A.shot('h1_fist');
   await A.until((x) => !x.ents.some((e: any) => e.kind === 'fist'), 3000); await sleep(200);
   const b1 = (await A.snap()).broken.length, c1 = await cracks(); await A.shot('h2_fist_after');
-  check('花丸パンチ（タメなし）: 拳が前方へ飛び、当たった壁が段階を進める（割れ目が付く・小破が中破になる。中破だった壁なら壊れてマップに反映）', flying && drawn > 0 && c1 > c0, { drawn, broken: [b0, b1], stages: [c0, c1] });
+  check('ねこパンチ（タメなし）: 拳が前方へ飛び、当たった壁が段階を進める（割れ目が付く・小破が中破になる。中破だった壁なら壊れてマップに反映）', flying && drawn > 0 && c1 > c0, { drawn, broken: [b0, b1], stages: [c0, c1] });
   // チャージ（aim1: CT 明けから自動）: 頭上のゲージ。最大（25秒分）でフィールドの右クリック長押し→マウスで上へ向けて離すと、溜め（1秒）の後に最大の拳が上へ。
   // レベル2（10秒分）で技ボタン（左クリック）→マウスで左へ向けて離すと、溜め（0.5秒）の後にレベル2の拳が左へ
   // 敵が来にくい自陣の図書室で行う。溜め中に敵 Bot の攻撃で倒されると不発になるので、被弾・撃破で中断された回だけ最大3回やり直す（中断なしの失敗はやり直さない）
-  const meOf = (x: any) => x.players.find((p: any) => p.id === x.me), mineFist = (x: any) => x.ents.filter((e: any) => e.kind === 'fist' && e.team === meOf(x)?.team && Math.hypot(e.x - meOf(x).x, e.y - meOf(x).y) < 120); // 自分の拳（ほかの Bot の花丸の拳は除く。出た直後なので自分の近く）
-  const H = DEFS.hanamaru.skill, fistR = (lv: number) => (x: any) => mineFist(x).some((e: any) => Math.abs(e.r - H.r * H.lv[lv].size) < 1e-6);
+  const meOf = (x: any) => x.players.find((p: any) => p.id === x.me), mineFist = (x: any) => x.ents.filter((e: any) => e.kind === 'fist' && e.team === meOf(x)?.team && Math.hypot(e.x - meOf(x).x, e.y - meOf(x).y) < 120); // 自分の拳（ほかの拳は除く。出た直後なので自分の近く）
+  const H = DEFS.bii.skill, fistR = (lv: number) => (x: any) => mineFist(x).some((e: any) => Math.abs(e.r - H.r * H.lv[lv].size) < 1e-6);
   const fistA = async () => mineFist(await A.snap())[0]?.a;
   let gauge = false, wind = false, big = false, mid = false, tries = 0, aBig: number | undefined, aMid: number | undefined;
   const interrupted: string[] = [];
@@ -627,10 +627,11 @@ async function hanamaruCheck(A: Tab) {
     if (!mid && (!m?.alive || m.hp < hp0)) { interrupted.push(`btn${tries}`); await A.until((x) => !x.ents.some((e: any) => e.kind === 'fist'), 4000); continue; }
     break;
   }
-  if (interrupted.length) log('  花丸パンチの溜め: 敵の攻撃で中断してやり直した', { interrupted, tries: Math.min(tries, 3) });
-  check(`花丸パンチ: CT 明けから自動でチャージ（頭上のゲージ）。${H.lv[2].t}秒分で右クリック長押し→マウスの向き（上）に溜め${H.lv[2].wind}秒の後に最大の拳（半径×${H.lv[2].size}）、${H.lv[1].t}秒分で技ボタン→マウスの向き（左）にレベル2（半径×${H.lv[1].size}）`,
+  if (interrupted.length) log('  ねこパンチの溜め: 敵の攻撃で中断してやり直した', { interrupted, tries: Math.min(tries, 3) });
+  check(`ねこパンチ: CT 明けから自動でチャージ（頭上のゲージ）。${H.lv[2].t}秒分で右クリック長押し→マウスの向き（上）に溜め${H.lv[2].wind}秒の後に最大の拳（半径×${H.lv[2].size}）、${H.lv[1].t}秒分で技ボタン→マウスの向き（左）にレベル2（半径×${H.lv[1].size}）`,
     gauge && wind && big && mid && aBig !== undefined && angDiff(aBig, -Math.PI / 2) < 0.05 && aMid !== undefined && angDiff(aMid, Math.PI) < 0.05, { gauge, wind, big, mid, aBig, aMid, tries: Math.min(tries, 3), interrupted });
   // パッシブ: 自陣側で、今も壊れていない壁（外周以外、縦3マス）へ西向きに押し込む。前の確認や Bot が壊した壁は避ける（図書室に一番近い場所）
+  await send(A, 'e2eChar', { char: 'hanamaru' }); // パッシブは花丸に残す
   const spot = pushSpot((await A.snap()).broken);
   await aliveOf(A); await send(A, 'e2eTeleport', { x: spot.x * 16 + 11, y: spot.y * 16 + 8 }); await sleep(150);
   const wall = (x: any) => x.broken.some(([bx, by]: number[]) => bx === spot.x - 1 && by === spot.y), p0 = wall(await A.snap()); // 押し込んだ西隣の壁（ほかの壁の破壊と混ぜない）

@@ -116,3 +116,4 @@ PY=~/MCP_Learning/image_gen_mcp/.venv/bin/python npm run assets
 - 検証の行に `//` のコメントを書くと、同じ行のあとの文が消える（1行に複数の文を書いているので、コメントは行末に）
 
 - 照準の向きで出す技は `room.skillAim(p, R)`（矢印で狙わない技の向き＝自動照準の対象の方向、いなければ向き）。矢印で狙えるのは `arrow` の付いた技だけ（`skillUp` は arrow の無い技を無視する。e2e・動画で技を出す時は `skill` を送る）（tune9b）
+- 技を別のキャラへ移す・入れ替える時（swap1）: server・client の skills はキャラ key ごとのファイルなので中身を移し、`CHARS.<key>.skill` の参照を直す。ほかに合わせる所: GameRoom.ts の接触の呼び出し（`dashContacts`）、commentary.ts の `zone` の case、main.ts の `BUFF` の技名、commentary_script.json の `parts.skill`、verify（server・netfix・netmeasure・e2e・commentary）のキャラ key。パッシブは技のファイルの `afterMove` にあるので、残す側へ持っていく。入れ替えたキャラを含まない編成の golden が変わらないことを確かめてから取り直す

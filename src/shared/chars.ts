@@ -23,10 +23,11 @@ const MELEE: AaMode = { name: '近接', kind: 'melee', range: C.ATTACK_RANGE, cd
 const def = (d: Partial<CharDef> & Pick<CharDef, 'skill' | 'desc' | 'stat'>): CharDef => ({ walk: 'normal', aa: [MELEE], toku: 0, ...d });
 
 export const CHARS: Record<string, CharDef> = {
-  // 花丸パンチ: CT 明けから自動でチャージ（発射・撤退で0）。チャージの秒数が lv[i].t 以上でレベル i+1（最後のレベルで止まる）。発動（矢印で向きを決める）で lv[i].wind 秒溜めて（移動不可・向きは変えられる）から拳を発射。拳はレベルの size 倍の半径・dmg 倍の威力・speed 倍の弾速
-  // 拳: 前方へ直進（speed px/秒、range px で消える）、半径 r の拳がキャラ（1体1回）にダメージ・壁を破壊して貫通。芯（半径 core、タメで変わらない）が壊せない壁に触れると消える。パッシブ: 壁へ push 秒押し込み続けるとその壁を壊す（reach: 前方の壁を探すタイル数、w×d: 壊す範囲(タイル)）。Bot: 壁破壊で経路が botSave(px)以上短くなるなら使う（botCheck 秒ごとに判定。壁破壊はタメなし）。敵へはその時のチャージのレベルで撃つ
+  // ピンポンダッシュ（swap1: ビィのオーバードライブから）: dur 秒、移動 speed 倍・通常攻撃しない。every 秒ごとにその場へ残像（敵の通常攻撃・自動照準の対象になるおとり。decoyLife 秒か攻撃を受けると消える。HP decoyHp）を置く
+  // 触れた瞬間（中心間 敵の半径＋touch px 以内のプレイヤー・大将）に dmg（大将へは bossDmg）＋花丸から離れる向きへ knock px はじく（大将・重いアシストははじかない）。同じ敵は1回の技で1回。Bot: 敵が botRange 内なら使い、当てていない敵へ寄る
+  // パッシブ: 壁へ push 秒押し込み続けるとその壁を壊す（w×d: 壊す範囲(タイル)）
   // 通常攻撃はハンマー（role1）: 狙った敵の足元を中心にした直径 area の円に当たり、円にかかる壊せる壁も削る。1発は近接の dmg 倍
-  hanamaru: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, aa: [{ ...MELEE, name: 'ハンマー', dmg: 1.6 /* integ1b: 2→1.6（0.8倍） */, cd: C.ATTACK_COOLDOWN_MELEE * 2 /* tune_hb1: 1→2秒（本人「クールタイムを倍に」） */, area: 60, walls: true, fx: 'hammer' }], desc: '時間とともに力が溜まり、溜まった分だけ大きな拳をまっすぐ飛ばす（大きいほど撃つ前の溜めが長い）。溜まるほど拳が大きく強く、遅くなる。当たった敵にダメージ、壁を削り、壊れたら突き進む', passive: '壁に押し込み続けると、その壁を壊す', role: 'fighter', skill: { name: '花丸パンチ', ct: 5 /* tune9b: 10→5 */, speed: 360, range: 520, r: 30, core: 8 /* tune9b: 15→8 */, dmg: 40, reach: 3, w: 3, d: 2, push: 0.05, botSave: 320, botCheck: 0.25, lv: [{ t: 0, size: 1, dmg: 0.8, speed: 1, wind: 0 }, { t: 10, size: 1.5, dmg: 1.2, speed: 0.75, wind: 0.5 }, { t: 25, size: 2, dmg: 1.76, speed: 0.55, wind: 1 }] } }),
+  hanamaru: def({ stat: { hp: 120, atk: 24, speed: 170, vision: 300 }, aa: [{ ...MELEE, name: 'ハンマー', dmg: 1.6 /* integ1b: 2→1.6（0.8倍） */, cd: C.ATTACK_COOLDOWN_MELEE * 2 /* tune_hb1: 1→2秒（本人「クールタイムを倍に」） */, area: 60, walls: true, fx: 'hammer' }], desc: 'しばらく足が速くなり、残像（おとり）を残しながら走る。触れた敵にすぐダメージを与えて突き飛ばす（1回の技で同じ敵には1回）', passive: '壁に押し込み続けると、その壁を壊す', role: 'fighter', skill: { name: 'ピンポンダッシュ', ct: 10, dur: 1.5, touch: 40, speed: 1.6, every: 0.2, decoyLife: 1, decoyHp: 1, dmg: 60, bossDmg: 30, knock: C.PLAYER_RADIUS * 2 /* 1キャラ分 */, botRange: 150, w: 3, d: 2, push: 0.05 } }),
   // 吹雪は予告（そらの発射の遅れの最短＝sora.skill.delay[1] 秒。範囲は予告した時の場所・向きのまま。予告の間も動ける。role1）の後に出る
   // 通常攻撃はクナイ投げ（中距離。射程は吹雪の長さと同じ 200、間隔は近接の1.1倍、威力の倍率は近接と同じ。fb1124）。弾速は仮置き
   whitecul: def({ stat: { hp: 96, atk: 19.2, speed: 187, vision: 390 }, desc: '中距離でクナイを投げて戦う。技は前方に吹雪を起こし、範囲の敵にダメージを与えてはじき飛ばす', role: 'speed', aa: [{ name: 'クナイ', kind: 'shot', range: 150, cd: C.ATTACK_COOLDOWN_MELEE * 1.0, dmg: 1, shot: 'kunai', speed: 600 }], skill: { name: '吹雪', ct: 7.2, len: 200, w: 80, dmg: 20, push: 80 } }),
@@ -38,9 +39,9 @@ export const CHARS: Record<string, CharDef> = {
   // arrow: 技の矢印の表示だけの長さ(px。突撃の距離・判定は変えない)、windup: タメの秒数、speed/side: 進む速さ・進行方向に垂直な移動の速さ（移動速度に対する倍率）、dur: 最大秒数、len×w: エフェクト（＝攻撃判定）の大きさ、head: 頭の中心の自キャラからの距離、smoke: 煙が消えるまでの秒数、spin: 渦の回転(ラジアン/秒)
   // fx: 見た目。渦: 筋の本数・[色, 太さ, 不透明度]（交互）・回り込む量(ラジアン)・半径（始め〜終わり）・尾へずれる量(px)。警告: 点滅の間隔・矢印の数。タメ中の白い点滅の間隔
   aru: def({ stat: { hp: 96, atk: 19.2, speed: 187, vision: 390 }, desc: 'タメてから決めた方向へ突撃。壁を削り、触れた敵にダメージ', role: 'fighter' /* role1: speed→fighter（表示だけ） */, skill: { name: '突撃', ct: 6, arrow: 190, windup: 0.8, speed: 1, side: 0.4, dur: 2, len: 160, w: 126, head: 40, dmg: 60, smoke: 0.6, spin: 9, fx: { strands: 7, lines: [[0xff8a00, 6, 0.85], [0xffe14a, 4, 0.9]], turn: Math.PI * 2.6, r0: 4, r1: 70, back: 80, warnBlinkMs: 120, arrows: 5, blinkMs: 90 } } }),
-  // オーバードライブ: dur 秒、移動 speed 倍・通常攻撃しない。every 秒ごとにその場へ残像（敵の通常攻撃・自動照準の対象になるおとり。decoyLife 秒か攻撃を受けると消える。HP decoyHp）を置く
-  // 触れた敵（中心間 敵の半径＋touch px 以内のプレイヤー・大将）にダメージ予約（同じ敵は1回のオーバードライブで1回）。終了時に予約が1人以上いれば pose 秒ポーズで硬直してから予約の全員へ dmg（大将へは bossDmg）。途中で倒されたら不発。Bot: 敵が botRange 内なら使い、予約していない敵へ寄る
-  bii: def({ stat: { hp: 84, atk: 14.4, speed: 170, vision: 300 }, desc: '少し離れた敵に爪の衝撃波を飛ばして戦う。技はしばらく足が速くなり、残像（おとり）を残しながら走る。触れた敵に印を付け、終わるとポーズして印の敵全員にダメージ（途中で倒されると不発）', role: 'support', aa: [{ ...MELEE, name: '爪', range: 150, area: 40 }] /* tune_hb2 B案: 爪の衝撃波を少し遠くに（アルの近接の斬撃と同じ絵を、狙った敵の足元に。射程150＝あいえるたん・WhiteCUL の中距離と同じ、直径40の円＝ほぼ単体、間隔1秒・1倍は近接のまま） */, skill: { name: 'オーバードライブ', ct: 10 /* tune_hb1: bii5 の分身から tune9b 前（c5104df）の残像・予約・爆発に戻す */, dur: 1.5, touch: 40, speed: 1.6, every: 0.2, decoyLife: 1, decoyHp: 1, pose: 0.5, dmg: 60, bossDmg: 30, botRange: 150 } }),
+  // ねこパンチ（swap1: 花丸の花丸パンチを性能そのまま）: CT 明けから自動でチャージ（発射・撤退で0）。チャージの秒数が lv[i].t 以上でレベル i+1（最後のレベルで止まる）。発動（矢印で向きを決める）で lv[i].wind 秒溜めて（移動不可・向きは変えられる）から拳を発射。拳はレベルの size 倍の半径・dmg 倍の威力・speed 倍の弾速
+  // 拳: 前方へ直進（speed px/秒、range px で消える）、半径 r の拳がキャラ（1体1回）にダメージ・壁を破壊して貫通。芯（半径 core、タメで変わらない）が壊せない壁に触れると消える。Bot: 壁破壊（reach: 前方の壁を探すタイル数、w×d: 壊す範囲(タイル)）で経路が botSave(px)以上短くなるなら使う（botCheck 秒ごとに判定。壁破壊はタメなし）。敵へはその時のチャージのレベルで撃つ
+  bii: def({ stat: { hp: 84, atk: 14.4, speed: 170, vision: 300 }, desc: '時間とともに力が溜まり、溜まった分だけ大きな拳をまっすぐ飛ばす（大きいほど撃つ前の溜めが長い）。溜まるほど拳が大きく強く、遅くなる。当たった敵にダメージ、壁を削り、壊れたら突き進む', role: 'support' /* swap1: 通常攻撃は tune_hb2 前の近接に戻す */, skill: { name: 'ねこパンチ', ct: 5, speed: 360, range: 520, r: 30, core: 8, dmg: 40, reach: 3, w: 3, d: 2, botSave: 320, botCheck: 0.25, lv: [{ t: 0, size: 1, dmg: 0.8, speed: 1, wind: 0 }, { t: 10, size: 1.5, dmg: 1.2, speed: 0.75, wind: 0.5 }, { t: 25, size: 2, dmg: 1.76, speed: 0.55, wind: 1 }] } }),
   ierutan: def({ stat: { hp: 84, atk: 14.4, speed: 170, vision: 300 }, desc: '中距離で弾を撃って戦う。技はまわりの味方と自分をアップグレードし、しばらく通常攻撃の間隔を短くして回復し続ける', role: 'support', aa: [{ name: '弾', kind: 'shot', range: 150, cd: C.ATTACK_COOLDOWN_MELEE, dmg: 1, shot: 'bullet', speed: 600 }], skill: { name: 'アップグレード', ct: 8, r: 200, cd: 0.8, dur: 5, regen: 3 } }), // r: 範囲の円の半径（体の中心から。通常攻撃の射程150より少し広く。2026-11-28 ierutan3 で長方形 400×300 から戻した。仮置き）、cd: 効果中の通常攻撃の間隔の倍率（アシストには掛けない）、regen: 効果中の毎秒の回復量
   // 東北ずん子: 近接のパンチと遠距離（きりたんと同じ2モード。対象が far より遠ければ遠距離）。aarange1 でパンチは試験的に外し、遠距離だけ（far は戻すとき用に残す。近接がなければ近い対象も遠距離で撃つ）。数値は仮置き（パンチは包丁より1発が強く、DPS は花丸の通常攻撃より低い）
   // ずんだアロー: 発射時の照準の対象1体を追う矢（弾速 arrowSpeed、進行方向は毎秒 turn ラジアンまでしか曲がらない。対象が倒れた・対象にならなくなったら直進。壁・life 秒で消える）
@@ -132,13 +133,13 @@ export const RADAR_AXES = ['HP', '攻撃力', 'クールタイム', '技威力',
 export const RADAR_STEPS = { hit: [15, 20, 25, 30], aacd: [-1.5, -1.25, -1, -0.75], power: [30, 60, 100, 150], vision: [300, 330, 360, 390] };
 // 技1回の合計ダメージ（1人に全部当たった時。溜め・悪行で変わる技は一番弱い時）。技の数値を変えたら合わせる（role2）
 export const SKILL_POWER: Record<string, number> = {
-  hanamaru: 40 * 0.8, // 溜めなしの拳
+  hanamaru: 60, // 1人への接触
   whitecul: 20,
   sayo: (3 / 0.3) * 12, // dur/every 回 × dmg
   metan: (2.4 / 0.4) * 12, // dur/rehit 回 × dmg
   mochiko: 6 * (15 / 1) * 6, // ファンネル n 機 × life/every 発 × dmg
   aru: 60,
-  bii: 35, // 分身1体の接触
+  bii: 40 * 0.8, // 溜めなしの拳
   ierutan: 0, // 味方の強化（ダメージなし）
   zunko: 0, // ずんだ餅にする（ダメージなし）
   kiritan: 6 * 4 * 3, // dmg × perTarget × volleys

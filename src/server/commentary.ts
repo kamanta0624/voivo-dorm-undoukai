@@ -559,7 +559,7 @@ export class Director {
     const room = this.room, S = CHARS[p.char]?.skill, foes = (list: any[]) => list.filter((t) => t.k === 'p' && !t.o.assist).map((t) => t.o.id as string);
     const R = C.PLAYER_RADIUS;
     switch (p.char) {
-      case 'hanamaru': {
+      case 'bii': { // ねこパンチ
         const start = foes(room.inRectAhead(p, room.aimOf(p), S.range, S.r * 2));
         let first = true;
         const fists = () => room.ents.filter((e) => e.kind === 'fist' && e.owner === p.id);
@@ -569,10 +569,6 @@ export class Director {
         active: () => !!(p.st.charge || room.stat(p, 'rush')),
         zone: () => p.st.charge ? foes(room.inRectAhead(p, p.sk.a, room.speedOf(p) * S.speed * S.dur, S.w)) : room.stat(p, 'rush') ? foes(room.enemyThings(p.team).filter((t) => inDashShape(S, t.x, t.y, p.x, p.y, p.sk.a, t.r))) : [],
       };
-      case 'bii': { // オーバードライブ: 予約した敵（終了まで被弾しなければ回避）
-        const ov = () => room.ents.find((e) => e.kind === 'overload' && e.owner === p.id);
-        return { active: () => !!ov(), zone: () => ((ov()?.marks ?? []) as { id: string }[]).filter((m) => m.id.startsWith('p:')).map((m) => m.id.slice(2)).filter((id) => !room.players.get(id)?.assist) };
-      }
       case 'metan': return { active: () => !!room.stat(p, 'drill'), zone: () => (room.stat(p, 'drill') ? foes(room.inRectAhead(p, room.aimOf(p), S.len, S.w)) : []) };
       case 'sayo': return { active: () => !!room.stat(p, 'dance'), zone: () => (room.stat(p, 'dance') ? foes(room.inBodyCircle(p, S.r)) : []) };
       case 'zunko': {

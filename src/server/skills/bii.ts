@@ -1,99 +1,141 @@
-// 猫使ビィ: オーバードライブ（加速・通常攻撃なし・残像のおとりを置く。触れた敵にダメージ予約 → 終了時にポーズ → 予約の全員へダメージ。途中で倒されたら不発）
-import type { GameRoom, Player, Ent, Thing } from '../GameRoom';
-import { thingId } from '../GameRoom';
+// 猫使ビィ: ねこパンチ（swap1: 花丸の花丸パンチを性能そのまま移した。CT 明けから自動でチャージ。発動で向きを決め、レベル2以上は溜めてから拳を発射。前方へ直進、キャラにダメージ・壁は1発1段階進め、壊れたら貫通。チャージのレベルで大きさ・威力・弾速が変わる）。Bot は拳1発で壊れる壁（中破）なら壊して近道する
+import type { GameRoom, Player, Ent } from '../GameRoom';
+import { unbreakable, thingId } from '../GameRoom';
 import type { Skill } from './index';
-import { CONFIG as C } from '../../shared/config';
-import { CHARS, moveWalls } from '../../shared/chars';
-import { moveBody } from '../../shared/geom';
+import { CONFIG as C, Pt, Rect } from '../../shared/config';
+import { CHARS } from '../../shared/chars';
+import { circleRect } from '../../shared/geom';
+import { findPath } from '../pathfind';
 
-const B = CHARS.bii.skill;
-type Mark = { id: string; ko: number }; // 予約した敵（thingId）と、予約した時点の撃破時刻（倒れて復活した相手は外す）
+const H = CHARS.bii.skill, T = C.TILE;
 
-// 予約がまだ有効な敵（生きていて、予約後に倒れていない）
-const marked = (room: GameRoom, e: Ent) => (e.marks as Mark[])
-  .map((m) => ({ m, t: room.enemyThings(e.team).find((t) => thingId(t) === m.id) }))
-  .filter((x): x is { m: Mark; t: Thing } => !!x.t && (x.t.k !== 'p' || x.t.o.koAt === x.m.ko))
-  .map((x) => x.t);
-
-// オーバードライブの進行（ビィ1人に1つ。owner のビィが倒れたら予約ごと消える）
-function update(room: GameRoom, e: Ent, dt: number) {
-  const p = room.players.get(e.owner);
-  if (!p?.alive || (!p.st.overload && !p.st.overloadPose)) return room.removeEnt(e); // 途中で倒された: 不発
-  Object.assign(e, { x: p.x, y: p.y });
-  if (room.stat(p, 'overload')) {
-    if (room.now >= e.nextDecoy - 1e-9) { e.nextDecoy += B.every; decoy(room, p); } // 1e-9: 時刻の足し算の誤差でtickが1つずれないように
-    if (!room.contactTick) reserveBiiContacts(room, e); // 単体更新時は従来の終点判定
-  } else if (p.st.overload) {
-    // 終了: 予約がいればポーズ（硬直）、いなければ何もしない。ポーズの終わり＝爆発は技の終了時刻＋pose（予約の残り秒の表示と一致させる）
-    const end = p.st.overload.until;
-    delete p.st.overload;
-    if (!marked(room, e).length) return room.removeEnt(e);
-    p.st.overloadPose = { until: end + B.pose, lock: true, still: true, noAttack: true, cancel: true };
-  } else if (!room.stat(p, 'overloadPose')) {
-    // ポーズの終わり: 予約の全員へダメージ
-    delete p.st.overloadPose;
-    for (const t of marked(room, e)) { room.hitThing(p, t, t.k === 'boss' ? B.bossDmg : B.dmg); room.addFx({ x: t.x, y: t.y, team: p.team }, 'aura', { r: t.r + 16, color: 'boom' }); }
-    return room.removeEnt(e);
+// 前方の壁（幅 w × 奥行 d タイル）。外周の壁は除く
+// from: 壊し始める壁タイル（なければ p の正面 reach マス以内の最初の壁）。S: reach・w・d を持つ技の数値（花丸のパッシブも使う）
+export function breakTiles(room: GameRoom, p: Pt, a: number, from?: number[], S: { [k: string]: any } = H): number[][] {
+  const [dx, dy] = Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a)) ? [Math.sign(Math.cos(a)), 0] : [0, Math.sign(Math.sin(a))];
+  let sx: number, sy: number;
+  if (from) [sx, sy] = from;
+  else {
+    const tx = Math.floor(p.x / T), ty = Math.floor(p.y / T);
+    let k = 1;
+    while (k <= S.reach && room.tiles[ty + dy * k]?.[tx + dx * k] !== '#') k++;
+    if (k > S.reach) return [];
+    sx = tx + dx * k; sy = ty + dy * k;
   }
-  marksView(room, p, e);
-}
-
-function marksView(room: GameRoom, p: Player, e: Ent) {
-  // 予約の目印（両陣営に送る）。位置はクライアントが対象の描画位置から引く。at: 爆発の時刻（技の終了時刻＋pose）、left: 爆発までの残り秒、sc: 対象の表示倍率（マークの高さ）
-  const at = p.st.overloadPose?.until ?? (p.st.overload?.until ?? room.now) + B.pose;
-  e.v = marked(room, e).map((t) => ({ id: thingId(t), r: t.r, at, left: Math.max(0, at - room.now), sc: t.k === 'boss' ? 2 : t.k === 'p' && t.o.assist ? C.ASSIST.scale : 1 }));
-}
-
-// 両者の相対移動の最接近点。瞬間移動・出現を含む組は終点だけを見る。
-export function reserveBiiContacts(room: GameRoom, e: Ent) {
-  const p = room.players.get(e.owner);
-  if (room.phase !== 'playing' || !p?.alive || !room.stat(p, 'overload')) return;
-  const c = room.bodyOf(p), motion = room.contactTick, ownerId = `p:${p.id}`;
-  for (const t of room.enemyThings(p.team)) {
-    if ((t.k !== 'p' && t.k !== 'boss') || !room.targetable(t)) continue;
-    const id = thingId(t), b = room.body(t), c0 = motion?.starts.get(ownerId), b0 = motion?.starts.get(id);
-    let dx = b.x - c.x, dy = b.y - c.y;
-    if (c0 && b0 && !motion!.jumped.has(ownerId) && !motion!.jumped.has(id)) {
-      const x0 = b0.x - c0.x, y0 = b0.y - c0.y, vx = dx - x0, vy = dy - y0, len2 = vx * vx + vy * vy;
-      const u = len2 ? Math.max(0, Math.min(1, -(x0 * vx + y0 * vy) / len2)) : 0;
-      dx = x0 + vx * u; dy = y0 + vy * u;
+  const out: number[][] = [];
+  for (let j = 0; j < S.d; j++) {
+    for (let i = -Math.floor(S.w / 2); i <= Math.floor(S.w / 2); i++) {
+      const x = sx + dx * j + (dy ? i : 0), y = sy + dy * j + (dx ? i : 0);
+      if (room.tiles[y]?.[x] === '#' && !unbreakable(x, y)) out.push([x, y]);
     }
-    const sh = room.hitShape(t), fy = dy + (t.y - b.y), cy = Math.max(fy - sh.hi, Math.min(fy - sh.lo, 0)); // 相手の体の箱（足元から上へ lo〜hi の線分、半径 r）までの距離で測る（hitbox1）
-    if (Math.hypot(dx, cy) > sh.r + B.touch) continue;
-    if (!e.marks.some((m: Mark) => m.id === id)) e.marks.push({ id, ko: t.k === 'p' ? t.o.koAt : 0 });
   }
-  marksView(room, p, e);
+  return out;
 }
 
-// 残像（おとり）をその場に置く
-function decoy(room: GameRoom, p: Player) {
-  room.ents.push({ id: room.nextId++, kind: 'biiDecoy', team: p.team, owner: p.id, x: p.x, y: p.y, r: C.PLAYER_RADIUS, body: 'unit', dot: 1, hp: B.decoyHp, a: p.face, until: room.now + B.decoyLife });
+// 拳: 直進し（f.sp px/秒）、キャラ（1体1回）に f.dmg、壁（半径 f.r）は1発で1マス1段階進め、壊れたら貫通。射程を飛ぶか、芯（半径 H.core、タメで変わらない）が壊せない壁・壊れずに残った壁に触れると消える
+// 芯の外側だけが壊せない壁に触れているなら壊さずに飛び続ける（狭い通路でも撃てる）。結果画面では壁を壊さない
+function updateFist(room: GameRoom, f: Ent, dt: number) {
+  const owner = room.players.get(f.owner);
+  let step = Math.min(f.sp * dt, f.left), gone = !owner;
+  while (step > 0 && !gone) {
+    const d = Math.min(8, step);
+    f.x += Math.cos(f.a) * d; f.y += Math.sin(f.a) * d; f.left -= d; step -= d;
+    const tiles: number[][] = [];
+    for (let ty = Math.floor((f.y - f.r) / T); ty <= Math.floor((f.y + f.r) / T); ty++) for (let tx = Math.floor((f.x - f.r) / T); tx <= Math.floor((f.x + f.r) / T); tx++) {
+      const b = { x: tx * T, y: ty * T, w: T, h: T };
+      if (room.tiles[ty]?.[tx] !== '#' || !circleRect(f.x, f.y, f.r, b)) continue;
+      if (!unbreakable(tx, ty)) tiles.push([tx, ty]);
+      else if (circleRect(f.x, f.y, H.core, b)) gone = true;
+    }
+    if (gone) break;
+    if (tiles.length && room.phase === 'playing') {
+      const adv = room.hitWalls(tiles, f.wallHit, 1, owner);
+      if (adv.length) room.addFx(f, 'wall', { tiles: adv, r: 0 });
+      if (adv.length && !f.broke) { f.broke = true; room.addToku(f.team, owner!, 'wall'); } // 1回の技につき1回
+      if (tiles.some(([tx, ty]) => room.tiles[ty][tx] === '#' && circleRect(f.x, f.y, H.core, { x: tx * T, y: ty * T, w: T, h: T }))) { gone = true; break; } // 壊れずに残った壁に芯が触れた: 消える
+    }
+    for (const t of room.enemyThings(f.team)) {
+      if ((t.k !== 'p' && t.k !== 'boss') || f.hit.has(thingId(t)) || room.bodyDist(t, f.x, f.y) > f.r) continue;
+      f.hit.add(thingId(t));
+      room.hitThing(owner!, t, f.dmg);
+    }
+  }
+  if (gone || f.left <= 0) room.removeEnt(f);
 }
-// 残像: decoyLife 秒で消える（攻撃を受けたら hitThing が消す）
-function updateDecoy(room: GameRoom, e: Ent) {
-  if (room.now >= e.until) room.removeEnt(e);
+
+// チャージの秒数 → レベル（lv の添字）
+const fistLevel = (held: number) => H.lv.reduce((k: number, l: any, i: number) => (held >= l.t - 1e-9 ? i : k), 0); // 1e-9: 時刻の足し算の誤差
+
+// 自動チャージ: CT 明けから進み、発射（CT）・撤退で0に戻る。今のチャージ秒数
+function charge(room: GameRoom, p: Player) {
+  if (p.sk.koAt === undefined) p.sk.koAt = p.koAt;
+  else if (p.sk.koAt !== p.koAt) { p.sk.koAt = p.koAt; p.sk.from = room.now; } // 撤退から戻った: 0から
+  return Math.max(0, room.now - Math.max(p.skillReadyAt, p.sk.from ?? -Infinity));
+}
+
+// 拳を出す（命中・破壊は updateFist）。lv: チャージのレベル（lv の添字）、a: 向き
+function fire(room: GameRoom, p: Player, lv: number, a: number) {
+  const L = H.lv[lv];
+  if (process.env.E2E_HOOKS) room.e2eFists.set(p.id, (room.e2eFists.get(p.id) ?? 0) + 1); // e2e: 拳を出した回数（すぐ壁に当たって消えた拳もスナップショットに関係なく数える）
+  room.ents.push({ id: room.nextId++, kind: 'fist', team: p.team, owner: p.id, x: p.x, y: p.y, r: H.r * L.size, body: null, a, left: H.range, sp: H.speed * L.speed, dmg: H.dmg * L.dmg, hit: new Set(), broke: false, wallHit: new Set() });
+}
+
+// 毎tick: 溜めが終わったら発射。CT 明けはチャージの見た目（fistCharge）を付ける
+function step(room: GameRoom, p: Player) {
+  const w = p.st.fistWind;
+  if (w && room.now - w.at! >= H.lv[p.sk.flv].wind - 1e-9) { delete p.st.fistWind; fire(room, p, p.sk.flv, p.sk.fa); }
+  charge(room, p);
+  if (room.now >= p.skillReadyAt && !p.st.fistWind) p.st.fistCharge ??= { until: Infinity, view: () => ({ t: charge(room, p) }) };
+  else delete p.st.fistCharge;
 }
 
 const skill: Skill = {
-  oneShot: () => B.dmg, // 倒せる相手のマーク（fb1128）: 1回分
+  oneShot: (room, p) => H.dmg * H.lv[fistLevel(charge(room, p))].dmg, // 倒せる相手のマーク（fb1128）: 今の溜めの拳1発
+  // 発動: 今のチャージのレベルで、向きを決めて溜め（lv[].wind 秒、移動不可。溜め中は矢印で向きを変えられ、発射時点の向きで確定）→ 発射。CT はここから。Bot の壁破壊はチャージによらずレベル1で即発射
   use(room, p) {
-    p.st.overload = { until: room.now + B.dur, speed: B.speed, noAttack: true, cancel: true };
-    room.ents = room.ents.filter((e) => !(e.kind === 'overload' && e.owner === p.id));
-    room.ents.push({ id: room.nextId++, kind: 'overload', team: p.team, owner: p.id, x: p.x, y: p.y, r: 0, body: null, marks: [], nextDecoy: room.now + B.every, v: [] });
-    decoy(room, p); // 発動した位置に1つ目
+    delete p.st.fistCharge;
+    if (p.sk.wallAim !== undefined) { fire(room, p, 0, p.sk.wallAim); p.sk.wallAim = undefined; return; }
+    const lv = fistLevel(charge(room, p)), a = room.skillAim(p, H.range);
+    if (!H.lv[lv].wind) { fire(room, p, lv, a); return; }
+    Object.assign(p.sk, { flv: lv, fa: a });
+    p.st.fistWind = { until: Infinity, at: room.now, lock: true, still: true, cancel: true, view: () => ({ a: p.sk.fa, lv: p.sk.flv }) };
   },
-  // Bot: オーバードライブ中は、まだ予約していない一番近い敵へ寄る（通常の移動の代わり）
-  afterMove(room, p, dt, px, py, locked) {
-    if (!p.bot || locked || !room.stat(p, 'overload')) return;
-    const e = room.ents.find((x) => x.kind === 'overload' && x.owner === p.id);
-    const t = room.enemyThings(p.team).filter((t) => (t.k === 'p' || t.k === 'boss') && room.targetable(t) && room.reach(p, t) && !e?.marks.some((m: Mark) => m.id === thingId(t)))
-      .sort((u, v) => Math.hypot(u.x - px, u.y - py) - Math.hypot(v.x - px, v.y - py))[0];
-    if (!t) return;
-    const d = Math.hypot(t.x - px, t.y - py) || 1, sp = Math.min(room.speedOf(p) * dt, d);
-    Object.assign(p, moveBody(px, py, ((t.x - px) / d) * sp, ((t.y - py) / d) * sp, C.PLAYER_RADIUS, moveWalls(p.char, room.obstacles()), true, (q) => room.noteJump(`p:${p.id}`, { x: px, y: py }, q)));
+  arrow: (room, p) => ({ R: H.range, a: p.st.fistWind ? p.sk.fa : undefined }),
+  reAim(_room, p, a) {
+    if (!p.st.fistWind) return false;
+    if (a !== undefined) p.sk.fa = a;
+    return true;
   },
-  botUse: (room, p) => room.nearFoe(p, B.botRange, (t) => t.k === 'p' || t.k === 'boss'),
-  statuses: ['overload', 'overloadPose'],
-  ents: { overload: { update, fog: false }, biiDecoy: { update: updateDecoy, fog: true } },
+  tick: (room, p) => { step(room, p); },
+  ended: (room, p) => { step(room, p); },
+  botUse: (room, p) => room.inRectAhead(p, room.skillAim(p, H.range), H.range, H.r * 2).some((t) => (t.k === 'p' || t.k === 'boss') && room.reach(p, t)), // 拳の進路に敵
+  // 壁を壊すと目的地への経路が大きく短くなるなら壁破壊（その方向を向いて使う）
+  botMove(room, p, to: Pt, obs: Rect[]) {
+    if (room.phase !== 'playing' || room.now < p.skillReadyAt || p.st.fistWind || room.effect(p, 'noSkill') || room.now < (p.sk.wallCheckAt ?? 0)) return false;
+    p.sk.wallCheckAt = room.now + H.botCheck;
+    const base = findPath(p, to, obs, room.walls).length;
+    if (!base) return false;
+    for (const a of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const ts = breakTiles(room, p, a);
+      if (!ts.length || ts.some(([x, y]) => room.wallStage(x, y) < C.WALL_HITS - 1)) continue; // 拳1発（1段階）で壊れきる壁（中破）だけ
+      // 壊した後の経路長 ≒ 壁の向こうの床からの経路長 + 壁までと壁の厚み
+      const dx = Math.round(Math.cos(a)), dy = Math.round(Math.sin(a)), tx = Math.floor(p.x / T), ty = Math.floor(p.y / T);
+      let k = 1;
+      while (room.tiles[ty + dy * k]?.[tx + dx * k] !== '#') k++;
+      const bx = tx + dx * (k + H.d), by = ty + dy * (k + H.d);
+      if (room.tiles[by]?.[bx] !== '.') continue; // 壁が厚くて抜けない
+      const rest = findPath({ x: bx * T + T / 2, y: by * T + T / 2 }, to, obs, room.walls).length;
+      const len = rest && rest + k + H.d;
+      if (len && (base - len) * C.GRID_CELL >= H.botSave) {
+        p.face = a; p.tgt = null; p.sk.wallAim = a; // 壁の方向へ使う（レベル1・溜めなし）
+        room.skill(p.id);
+        p.sk.wallAim = undefined;
+        return true;
+      }
+    }
+    return false;
+  },
+  statuses: ['fistCharge', 'fistWind'],
+  ents: { fist: { update: updateFist, fog: true } },
 };
 export default skill;

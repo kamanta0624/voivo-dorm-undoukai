@@ -5,7 +5,7 @@ import { CONFIG as C, Rect, Pt, wallRects, seeRects, roomLayout, roomKindAt, isB
 import { CHARS, PICKABLE, E2E_BOTS, BOSS_CHAR, visionRadius, eyeRadius, charHp, charSpeed, charAtk, aaRange, aaMode, moveWalls } from '../shared/chars';
 import { lineOfSight, inRect, moveBody, pushOut, cage, circleRect } from '../shared/geom';
 import { SKILLS, STATUS_ORDER, ENTS } from './skills';
-import { reserveBiiContacts } from './skills/bii';
+import { dashContacts } from './skills/hanamaru';
 import { findPath } from './pathfind';
 import { stepPlayer } from '../shared/netcode';
 import MAP from '../shared/map.json';
@@ -174,7 +174,7 @@ export class GameRoom extends Room {
   endedAt = 0; // 結果画面になった時刻（now。常設の部屋の放置の判定。resultidle1）
   specName = new Map<string, string>(); // 観戦者（owners にない client）の名前。待機画面で参加者になるときに使う
   specView = new Map<string, 'all' | 'focus' | 0 | 1>(); // 観戦者の視点: 全体・実況追従・組の視界（陣営）
-  e2eFists = new Map<string, number>(); // e2e: プレイヤーごとの花丸パンチの拳を出した回数（E2E_HOOKS のときだけ数え、本人のスナップショットに載せる）
+  e2eFists = new Map<string, number>(); // e2e: プレイヤーごとのねこパンチの拳を出した回数（E2E_HOOKS のときだけ数え、本人のスナップショットに載せる）
   abandonLeft: number | null = null; // 参加者の人間がいなくなってからの打ち切りまでの秒数（観戦者だけ残ったとき）
   fx: Fx[] = []; // このティックに起きた技のエフェクト（送信後に空にする）
   tiles = [...MAP.tiles]; // 試合中のタイル（壁破壊で変わる）
@@ -520,7 +520,7 @@ export class GameRoom extends Room {
     this.fx = [];
   }
 
-  // ビィの接触用。tick後半の壁補正・大将移動・はじきまで含めて確定する。
+  // 花丸のピンポンダッシュの接触用。tick後半の壁補正・大将移動・はじきまで含めて確定する。
   contactTick: { starts: Map<string, Pt>; jumped: Set<string> } | null = null;
 
   beginContactTick() {
@@ -531,7 +531,7 @@ export class GameRoom extends Room {
   }
 
   finishContactTick() {
-    if (this.phase === 'playing') for (const e of this.ents) if (e.kind === 'overload') reserveBiiContacts(this, e);
+    if (this.phase === 'playing') for (const e of this.ents) if (e.kind === 'overload') dashContacts(this, e);
     this.contactTick = null;
   }
 

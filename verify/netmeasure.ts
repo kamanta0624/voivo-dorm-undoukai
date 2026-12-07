@@ -178,32 +178,32 @@ for (const scenario of ['normal', 'stacked', 'chase', 'crossing'] as const) {
   r.recordHist(); assert.equal(r.rewound([t], 1.05).length, 0); assert.equal(r.rewound([t], 1.1).length, 1);
   console.log('PASS assist appearance');
 }
-// ビィの接触: 双方の通常速度・重複加速、tick 50/100/150ms で交差を走査。すべて接触を取得。
+// 花丸のピンポンダッシュの接触（swap1: ビィのオーバードライブから）: 双方の通常速度・重複加速、tick 50/100/150ms で交差を走査。すべて接触を取得。
 for (const dt of [.05, .1, .15]) {
-  const { r, a, b } = room(); a.char = b.char = 'bii';
+  const { r, a, b } = room(); a.char = b.char = 'hanamaru';
   for (const p of [a, b]) { p.boostUntil = Infinity; p.ult = { tier: 0, until: Infinity, pending: false }; r.skill(p.id); }
-  const step = r.speedOf(a) * dt, reach = C.PLAYER_RADIUS + CHARS.bii.skill.touch;
+  const step = r.speedOf(a) * dt, reach = C.PLAYER_RADIUS + CHARS.hanamaru.skill.touch;
   a.x = 1500 - step / 2; b.x = 1500 + step / 2;
   r.updateEnts(0);
   const e = r.ents.find((e) => e.kind === 'overload' && e.owner === a.id)!;
-  const before = e.marks.length;
+  const before = e.hit.size;
   r.beginContactTick(); a.x += step; b.x -= step; r.updateEnts(dt); r.finishContactTick();
-  const missed = before === 0 && e.marks.length === 0;
+  const missed = before === 0 && e.hit.size === 0;
   assert.equal(missed, false);
   console.log('PASS contact reproduction', { dtMs: dt * 1000, speed: r.speedOf(a), relativeStep: step * 2, reach, missed });
 }
 // 50ms tick のcatchupによる2stepの交差でも接触を取得する。
 {
-  const { r, a, b } = room(); a.char = b.char = 'bii';
+  const { r, a, b } = room(); a.char = b.char = 'hanamaru';
   for (const p of [a, b]) {
     p.boostUntil = Infinity;
     p.ult = { tier: 0, until: Infinity, pending: false }; r.skill(p.id);
     p.inputs = Array.from({ length: C.NET_CATCHUP + 1 }, (_, seq) => ({ seq, dx: p === a ? 1 : -1, dy: 0 }));
   }
-  const step = r.speedOf(a) * C.NET_STEP * 2; a.x = 1500 - step / 2; b.x = 1500 + step / 2;
+  const step = r.speedOf(a) * C.NET_STEP * 2, d = (step + (C.PLAYER_RADIUS + CHARS.hanamaru.skill.touch) / 2) / 2; a.x = 1500 - d; b.x = 1500 + d; // swap1: 開始時は接触範囲の外（触れた瞬間にはじくので、開始で触れていると交差しない）
   r.updateEnts(0); r.beginContactTick(); r.updatePlayers(C.NET_STEP); r.updateEnts(C.NET_STEP); r.finishContactTick();
   const e = r.ents.find((e) => e.kind === 'overload' && e.owner === a.id)!;
-  assert.ok(a.x > b.x); assert.equal(e.marks.length, 1); assert.equal(r.measure!.client('a').catchup, 1);
+  assert.ok(a.x > b.x); assert.equal(e.hit.size, 1); assert.equal(r.measure!.client('a').catchup, 1);
   console.log('PASS contact catchup reproduction', { tickMs: 50, steps: 2, relativeStep: step * 2, missed: false });
 }
 C.NET_MEASURE = false; { const { r } = room(); assert.equal(r.measure, null); } C.NET_MEASURE = true;

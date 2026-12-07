@@ -1,62 +1,41 @@
-// 猫使ビィ: オーバードライブ（加速中は足元に光の輪、残像（おとり）はビィのドットを水色で半透明に、予約した敵の頭上に爆弾マークと爆発までの残り秒、終了時のポーズは万歳のコマ、爆発の色）
-import type Phaser from 'phaser';
+// 猫使ビィ: ねこパンチ（swap1: 花丸の花丸パンチの絵をそのまま。チャージ中は頭上にゲージとレベルの玉。拳は半透明の大きな拳（陣営色）で、大きさはタメのレベル（サーバーの r）。後ろに流れる線と光）
+import Phaser from 'phaser';
 import type { ClientSkill } from './index';
+import { CHARS } from '../../shared/chars';
 import { CONFIG as C } from '../../shared/config';
-import { uf } from '../uifont';
 
-const MARK_UP = (sc: number) => 42 * C.DOT_SCALE * sc * 0.85 + 16; // 予約の印の高さ（足元から、頭の上・HPバーの上）。sc: 対象の表示倍率（プレイヤー1、アシスト・大将2）
-const decoys = new Map<number, { im: Phaser.GameObjects.Image; seen: number }>(); // 残像の id → 表示中の画像
-const counts = new Map<string, { tx: Phaser.GameObjects.Text; seen: number }>(); // 予約（ビィの進行の id＋対象）→ 残り秒の文字
+const H: any = CHARS.bii.skill, LV = H.lv as { t: number }[];
+const LV_COLOR = [0xffffff, 0xffe14a, 0xff6a00]; // レベル1〜3のゲージの色
+const GAUGE = { w: 26, h: 4, up: 42 * C.DOT_SCALE * 0.85 + 12 }; // ゲージの幅・高さ、足元からの高さ（HPバーの上）
 const skill: ClientSkill = {
   status: {
-    overload: {
-      mark(g, { x, y, time }) {
-        const k = 0.5 + 0.5 * Math.sin(time / 60);
-        g.lineStyle(2, 0x9ad0ff, 0.6 + 0.4 * k).strokeEllipse(x, y, 26 + 4 * k, 10 + 2 * k);
+    // チャージ（CT 明けから自動）: 頭上に次のレベルまでのゲージと、到達したレベルの玉（最後のレベルは点滅）
+    fistCharge: {
+      fx(g, { x, y, time, v }) {
+        const t = v.t ?? 0, lv = LV.reduce((k, l, i) => (t >= l.t ? i : k), 0), next = LV[lv + 1];
+        const k = next ? (t - LV[lv].t) / (next.t - LV[lv].t) : 1, gx = x - GAUGE.w / 2, gy = y - GAUGE.up;
+        g.fillStyle(0x000000, 0.65).fillRect(gx - 1, gy - 1, GAUGE.w + 2, GAUGE.h + 2);
+        const max = !next && Math.floor(time / 120) % 2 === 0;
+        g.fillStyle(max ? 0xffffff : LV_COLOR[lv], 1).fillRect(gx, gy, GAUGE.w * Math.min(1, k), GAUGE.h);
+        for (let i = 0; i < LV.length; i++) g.fillStyle(i <= lv ? LV_COLOR[i] : 0x333333, 1).fillCircle(gx + 4 + i * 9, gy - 5, 3).lineStyle(1, 0x000000, 0.8).strokeCircle(gx + 4 + i * 9, gy - 5, 3);
       },
     },
-    overloadPose: { frame: 'banzai' },
   },
   ents: {
-    // 残像: 置いた位置にビィのドット（向きは置いたときの向き）。消えたら frame で片付ける
-    biiDecoy: {
-      layer: 'ground',
-      draw(g, e, time) {
-        let d = decoys.get(e.id);
-        if (!d) {
-          const im = g.scene.add.image(e.x, e.y, 'bii_walk1').setOrigin(0.5, 0.85).setScale(C.DOT_SCALE).setFlipX(Math.cos(e.a) > 0.01).setAlpha(0.55).setTintFill(0x9ad0ff).setDepth(10 + e.y / 10000 - 0.0001);
-          decoys.set(e.id, (d = { im, seen: time }));
-        }
-        d.seen = time;
-        d.im.setPosition(Math.round(e.x), Math.round(e.y));
-      },
-    },
-    // 予約の印: 予約した敵の頭上に爆弾マークと爆発までの残り秒（切り上げ）。位置は対象の描画位置（補間）。大将・アシストは2倍のドットの頭の上
-    overload: {
+    fist: {
       layer: 'fx',
-      draw(g, e, time, _tc, pos) {
-        for (const m of e.v ?? []) {
-          const q = pos(m.id);
-          if (!q) continue;
-          const x = q.x, y = q.y - MARK_UP(m.sc ?? 1), sec = Math.max(0, Math.ceil(m.left - 1e-6)), hot = m.left < 1;
-          g.fillStyle(0x202020).fillCircle(x, y, 7).lineStyle(1, hot ? 0xff3030 : 0x888888).strokeCircle(x, y, 7); // 爆弾
-          g.fillStyle(0xffffff, 0.6).fillCircle(x - 2.5, y - 2.5, 1.5); // 光沢
-          g.lineStyle(1.5, 0xc0a060).lineBetween(x + 4, y - 5, x + 7, y - 9); // 導火線
-          if (Math.floor(time / 80) % 2) g.fillStyle(0xffd040).fillCircle(x + 7.5, y - 9.5, 2).fillStyle(0xff6020).fillCircle(x + 7.5, y - 9.5, 1); // 火花
-          const key = `${e.id}:${m.id}`;
-          let c = counts.get(key);
-          if (!c) counts.set(key, (c = { tx: g.scene.add.text(x, y, '', { fontFamily: 'sans-serif', fontSize: `${uf(9)}px`, fontStyle: 'bold', color: '#ffffff', stroke: '#000000', strokeThickness: 2 }).setOrigin(0.5).setResolution(4).setDepth(21), seen: time }));
-          c.seen = time;
-          c.tx.setPosition(Math.round(x), Math.round(y)).setText(String(sec)).setColor(hot ? '#ff5050' : '#ffffff');
-        }
+      draw(g, { x, y, a, r: R }, time, c) {
+        const ux = Math.cos(a), uy = Math.sin(a);
+        const at = (u: number, v: number) => new Phaser.Math.Vector2(x + ux * u - uy * v, y + uy * u + ux * v);
+        for (let i = 0; i < 5; i++) { const v = (i - 2) * R * 0.35, l = R * (1.6 + ((time / 40 + i * 37) % 10) / 10); const p0 = at(-R * 0.6, v), p1 = at(-R * 0.6 - l, v); g.lineStyle(3, c, 0.35).lineBetween(p0.x, p0.y, p1.x, p1.y); } // 流れる線
+        g.fillStyle(c, 0.18).fillCircle(x, y, R * 1.35); // 光
+        const palm = [at(-R * 0.7, -R * 0.75), at(R * 0.35, -R * 0.8), at(R * 0.35, R * 0.8), at(-R * 0.7, R * 0.75)];
+        g.fillStyle(c, 0.55).fillPoints(palm, true).lineStyle(2, 0xffffff, 0.6).strokePoints(palm, true);
+        for (let i = 0; i < 4; i++) { const k = at(R * 0.5, (i - 1.5) * R * 0.42); g.fillStyle(c, 0.65).fillCircle(k.x, k.y, R * 0.24).lineStyle(1.5, 0xffffff, 0.6).strokeCircle(k.x, k.y, R * 0.24); } // 指の関節
+        const th = [at(-R * 0.1, -R * 0.8), at(R * 0.35, -R * 0.95), at(R * 0.2, -R * 0.55)]; // 親指
+        g.fillStyle(c, 0.65).fillTriangle(th[0].x, th[0].y, th[1].x, th[1].y, th[2].x, th[2].y);
       },
     },
   },
-  // 見えなくなった（消えた・視界の外）残像の画像・予約の数字を消す
-  frame(_g, time) {
-    for (const [id, d] of decoys) if (time - d.seen > 100) { d.im.destroy(); decoys.delete(id); }
-    for (const [k, c] of counts) if (time - c.seen > 100) { c.tx.destroy(); counts.delete(k); } // 不発・相手の撃破・爆発で消えた予約の数字
-  },
-  colors: { boom: 0xff8040 },
 };
 export default skill;
