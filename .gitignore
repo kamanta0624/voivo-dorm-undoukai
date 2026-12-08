@@ -14,6 +14,8 @@ public/assets/rules/
 public/assets/se/
 # 低身長組の立ち絵の木箱（ニコニ・コモンズ nc298408。assets_local/ から加工せずコピー: public/assets/crate/crate.png。tools/deploy.sh が公開側へ写す）
 public/assets/crate/
+# EXボイス（公式の追加ボイス。非商用の範囲で利用可・素材の二次配布になるので管理外。npm run voice:ex で ~/Desktop/exvoice から作る。tools/deploy.sh が公開側へ写す）
+public/assets/voice_ex/
 verify/evidence/
 .env
 .env.*

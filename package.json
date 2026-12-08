@@ -12,7 +12,8 @@
     "cm:vvproj": "tsx tools/commentary.ts vvproj",
     "cm:audio": "tsx tools/commentary.ts audio",
     "voice:vvproj": "tsx tools/voice.ts vvproj",
-    "voice:audio": "tsx tools/voice.ts audio"
+    "voice:audio": "tsx tools/voice.ts audio",
+    "voice:ex": "tsx tools/ex_voice.ts"
   },
   "keywords": [],
   "author": "",

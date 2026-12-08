@@ -17,6 +17,12 @@
 | フォント DotGothic16・M PLUS Rounded 1c | Google Fonts（各作者） | https://fonts.google.com/ | SIL Open Font License（Google Fonts の配信） | 未確認（今回は読んでいない） | ― | ルール説明（rules.html）だけで CDN から読み込み。同梱なし | ○（OFL の一般的な扱い） | ○（同） | ― |
 | BGM | ― | ― | ― | ― | 今は無し | ― | ― | ― | ― |
 
+## 音声（EXボイス＝公式の追加ボイス、exvoice1）
+
+| もの | 権利者 | 出典 | 規約 | 確認日 | 条件 | 今の状態 | 一般 | 収益 |
+|---|---|---|---|---|---|---|---|---|
+| 東北ずん子・東北きりたん・東北イタコ・四国めたん・九州そら・中国うさぎ 追加ボイス | 東北ずん子・ずんだもんプロジェクト | 公式 BOOTH（https://tohozunko.booth.pm/ 例: https://booth.pm/ja/items/1151832 ）。本人が購入して ~/Desktop/exvoice | 商品ページの説明（同梱の規約テキストなし） | 2026-12-06 | 「非商用の範囲内で利用可能」のみ。クレジット・ゲーム利用・再配布の記載なし | クレ：あり。管理：外（public/assets/voice_ex。npm run voice:ex） | ○（非商用） | ×（収益化するなら要問い合わせ。本人 2026-12-06：収益化予定なし） |
+
 ## 音声（VOICEVOX）
 
 ソフトの規約（https://voicevox.hiroshiba.jp/term/ 、2026-11-28）：商用・非商用問わず利用可。生成音声は各音声ライブラリの規約に従う。VOICEVOX を使ったと分かるクレジットが必要。他者に利用を許す時は同じ条件を課す。
