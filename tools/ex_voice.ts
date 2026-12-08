@@ -4,7 +4,7 @@
 //   → 一覧 public/voice/<場面>.json（キャラ key → [{ src, text }]）。sortie.json は VOICEVOX の出撃セリフに、EX のあるキャラだけ差し替えて書く
 //   npm run voice:audio で sortie.json を作り直した後は、もう一度 npm run voice:ex
 //   EX の置き場所は環境変数 EXVOICE_DIR で変えられる
-//   場面キー idle（待機）・recall（帰還）も同じ形。call_<相手key>（呼びかけ）は <key>_call_<相手key>_<番号>.mp3 → public/voice/call.json（話すキャラ key → 相手キャラ key → [{ src, text }]）
+//   場面キー idle（待機）・recall（帰還）・tap（立ち絵タッチ）も同じ形。call_<相手key>（呼びかけ）は <key>_call_<相手key>_<番号>.mp3 → public/voice/call.json（話すキャラ key → 相手キャラ key → [{ src, text }]）
 //   ソースが file の行は EXファイル欄に ~/ からのパス（VOICEVOX で書き出した wav など。例: めたんの出撃）
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const CSV = 'docs/voice/ex_voice.csv', EX = process.env.EXVOICE_DIR || join(homedir(), 'Desktop/exvoice');
-const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'skill', 'aa', 'kill', 'koed', 'respawn', 'win', 'lose', 'idle', 'recall'];
+const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'skill', 'aa', 'kill', 'koed', 'respawn', 'win', 'lose', 'idle', 'recall', 'tap'];
 const RATE = 24000, BITRATE = '48k'; // tools/voice.ts と同じ形式
 // 前後の無音を削ってから音量を揃える（キャラ・収録でばらつく。めたんは最大 -28dB と小さい）
 // 無音とみなすのは最大振幅の 2%（-34dB）未満。固定のしきい値だと小さい収録は声ごと消える
