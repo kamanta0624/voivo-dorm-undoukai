@@ -436,7 +436,7 @@ export const setCls = (el: Element, c: string, on: boolean) => { if (el.classLis
 // 実況（音声＋字幕）。音声の読み込みは待たない（失敗しても実況なしで続行）
 export const commentary = new Commentary(fx);
 commentary.load();
-export const charVoice = new CharVoice(() => commentary.on); // キャラボイス（自キャラ＋自キャラの視界内。voiceplay1）
+export const charVoice = new CharVoice(commentary); // キャラボイス（自キャラ＋自キャラの視界内。voiceplay1）
 // スマホ（指で操作する端末）: タッチUIを出し、ブラウザのスクロール・拡大・長押しメニュー・選択を止める
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 const AIM_SHORT: Record<string, string> = { nearest: '近い', lowhp: 'HP', boss: '大将', courier: 'コバコ' };

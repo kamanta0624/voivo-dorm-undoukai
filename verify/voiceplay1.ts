@@ -3,6 +3,7 @@
 import { GameRoom } from '../src/server/GameRoom';
 import { visionRadius } from '../src/shared/chars';
 import { CONFIG as C } from '../src/shared/config';
+import { HANDLERS } from '../src/server/messages';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, info?: unknown) => { console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!cond) fails++; };
@@ -75,6 +76,39 @@ const open = (r: any) => { for (let y = 100; y < 2000; y += 20) for (let x = 100
   ok('技ボイス: 自キャラ・視界内の味方へ', got['00'].some((m) => m.ev === 'skill' && m.self) && got['01'].some((m) => m.ev === 'skill' && !m.self), { a: got['00'].map((m) => m.ev), b: got['01'].map((m) => m.ev) });
   r.damagePlayer(P('10'), 1e9, null); got['10'].length = 0; got['00'].length = 0; r.respawn(P('10'));
   ok('復活ボイス: 本人へ（視界外の敵には送らない）', got['10'].some((m) => m.ev === 'respawn' && m.self) && !got['00'].some((m) => m.ev === 'respawn'), { c: got['10'], a: got['00'] });
+}
+
+{
+  const { r, got, P } = mk(), o = open(r);
+  Object.assign(P('00'), o); Object.assign(P('01'), { x: o.x + R * 0.5, y: o.y }); Object.assign(P('10'), { x: o.x + R * 0.3, y: o.y }); far(P('11'));
+  r.damagePlayer(P('10'), 1e9, '00');
+  ok('撃破・倒されたに相手（to）を付ける（呼びかけ用）', got['00'][0].to === P('10').char && got['00'][1].to === P('00').char, got['00']);
+  for (const id of ['00', '01', '10', '11']) got[id].length = 0;
+  for (const p of r.players.values()) { p.fightAt = -Infinity; p.voAt = r.now; p.idleGap = undefined; }
+  r.now += C.VO.idleGap[0] - 1; r.voTickAt = 0; r.voiceTick();
+  const early = got['00'].filter((m) => m.ev === 'idle').length;
+  r.now += C.VO.idleGap[1] - C.VO.idleGap[0] + 2; r.voTickAt = 0; r.voiceTick();
+  ok(`待機ボイス: 喋ってから ${C.VO.idleGap.join('〜')}秒（本人・視界内の味方へ）`, early === 0 && got['00'].some((m) => m.ev === 'idle' && m.self) && got['01'].some((m) => m.ev === 'idle' && !m.self), { early, a: got['00'], b: got['01'] });
+  P('00').fightAt = r.now; P('00').idleGap = 0; got['00'].length = 0; r.voTickAt = 0; r.voiceTick();
+  ok(`戦闘から ${C.VO.idleCalm}秒の間は待機ボイスなし`, !got['00'].some((m) => m.ev === 'idle' && m.self));
+}
+{
+  const { r, got, P } = mk(), o = open(r);
+  Object.assign(P('00'), o); far(P('01')); far(P('11')); P('10').alive = true; far(P('10'));
+  r.voTickAt = 0; r.voiceTick();
+  Object.assign(P('10'), { x: o.x + R * 0.5, y: o.y }); r.voTickAt = 0; r.voiceTick();
+  const n1 = got['00'].filter((m) => m.ev === 'call' && m.self && m.to === P('10').char).length;
+  far(P('10')); r.voTickAt = 0; r.voiceTick(); Object.assign(P('10'), { x: o.x + R * 0.5, y: o.y }); r.voTickAt = 0; r.voiceTick();
+  const n2 = got['00'].filter((m) => m.ev === 'call' && m.self).length;
+  r.now += C.VO.callEvery; far(P('10')); r.voTickAt = 0; r.voiceTick(); Object.assign(P('10'), { x: o.x + R * 0.5, y: o.y }); r.voTickAt = 0; r.voiceTick();
+  const n3 = got['00'].filter((m) => m.ev === 'call' && m.self).length;
+  ok(`呼びかけ: 敵が視界に入った時（同じ敵は ${C.VO.callEvery}秒に1回まで）`, n1 === 1 && n2 === 1 && n3 === 2, { n1, n2, n3 });
+}
+{
+  const { r, got, P } = mk(), o = open(r);
+  Object.assign(P('00'), o); far(P('01')); far(P('10')); far(P('11'));
+  HANDLERS.qdown(r, { sessionId: 's00' } as any, {}); // 人間の Q（messages.ts）
+  ok('リコールボイス: 溜めを始めた時', got['00'].some((m) => m.ev === 'recall' && m.self), got['00']);
 }
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');

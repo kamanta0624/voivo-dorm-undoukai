@@ -74,6 +74,7 @@ export type Player = {
   qOver?: number; // 人間: 入力待ちが2以上のまま続いた tick 数（aarewind2 E）
   viewT?: number; // 人間: 最後に処理した入力の描画時刻（クライアントの画面のサーバー時刻 elapsed。近接AAの巻き戻し判定）
   aaVoAt?: number; // AAボイスを最後に鳴らした時刻（VO.aaEvery 秒に1回まで。voiceplay1）
+  voAt?: number; idleGap?: number; callSeen?: Map<string, { seen: boolean; at: number }>; // 最後に喋った時刻・次の待機ボイスまでの間・呼びかけ（敵ごとに見えているか・最後に呼んだ時刻）（voiceplay1）
   skillReadyAt: number; st: Record<string, Status>; sk: Record<string, any>; // st: 状態（key → 期限と効果）、sk: 技処理の持ち物（server/skills が使う）
   assist: boolean; tier: number; ult: Ult | null; // assist: アシストユニット（復活しない）、tier: アシストの強さ（POWER_* の添字）
   goal: string; stuckX: number; stuckY: number; stuckSince: number; penalty: Map<string, number>; // Bot: 今の目的地、詰まり判定、避ける目的地（期限）
@@ -491,6 +492,7 @@ export class GameRoom extends Room {
       this.beginContactTick();
       Bots.updateBots(this);
       this.updatePlayers(dt);
+      this.voiceTick();
       this.updateShots(dt);
       this.updateEnts(dt);
       this.unstick();
@@ -1228,8 +1230,8 @@ export class GameRoom extends Room {
     for (const c of this.clients) if (this.owners.get(c.sessionId) === v.id) c.send('koed', { kc: killer?.char ?? (raw ? null : BOSS_CHAR[1 - v.team]), kt: killer?.team ?? 1 - v.team, how, kid: killer?.id ?? null, unseen: !!killer && v.engage?.seen.get(killer.id) === false, sec: v.engage ? this.now - v.engage.at : null }); // kid: 倒した人、unseen: 倒した人が最初に当てた時に見えていなかった、sec: 交戦の始まりから倒されるまで（react1）
     for (const c of this.clients) c.send('kill', { kc: killer?.char ?? null, kt: killer?.team ?? 1 - v.team, vc: v.char, vt: v.team, at: this.elapsed }); // キルログ用（kc なし＝大将の反撃）
     this.cm.kill(v, killer, how, raw);
-    if (killer) this.voice(killer, 'kill'); // キャラボイス: 倒した側 → 倒された側の順（voiceplay1）
-    this.voice(v, 'koed');
+    if (killer) this.voice(killer, 'kill', false, v.char); // キャラボイス: 倒した側 → 倒された側の順。to: 相手（呼びかけがあれば代わりに使う。voiceplay1）
+    this.voice(v, 'koed', false, killer?.char);
     if (killer) killer.rage += C.RAGE_KILL;
     // 徳: 相手をKOすると下がる。指名手配中の相手なら上がる（アシストを倒したときは数えない）
     if (killer && !v.assist) { const wanted = this.teams[v.team].wanted === v.id; if (wanted || !(this.killDef ?? this.defending(killer))) this.addToku(killer.team, killer, wanted ? 'wantedKo' : 'ko'); } // 防衛が付いていた撃破は徳の減少・悪行の増加なし（指名手配犯の + はそのまま。tune8b R4）
@@ -1654,7 +1656,7 @@ export class GameRoom extends Room {
     // ふだん: 敵が見えたら戦わずに給湯室へ。HP が recallHp 未満で脅威がなければ帰還。それ以外は自陣側の裏側の部屋の資材を拾う
     const threat = foes.length > 0 || this.now - p.hitAt < C.BOT_RECALL_SAFE;
     if (threat) { if (p.recallAt !== null) this.cancelRecall(p); this.rec.bot(p, 'flee'); go(safe, 'flee'); return true; }
-    if (!this.atBase(p) && p.hp < this.maxHp(p) * S.recallHp && p.recallAt === null && this.now >= p.recallBanUntil) p.recallAt = this.now;
+    if (!this.atBase(p) && p.hp < this.maxHp(p) * S.recallHp && p.recallAt === null && this.now >= p.recallBanUntil) { p.recallAt = this.now; this.voice(p, 'recall'); } // リコールボイス（voiceplay1）
     if (p.recallAt !== null) { this.rec.bot(p, 'recall'); this.setInput(p.id, 0, 0); return true; }
     if (p.eating && (p.hp >= this.maxHp(p) || !this.atBase(p))) p.eating = false;
     if (p.eating) { const f = this.items.find((i) => i.kind === 'heal' && inRect(i.x, i.y, room)); if (f) { this.rec.bot(p, 'eat'); go(f, `item:${f.id}`); return true; } }
@@ -1688,7 +1690,8 @@ export class GameRoom extends Room {
 
   // キャラボイス（voiceplay1）: 話すキャラ s が聞く人のキャラ（観戦者は実況追従の視点のフォーカス）自身か、そのキャラ単独の視界（壁で遮る）に体の一部が見えている人へ送る
   // d: 聞く人の視界の半径に対する距離（0〜1。クライアントの距離の減衰）。all: 全員に d=0 で（決着演出の止めのキャラ）
-  voice(s: Player, ev: string, all = false) {
+  voice(s: Player, ev: string, all = false, to?: string) {
+    s.voAt = this.now;
     for (const c of this.clients) {
       const me = this.players.get(this.owners.get(c.sessionId) ?? '');
       const l = me ?? (this.specView.get(c.sessionId) === 'focus' ? this.players.get(this.cm.focus ?? '') : undefined);
@@ -1699,7 +1702,28 @@ export class GameRoom extends Room {
         if (!(r > 0 && this.bodyPts({ k: 'p', o: s, x: s.x, y: s.y, r: C.PLAYER_RADIUS }).some((q) => Math.hypot(q.x - l.x, q.y - l.y) <= r && lineOfSight(l.x, l.y, q.x, q.y, this.seeWalls)))) continue;
         d = Math.min(1, Math.hypot(s.x - l.x, s.y - l.y) / r);
       }
-      c.send('vo', { char: s.char, ev, self: s === me, d, at: this.elapsed });
+      c.send('vo', { char: s.char, ev, self: s === me, d, at: this.elapsed, ...(to ? { to } : {}) });
+    }
+  }
+
+  // 待機ボイスと呼びかけ（VO.tick 秒ごと。voiceplay1）
+  // 待機: 戦闘（与ダメ・被ダメ）から VO.idleCalm 秒たち、最後に喋ってから idleGap 秒（VO.idleGap の範囲でランダム）たったら
+  // 呼びかけ: 敵が自キャラ単独の視界（壁で遮る）に入った時。同じ敵には VO.callEvery 秒に1回まで
+  private voTickAt = 0;
+  voiceTick() {
+    if (this.now < this.voTickAt) return;
+    this.voTickAt = this.now + C.VO.tick;
+    const ps = [...this.players.values()].filter((p) => p.alive);
+    for (const s of ps) {
+      if (this.now - s.fightAt >= C.VO.idleCalm && this.now - (s.voAt ?? 0) >= (s.idleGap ??= C.VO.idleGap[0] + Math.random() * (C.VO.idleGap[1] - C.VO.idleGap[0]))) { s.idleGap = undefined; this.voice(s, 'idle'); }
+      const r = eyeRadius(s.char, null, s.assist, this.powered(s)), seen = (s.callSeen ??= new Map());
+      for (const t of ps) {
+        if (t.team === s.team) continue;
+        const now = this.bodyPts({ k: 'p', o: t, x: t.x, y: t.y, r: C.PLAYER_RADIUS }).some((q) => Math.hypot(q.x - s.x, q.y - s.y) <= r && lineOfSight(s.x, s.y, q.x, q.y, this.seeWalls));
+        const e = seen.get(t.id) ?? { seen: false, at: -Infinity };
+        if (now && !e.seen && this.now - e.at >= C.VO.callEvery) { e.at = this.now; this.voice(s, 'call', false, t.char); }
+        e.seen = now; seen.set(t.id, e);
+      }
     }
   }
 

@@ -9,7 +9,7 @@ const XFADE = 0.005; // 部品の継ぎ目のクロスフェード(秒)。間は
 export class Commentary {
   on = true;
   voice: Voice = 'no7'; // 実況者（選択画面で選ぶ。端末に保存 localStorage cmVoice。観戦でも同じ）
-  private ctx: AudioContext | null = null;
+  ctx: AudioContext | null = null; // キャラボイス（voice.ts）も同じものを使う（音声の処理を1本にする。voiceplay1）
   private buf: AudioBuffer | null = null;
   private table: Record<string, [number, number]> = {}; // 文言 → [開始秒, 長さ秒]
   private shift = 0; // デコードでずれた秒数（スプライト先頭の目印で測る）
