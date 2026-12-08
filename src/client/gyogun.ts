@@ -3,7 +3,7 @@
 // 表示類の位置は ResizeObserver の中だけで測る（演出の間だけ見る。毎フレーム読まない。render_policy 9）。出ていない間は canvas を消す（display:none）
 import { CONFIG as C } from '../shared/config';
 
-const G = C.GYOGUN, WAVE = G.cross + G.full + G.cross; // 1波: 先頭が入る〜最後尾が抜ける（1.5秒）
+const G = C.GYOGUN, WAVE = G.cross + G.full + G.cross; // 1波: 先頭が入る〜最後尾が抜ける（cross＋full＋cross 秒）
 const DOT = (k: string, f: string) => `assets/gen/dot/${k}/${f}.png`;
 const HUD = '.bar, .timer, .tk, .tk .tv, .roster, .me, .buffs, .kills, .skill, .tb, .mm, .cmsub, .notes, .fever'; // #fx の中の表示類（.mm はミニマップの絵の上の DOM。.cmsub は字幕。.tk .tv は善悪ゲージの外に出る「反省中」の文）
 const hash = (a: number, b: number) => { let h = (a * 374761393 + b * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };

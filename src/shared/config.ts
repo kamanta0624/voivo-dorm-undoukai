@@ -296,9 +296,9 @@ export const CONFIG = {
   TOWER_COUNTER: { from: 0.1, step: 0.2 }, // 大将の反撃の対アシスト補正（fb1128）: アシスト1体が大将に与えたダメージが大将の最大HP（全体）の from に届いたら、以後の反撃ごとに攻撃力を 1+step×回数（足し算。上限なし）。アシストが消えたら0から
   // 魚群（gyogun2。見た目は gyogun1 の試作 v4。リーチの演出 fish・fishSp で出す。fishSp は抽選・信頼度はそのまま、見た目は通常と同じ群れ＝Q4 の推し）
   // 体はドット 32×42 の scale 倍（ゲーム画面の論理 px）。段の間は体の高さの pitch 倍（上の段ほど奥）、横の間隔は体の幅の gap 倍、ところどころ抜け。先頭が cross 秒で窓の端から端→全部埋まった状態 full 秒→最後尾が抜ける（1波＝cross＋full＋cross）
-  // waves: 波の数（Q3 は本人の返事待ち。推し 1＝1.5秒、対案 2＝3秒）。pad: 共有視界・表示類から離す CSS px
+  // waves: 波の数（Q3 は本人の返事待ち。推し 1、対案 2。1波の秒数は cross＋full＋cross）。pad: 共有視界・表示類から離す CSS px
   // oneTier: 1人だけの魚群（G11・G14 案1）。特定のキャラのパワーアップの当たりで、チャンスアップで決まる強さ（tier。0 始まり・slot5 で初当たりが 1＝Lv2 なので 1＋通った数。2＝「3」）がこれ以上なら、そのキャラだけの群れ。強さの抽選は回転の始め（slot5 の最終抽選と同時。integ1。元は Q1 の推しでリーチの始め）、魚群が選ばれた時だけ差し替え（Q2 の推し）。server/slot.ts の fishPre・fishOne
-  GYOGUN: { scale: 2, pitch: 0.45, gap: 0.83, cross: 0.5, full: 0.5, waves: 1, pad: 4, oneTier: 2 },
+  GYOGUN: { scale: 2, pitch: 0.45, gap: 1.66, cross: 1, full: 1, waves: 1, pad: 4, oneTier: 2 }, // gyogun3: 目がチカチカする（本人）ので速さ・密度を半分に（cross・full 0.5→1、gap 0.83→1.66。1波 1.5秒→3秒）
   TOKU_GAUGE: { span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128。本人 F7）: 中央が徳 TOKU_INIT（5）、右が善。TOKU_INIT ± span で端に止まる
   KILL_MARK: { show: false, aaHits: 3, view: { r: 4, w: 1.5, x: 0, y: -9 } }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか。show: 出すか（本人が見た目を考える間は出さない。F7。false の間はサーバーも送らない）。view: 見た目（r: 大きさ、w: 線の太さ、x・y: 頭上の HP バーの中央からの位置。ワールド px。仮）
   REFLECT_TOKU: 0.05, // 反省中（KOされて復活待ち）の人数 n に対し、陣営の徳が毎秒 REFLECT_TOKU × n² 上がる
