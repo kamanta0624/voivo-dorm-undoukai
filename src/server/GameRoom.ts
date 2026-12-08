@@ -74,7 +74,7 @@ export type Player = {
   qOver?: number; // 人間: 入力待ちが2以上のまま続いた tick 数（aarewind2 E）
   viewT?: number; // 人間: 最後に処理した入力の描画時刻（クライアントの画面のサーバー時刻 elapsed。近接AAの巻き戻し判定）
   aaVoAt?: number; // AAボイスを最後に鳴らした時刻（VO.aaEvery 秒に1回まで。voiceplay1）
-  voAt?: number; idleGap?: number; callSeen?: Map<string, { seen: boolean; at: number }>; // 最後に喋った時刻・次の待機ボイスまでの間・呼びかけ（敵ごとに見えているか・最後に呼んだ時刻）（voiceplay1）
+  voAt?: number; idleGap?: number; // 最後に喋った時刻・次の待機ボイスまでの間（voiceplay1）
   skillReadyAt: number; st: Record<string, Status>; sk: Record<string, any>; // st: 状態（key → 期限と効果）、sk: 技処理の持ち物（server/skills が使う）
   assist: boolean; tier: number; ult: Ult | null; // assist: アシストユニット（復活しない）、tier: アシストの強さ（POWER_* の添字）
   goal: string; stuckX: number; stuckY: number; stuckSince: number; penalty: Map<string, number>; // Bot: 今の目的地、詰まり判定、避ける目的地（期限）
@@ -772,6 +772,7 @@ export class GameRoom extends Room {
         p.recallAt = null; p.recallBreaks = 0;
         if (!p.bot) for (const c of this.clients) if (this.owners.get(c.sessionId) === p.id) c.send('recalled', { r: p.hp / this.maxHp(p) }); // 帰還成功を本人へ（帰還前のHPの割合。立ち絵の反応。react1）
         this.addFx(p, 'recall', {}); // 元いた場所に瞬間移動の跡
+        this.voice(p, 'recall'); // リコールボイス: 帰還が成立した時（元いた場所で。voiceplay1）
         this.relocate(`p:${p.id}`, p, pushOut(r.x + r.w / 2, r.y + r.h / 2, C.PLAYER_RADIUS, obs));
         p.hp = Math.min(this.maxHp(p), p.hp + this.maxHp(p) * C.RECALL_HEAL);
         this.fxAtBody(p, 'aura', { r: 30, color: 'assist' });
@@ -1656,7 +1657,7 @@ export class GameRoom extends Room {
     // ふだん: 敵が見えたら戦わずに給湯室へ。HP が recallHp 未満で脅威がなければ帰還。それ以外は自陣側の裏側の部屋の資材を拾う
     const threat = foes.length > 0 || this.now - p.hitAt < C.BOT_RECALL_SAFE;
     if (threat) { if (p.recallAt !== null) this.cancelRecall(p); this.rec.bot(p, 'flee'); go(safe, 'flee'); return true; }
-    if (!this.atBase(p) && p.hp < this.maxHp(p) * S.recallHp && p.recallAt === null && this.now >= p.recallBanUntil) { p.recallAt = this.now; this.voice(p, 'recall'); } // リコールボイス（voiceplay1）
+    if (!this.atBase(p) && p.hp < this.maxHp(p) * S.recallHp && p.recallAt === null && this.now >= p.recallBanUntil) p.recallAt = this.now;
     if (p.recallAt !== null) { this.rec.bot(p, 'recall'); this.setInput(p.id, 0, 0); return true; }
     if (p.eating && (p.hp >= this.maxHp(p) || !this.atBase(p))) p.eating = false;
     if (p.eating) { const f = this.items.find((i) => i.kind === 'heal' && inRect(i.x, i.y, room)); if (f) { this.rec.bot(p, 'eat'); go(f, `item:${f.id}`); return true; } }
@@ -1706,9 +1707,7 @@ export class GameRoom extends Room {
     }
   }
 
-  // 待機ボイスと呼びかけ（VO.tick 秒ごと。voiceplay1）
-  // 待機: 戦闘（与ダメ・被ダメ）から VO.idleCalm 秒たち、最後に喋ってから idleGap 秒（VO.idleGap の範囲でランダム）たったら
-  // 呼びかけ: 敵が自キャラ単独の視界（壁で遮る）に入った時。同じ敵には VO.callEvery 秒に1回まで
+  // 待機ボイス（VO.tick 秒ごと。voiceplay1）: 戦闘（与ダメ・被ダメ）から VO.idleCalm 秒たち、最後に喋ってから idleGap 秒（VO.idleGap の範囲でランダム）たったら
   private voTickAt = 0;
   voiceTick() {
     if (this.now < this.voTickAt) return;
@@ -1716,14 +1715,6 @@ export class GameRoom extends Room {
     const ps = [...this.players.values()].filter((p) => p.alive);
     for (const s of ps) {
       if (this.now - s.fightAt >= C.VO.idleCalm && this.now - (s.voAt ?? 0) >= (s.idleGap ??= C.VO.idleGap[0] + Math.random() * (C.VO.idleGap[1] - C.VO.idleGap[0]))) { s.idleGap = undefined; this.voice(s, 'idle'); }
-      const r = eyeRadius(s.char, null, s.assist, this.powered(s)), seen = (s.callSeen ??= new Map());
-      for (const t of ps) {
-        if (t.team === s.team) continue;
-        const now = this.bodyPts({ k: 'p', o: t, x: t.x, y: t.y, r: C.PLAYER_RADIUS }).some((q) => Math.hypot(q.x - s.x, q.y - s.y) <= r && lineOfSight(s.x, s.y, q.x, q.y, this.seeWalls));
-        const e = seen.get(t.id) ?? { seen: false, at: -Infinity };
-        if (now && !e.seen && this.now - e.at >= C.VO.callEvery) { e.at = this.now; this.voice(s, 'call', false, t.char); }
-        e.seen = now; seen.set(t.id, e);
-      }
     }
   }
 

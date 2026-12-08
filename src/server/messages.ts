@@ -32,7 +32,7 @@ export const HANDLERS = {
   resultReq: (room: GameRoom, client: Client) => { const r = room.rec.summary(); if (room.phase === 'ended' && r) client.send('result', r); }, // 試合結果画面のデータ: 結果画面の間に入室・再接続した人は、受け取る準備ができてから求める
   qdown: (room: GameRoom, client: Client, m?: { seq?: number }) => {
     const p = room.players.get(room.owners.get(client.sessionId) ?? '');
-    if (p && room.phase === 'playing' && p.alive && p.qAt === null) { p.qAt = p.recallAt = room.now; p.qSeq = Number.isFinite(m?.seq) ? m!.seq! : -Infinity; room.voice(p, 'recall'); } // リコールボイス（voiceplay1） // seq: 押す前に送った移動入力（まだ処理待ちの分で中断しない）
+    if (p && room.phase === 'playing' && p.alive && p.qAt === null) { p.qAt = p.recallAt = room.now; p.qSeq = Number.isFinite(m?.seq) ? m!.seq! : -Infinity; } // seq: 押す前に送った移動入力（まだ処理待ちの分で中断しない）
   },
   // Q を離した: 溜めを捨てる（短押しは何もしない）
   qup: (room: GameRoom, client: Client) => {
