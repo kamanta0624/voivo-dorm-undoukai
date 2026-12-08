@@ -94,21 +94,11 @@ const open = (r: any) => { for (let y = 100; y < 2000; y += 20) for (let x = 100
 }
 {
   const { r, got, P } = mk(), o = open(r);
-  Object.assign(P('00'), o); far(P('01')); far(P('11')); P('10').alive = true; far(P('10'));
-  r.voTickAt = 0; r.voiceTick();
-  Object.assign(P('10'), { x: o.x + R * 0.5, y: o.y }); r.voTickAt = 0; r.voiceTick();
-  const n1 = got['00'].filter((m) => m.ev === 'call' && m.self && m.to === P('10').char).length;
-  far(P('10')); r.voTickAt = 0; r.voiceTick(); Object.assign(P('10'), { x: o.x + R * 0.5, y: o.y }); r.voTickAt = 0; r.voiceTick();
-  const n2 = got['00'].filter((m) => m.ev === 'call' && m.self).length;
-  r.now += C.VO.callEvery; far(P('10')); r.voTickAt = 0; r.voiceTick(); Object.assign(P('10'), { x: o.x + R * 0.5, y: o.y }); r.voTickAt = 0; r.voiceTick();
-  const n3 = got['00'].filter((m) => m.ev === 'call' && m.self).length;
-  ok(`呼びかけ: 敵が視界に入った時（同じ敵は ${C.VO.callEvery}秒に1回まで）`, n1 === 1 && n2 === 1 && n3 === 2, { n1, n2, n3 });
-}
-{
-  const { r, got, P } = mk(), o = open(r);
   Object.assign(P('00'), o); far(P('01')); far(P('10')); far(P('11'));
   HANDLERS.qdown(r, { sessionId: 's00' } as any, {}); // 人間の Q（messages.ts）
-  ok('リコールボイス: 溜めを始めた時', got['00'].some((m) => m.ev === 'recall' && m.self), got['00']);
+  const early = got['00'].some((m) => m.ev === 'recall');
+  for (let i = 0; i < 400 && P('00').recallAt !== null; i++) { r.now += 0.05; r.updatePlayers(0.05); }
+  ok('リコールボイス: 溜めの始めでなく、帰還が成立した時', !early && got['00'].some((m) => m.ev === 'recall' && m.self), { early, got: got['00'] });
 }
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');

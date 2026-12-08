@@ -30,7 +30,7 @@ export class CharVoice {
     const at = performance.now(); // 一覧を待つ前に並ぶ順を決める
     const pick = async (): Promise<Line[] | undefined> => {
       const call: Line[] | undefined = to ? (await this.table('call'))[char]?.[to] : undefined;
-      return call?.length || ev === 'call' ? call : (await this.table(ev))[char];
+      return call?.length ? call : (await this.table(ev))[char];
     };
     const item: Item = { buf: pick().then((list) => (list?.length ? this.load(ctx, list[Math.floor(Math.random() * list.length)].src) : null)), vol: (this.cm.on ? C.VO.cm : 1) * (self ? C.VO.self : C.VO.near + (C.VO.far - C.VO.near) * d), self, at };
     this.queue.push(item);
