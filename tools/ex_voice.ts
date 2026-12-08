@@ -11,9 +11,24 @@ import { homedir } from 'node:os';
 
 const CSV = 'docs/voice/ex_voice.csv', EX = process.env.EXVOICE_DIR || join(homedir(), 'Desktop/exvoice');
 const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'skill', 'aa', 'kill', 'koed', 'respawn', 'win', 'lose'];
-const RATE = 24000, BITRATE = '48k', TRIM_DB = -38; // tools/voice.ts と同じ（無音とみなす振幅 400/32768 ≒ -38dB）
-// 前後の無音を削る（前を削る → 反転して前を削る → 戻す）
-const TRIM = `silenceremove=start_periods=1:start_threshold=${TRIM_DB}dB,areverse,silenceremove=start_periods=1:start_threshold=${TRIM_DB}dB,areverse,loudnorm=I=-22:TP=-3`; // 音量はキャラ・収録でばらつくので揃える（VOICEVOX の出撃セリフと同じくらい）
+const RATE = 24000, BITRATE = '48k'; // tools/voice.ts と同じ形式
+// 前後の無音を削ってから音量を揃える（キャラ・収録でばらつく。めたんは最大 -28dB と小さい）
+// 無音とみなすのは最大振幅の 2%（-34dB）未満。固定のしきい値だと小さい収録は声ごと消える
+// 音量は RMS を -20dB（VOICEVOX の出撃セリフと同じくらい）に、ただし最大振幅は -3dB まで。ffmpeg の loudnorm は短い音声で効かないことがあるので自前
+const TRIM_REL = 0.02, TRIM_PAD = 0.05, RMS = 10 ** (-20 / 20) * 32767, PEAK = 10 ** (-3 / 20) * 32767;
+function trim(s: Int16Array) {
+  let peak = 0; for (const v of s) peak = Math.max(peak, Math.abs(v));
+  const th = peak * TRIM_REL, pad = Math.round(TRIM_PAD * RATE);
+  let a = 0, b = s.length - 1;
+  while (a < s.length && Math.abs(s[a]) < th) a++;
+  while (b > a && Math.abs(s[b]) < th) b--;
+  return s.slice(Math.max(0, a - pad), Math.min(s.length, b + pad + 1));
+}
+function level(s: Int16Array) {
+  let peak = 0, sum = 0; for (const v of s) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
+  const g = Math.min(RMS / Math.sqrt(sum / s.length), PEAK / peak);
+  return s.map((v) => Math.round(v * g));
+}
 
 if (!existsSync(EX)) throw new Error(`EXボイスの置き場所がない: ${EX}`);
 const lines = readFileSync(CSV, 'utf8').replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).slice(1);
@@ -27,7 +42,9 @@ lines.forEach((l, i) => {
   if (!tables[scene]) throw new Error(`${CSV} ${i + 2}行目: 場面キーが違う: ${scene}`);
   const wav = join(EX, file), name = `${key}_${scene}_${no}.mp3`;
   if (!existsSync(wav)) throw new Error(`${CSV} ${i + 2}行目: ファイルがない: ${wav}`);
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', wav, '-af', TRIM, '-ar', String(RATE), '-ac', '1', '-codec:a', 'libmp3lame', '-b:a', BITRATE, join(OUT, name)]);
+  const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', wav, '-ar', String(RATE), '-ac', '1', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
+  const s = level(trim(new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', '-', '-codec:a', 'libmp3lame', '-b:a', BITRATE, join(OUT, name)], { input: Buffer.from(s.buffer, s.byteOffset, s.byteLength) });
   (tables[scene][key] ??= []).push({ src: `assets/voice_ex/${name}`, text });
 });
 for (const s of SCENES) {
