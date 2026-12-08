@@ -73,6 +73,7 @@ export type Player = {
   rtts?: number[]; rttN?: number; rttAt?: number | null; rttNext?: number; // 人間: サーバーが測った往復の遅延（秒、直近 NET_RTT_KEEP 回）・送った計測の番号と時刻・次に送る時刻（sync1。lagcomp.ts）
   qOver?: number; // 人間: 入力待ちが2以上のまま続いた tick 数（aarewind2 E）
   viewT?: number; // 人間: 最後に処理した入力の描画時刻（クライアントの画面のサーバー時刻 elapsed。近接AAの巻き戻し判定）
+  aaVoAt?: number; // AAボイスを最後に鳴らした時刻（VO.aaEvery 秒に1回まで。voiceplay1）
   skillReadyAt: number; st: Record<string, Status>; sk: Record<string, any>; // st: 状態（key → 期限と効果）、sk: 技処理の持ち物（server/skills が使う）
   assist: boolean; tier: number; ult: Ult | null; // assist: アシストユニット（復活しない）、tier: アシストの強さ（POWER_* の添字）
   goal: string; stuckX: number; stuckY: number; stuckSince: number; penalty: Map<string, number>; // Bot: 今の目的地、詰まり判定、避ける目的地（期限）
@@ -814,6 +815,7 @@ export class GameRoom extends Room {
     p.hp = this.maxHp(p);
     this.makeSafe(p, C.SAFE.respawn);
     p.lastHitBy.clear(); p.engage = null;
+    this.voice(p, 'respawn'); // 復活ボイス（voiceplay1）
   }
 
   // ---- 徳・資材・回復アイテム・荷物・ウルト・アシスト ----
@@ -1115,6 +1117,7 @@ export class GameRoom extends Room {
     if (!p || this.phase !== 'playing' || !p.alive || this.effect(p, 'noAttack') || this.now < p.stunUntil || this.now < p.cooldownUntil) return;
     p.cooldownUntil = this.now + this.atkCooldown(p);
     this.cancelRecall(p); // 攻撃でリコール中断
+    if (this.now - (p.aaVoAt ?? -Infinity) >= C.VO.aaEvery) { p.aaVoAt = this.now; this.voice(p, 'aa'); } // AAボイス（間引き。voiceplay1）
     const a = aim ?? p.face, toC = courier ?? p.aim === 'courier';
     if (SKILLS[p.char]?.attack?.(this, p, a)) return; // 技による通常攻撃の上書き
     const aaShot = (s: Shot) => Object.assign(s, { aa: true, courier: toC, left: p.assist ? s.left : s.left * C.AA_SHOT_REACH }); // キャラの通常攻撃の弾は射程より遠くまで飛ぶ（アシストの弾は射程まで）
@@ -1507,7 +1510,7 @@ export class GameRoom extends Room {
     this.stampEnts(); // 技で置いた物に、置いた時の状態を記録
     if (used !== false) p.skillReadyAt = this.now + sk.ct; // false: CT は技処理が始める
     this.cancelRecall(p); // 技でリコール中断
-    if (this.phase === 'playing') { this.cm.skill(p); this.rec.skill(p); } // 実況: 回避の判定
+    if (this.phase === 'playing') { this.cm.skill(p); this.rec.skill(p); this.voice(p, 'skill'); } // 実況: 回避の判定。技ボイス（voiceplay1）
   }
 
   // 技の入力を離した: 矢印の技はここで発動（タメ中なら向きを変えるだけ）。a: 矢印の向き（なし＝自動照準）
@@ -1547,6 +1550,7 @@ export class GameRoom extends Room {
         this.fxAtBody(p, 'ring', { r: U.sense, color: 'heal' });
       } else continue;
       p.skillReadyAt = this.now + U.every;
+      this.voice(p, 'skill'); // アシストの技ボイス（voiceplay1）
     }
   }
 

@@ -23,6 +23,7 @@ export class CharVoice {
     const t: Promise<Record<string, Line[]>> = this.tables.get(ev) ?? fetch(`voice/${ev}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
     this.tables.set(ev, t);
     const ctx = (this.ctx ??= new (window.AudioContext || (window as any).webkitAudioContext)());
+    if (ev === 'aa' && (this.busy || this.queue.length)) return; // AAボイスは他の声を待たない（voiceplay1）
     const at = performance.now(); // 一覧を待つ前に並ぶ順を決める
     const item: Item = { buf: t.then((tb) => { const list = tb[char]; return list?.length ? this.load(ctx, list[Math.floor(Math.random() * list.length)].src) : null; }), vol: (this.cmOn() ? C.VO.cm : 1) * (self ? C.VO.self : C.VO.near + (C.VO.far - C.VO.near) * d), self, at };
     this.queue.push(item);

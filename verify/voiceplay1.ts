@@ -1,7 +1,8 @@
 // voiceplay1 の確認（サーバー）: npx tsx verify/voiceplay1.ts（test:server に入れてある）
-// キャラボイス 'vo' の送り先: 自キャラ・自キャラ単独の視界（壁で遮る）に見えるキャラだけ、倒した側 → 倒された側の順、距離 d、観戦者は実況追従のフォーカス、決着の止め・勝ち負け
+// キャラボイス 'vo' の送り先（技・AA・復活も）: 自キャラ・自キャラ単独の視界（壁で遮る）に見えるキャラだけ、倒した側 → 倒された側の順、距離 d、観戦者は実況追従のフォーカス、決着の止め・勝ち負け
 import { GameRoom } from '../src/server/GameRoom';
 import { visionRadius } from '../src/shared/chars';
+import { CONFIG as C } from '../src/shared/config';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, info?: unknown) => { console.log(`${cond ? 'PASS' : 'FAIL'} ${name}${info === undefined ? '' : ' ' + JSON.stringify(info)}`); if (!cond) fails++; };
@@ -62,6 +63,18 @@ const open = (r: any) => { for (let y = 100; y < 2000; y += 20) for (let x = 100
   r.startFinale(1, 'timeout', null);
   for (let i = 0; i < 400 && r.phase === 'finale'; i++) r.updateFinale(0.05);
   ok('時間切れ: 自キャラの勝ち・負けだけ', got['00'].map((m) => m.ev).join() === 'lose' && got['10'].map((m) => m.ev).join() === 'win' && got['spec'].length === 0, { a: got['00'], c: got['10'] });
+}
+
+{
+  const { r, got, P } = mk(), o = open(r);
+  Object.assign(P('00'), o); Object.assign(P('01'), { x: o.x + R * 0.5, y: o.y }); far(P('10')); far(P('11'));
+  const A = P('00');
+  r.attack('00'); A.cooldownUntil = 0; r.now += 1; r.attack('00'); A.cooldownUntil = 0; r.now += C.VO.aaEvery; r.attack('00');
+  ok(`AAボイス: 同じキャラは ${C.VO.aaEvery}秒に1回まで`, got['00'].filter((m) => m.ev === 'aa').length === 2 && got['01'].filter((m) => m.ev === 'aa').length === 2, { a: got['00'], b: got['01'] });
+  r.skill('00');
+  ok('技ボイス: 自キャラ・視界内の味方へ', got['00'].some((m) => m.ev === 'skill' && m.self) && got['01'].some((m) => m.ev === 'skill' && !m.self), { a: got['00'].map((m) => m.ev), b: got['01'].map((m) => m.ev) });
+  r.damagePlayer(P('10'), 1e9, null); got['10'].length = 0; got['00'].length = 0; r.respawn(P('10'));
+  ok('復活ボイス: 本人へ（視界外の敵には送らない）', got['10'].some((m) => m.ev === 'respawn' && m.self) && !got['00'].some((m) => m.ev === 'respawn'), { c: got['10'], a: got['00'] });
 }
 
 console.log(fails ? `FAILED ${fails}` : 'ALL PASS');
