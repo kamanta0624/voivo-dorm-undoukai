@@ -4,6 +4,7 @@
 //   → 一覧 public/voice/<場面>.json（キャラ key → [{ src, text }]）。sortie.json は VOICEVOX の出撃セリフに、EX のあるキャラだけ差し替えて書く
 //   npm run voice:audio で sortie.json を作り直した後は、もう一度 npm run voice:ex
 //   EX の置き場所は環境変数 EXVOICE_DIR で変えられる
+//   ソースが file の行は EXファイル欄に ~/ からのパス（VOICEVOX で書き出した wav など。例: めたんの出撃）
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -38,9 +39,9 @@ lines.forEach((l, i) => {
   const c = l.split(',').map((x) => x.trim());
   if (c.length !== 9) throw new Error(`${CSV} ${i + 2}行目: 列が9つでない（${c.length}）: ${l}`);
   const [key, , scene, , no, text, src, file] = c;
-  if (src !== 'ex') return;
+  if (src !== 'ex' && src !== 'file') return;
   if (!tables[scene]) throw new Error(`${CSV} ${i + 2}行目: 場面キーが違う: ${scene}`);
-  const wav = join(EX, file), name = `${key}_${scene}_${no}.mp3`;
+  const wav = src === 'file' ? join(homedir(), file.replace(/^~\//, '')) : join(EX, file), name = `${key}_${scene}_${no}.mp3`;
   if (!existsSync(wav)) throw new Error(`${CSV} ${i + 2}行目: ファイルがない: ${wav}`);
   const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', wav, '-ar', String(RATE), '-ac', '1', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
   const s = level(trim(new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))));
