@@ -298,7 +298,7 @@ export const CONFIG = {
   // 体はドット 32×42 の scale 倍（ゲーム画面の論理 px）。段の間は体の高さの pitch 倍（上の段ほど奥）、横の間隔は体の幅の gap 倍、ところどころ抜け。先頭が cross 秒で窓の端から端→全部埋まった状態 full 秒→最後尾が抜ける（1波＝cross＋full＋cross）
   // waves: 波の数（Q3 は本人の返事待ち。推し 1、対案 2。1波の秒数は cross＋full＋cross）。pad: 共有視界・表示類から離す CSS px
   // oneTier: 1人だけの魚群（G11・G14 案1）。特定のキャラのパワーアップの当たりで、チャンスアップで決まる強さ（tier。0 始まり・slot5 で初当たりが 1＝Lv2 なので 1＋通った数。2＝「3」）がこれ以上なら、そのキャラだけの群れ。強さの抽選は回転の始め（slot5 の最終抽選と同時。integ1。元は Q1 の推しでリーチの始め）、魚群が選ばれた時だけ差し替え（Q2 の推し）。server/slot.ts の fishPre・fishOne
-  GYOGUN: { scale: 2, pitch: 0.45, gap: 1.66, cross: 1, full: 0.5, waves: 1, pad: 4, oneTier: 2 }, // gyogun3: 目がチカチカする（本人）ので速さ・密度を半分に（cross 0.5→1、gap 0.83→1.66。full は 0.5 のまま（本人）。1波 1.5秒→2.5秒）
+  GYOGUN: { scale: 2, pitch: 0.45, gap: 1.66, cross: 2, dur: 1.5, fadeIn: 0.3, fadeOut: 0.3, pad: 4, oneTier: 2 }, // gyogun3: 目がチカチカする（本人）ので速さ・密度を半分に（gap 0.83→1.66。full は 0.5 のまま（本人））。まだ速い（本人）ので cross 0.5→1→2（窓の端から端 2秒）。表示は最初から埋まった群れを流しながら fadeIn 秒で出て fadeOut 秒で消える、計 dur 秒（本人。full・waves は廃止）
   TOKU_GAUGE: { span: 5 }, // 善悪ゲージ（徳のゲージの置き換え。fb1128。本人 F7）: 中央が徳 TOKU_INIT（5）、右が善。TOKU_INIT ± span で端に止まる
   KILL_MARK: { show: false, aaHits: 3, view: { r: 4, w: 1.5, x: 0, y: -9 } }, // 倒せる相手のマーク（fb1128）: 技1発（技ごとの数え方は skills の oneShot）または通常攻撃 aaHits 回で相手の今の HP を削りきれるか。show: 出すか（本人が見た目を考える間は出さない。F7。false の間はサーバーも送らない）。view: 見た目（r: 大きさ、w: 線の太さ、x・y: 頭上の HP バーの中央からの位置。ワールド px。仮）
   REFLECT_TOKU: 0.05, // 反省中（KOされて復活待ち）の人数 n に対し、陣営の徳が毎秒 REFLECT_TOKU × n² 上がる
