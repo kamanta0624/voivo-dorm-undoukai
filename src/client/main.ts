@@ -634,7 +634,7 @@ export class GameScene extends Phaser.Scene {
     // 離した判定は右ボタンが押されていないこと（Mac の Ctrl+クリックは Phaser が右ボタン扱いで down を出し、up は button 0 で来る）
     for (const t of ['pointerup', 'pointerupoutside']) this.input.on(t, (p: Phaser.Input.Pointer) => { if (!p.rightButtonDown()) this.skillUp('rc'); });
     // up を取りこぼしても詰まらないよう、ボタンを離した状態の pointermove でも離した扱い（左右同時押しの片方の解放は pointermove で来る）
-    window.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const part = this.sidePart(e.clientX, e.clientY); if (part !== null) this.react(part); }); // 余白の立ち絵のタップ・クリック（部位ごとの反応。react1）
+    window.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const part = this.sidePart(e.clientX, e.clientY); if (part !== null) { this.react(part); if (this.sideChar) charVoice.say(this.sideChar, 'tap', true); } }); // 余白の立ち絵のタップ・クリック（部位ごとの反応。react1。声は tap.json。voiceplay1）
     window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; this.mouseAt = { x: e.clientX, y: e.clientY }; if (!(e.buttons & 1)) this.skillUp('btn'); if (!e.buttons) this.skillUp('rc'); }); // mousemove は技ボタンの pointerdown の preventDefault で止まるので pointermove
     // フォーカスを失ったら技の矢印を捨てる（発動しない）。R の keyup が来ず詰まるのを防ぐ（Phaser は blur でキーを戻すが up は出さない）
     addEventListener('blur', () => (this.ctl.aim = null));
@@ -2012,6 +2012,7 @@ function alignCanvas() {
 }
 const game = new Phaser.Game({
   type: Phaser.WEBGL, width: C.VIEW_W, height: C.VIEW_H, backgroundColor: '#111', pixelArt: true, scene: GameScene, parent: wrap,
+  audio: { noAudio: true }, // Phaser の音は使わない（声・実況は共有の AudioContext、SE は HTMLAudio。発熱対策。voiceplay1）
   scale: { mode: Phaser.Scale.NONE, zoom: zoom(), autoCenter: Phaser.Scale.CENTER_BOTH },
 });
 addEventListener('resize', () => game.scale.setZoom(zoom()));
