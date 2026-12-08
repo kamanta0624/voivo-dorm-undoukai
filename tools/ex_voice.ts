@@ -27,12 +27,14 @@ function trim(s: Int16Array) {
   while (b > a && Math.abs(s[b]) < th) b--;
   return s.slice(Math.max(0, a - pad), Math.min(s.length, b + pad + 1));
 }
-function level(s: Int16Array) {
+// キャラごとの上乗せ(dB)。数値上は揃っていても声質で小さく聞こえるキャラ用。上乗せ時は最大振幅 -1dB まで許す
+const BOOST: Record<string, number> = { sora: 6 };
+function level(s: Int16Array, db = 0) {
   let peak = 0; for (const v of s) peak = Math.max(peak, Math.abs(v));
   const pw: number[] = [];
   for (let i = 0; i + WIN <= s.length; i += WIN) { let p = 0; for (let j = i; j < i + WIN; j++) p += s[j] * s[j]; pw.push(p / WIN); }
   const act = pw.filter((p) => p > (peak * ACTIVE) ** 2), use = act.length ? act : pw.length ? pw : [peak * peak];
-  const g = Math.min(SPEECH / Math.sqrt(use.reduce((a, b) => a + b, 0) / use.length), PEAK / peak);
+  const g = Math.min(SPEECH * 10 ** (db / 20) / Math.sqrt(use.reduce((a, b) => a + b, 0) / use.length), (db ? PEAK * 10 ** (2 / 20) : PEAK) / peak);
   return s.map((v) => Math.round(v * g));
 }
 
@@ -51,7 +53,7 @@ lines.forEach((l, i) => {
   const wav = src === 'file' ? join(homedir(), file.replace(/^~\//, '')) : join(EX, file), name = `${key}_${scene}_${no}.mp3`;
   if (!existsSync(wav)) throw new Error(`${CSV} ${i + 2}行目: ファイルがない: ${wav}`);
   const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', wav, '-ar', String(RATE), '-ac', '1', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
-  const s = level(trim(new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))));
+  const s = level(trim(new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))), BOOST[key]);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', '-', '-codec:a', 'libmp3lame', '-b:a', BITRATE, join(OUT, name)], { input: Buffer.from(s.buffer, s.byteOffset, s.byteLength) });
   ((to ? (call[key] ??= {}) : tables[scene])[to || key] ??= []).push({ src: `assets/voice_ex/${name}`, text });
 });
