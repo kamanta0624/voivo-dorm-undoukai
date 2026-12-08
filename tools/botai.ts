@@ -7,6 +7,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { setPriority, homedir } from 'node:os';
 import { CONFIG as C } from '../src/shared/config';
 import { GameRoom } from '../src/server/GameRoom';
+import { kdInit } from '../src/server/bot';
+import { PICKABLE } from '../src/shared/chars';
 
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i + 1]) : d; };
 const PLANNAME = process.argv.includes('--plan') ? process.argv[process.argv.indexOf('--plan') + 1] : 'botai2'; // botai2 / botai3
@@ -18,7 +20,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Side = { phys: string; macro: string };
 const S = (phys: string, macro: string): Side => ({ phys, macro });
 // 全部を今の本番（中・std）と戦わせる（総当たりはしない。本人）。物理はすべて中
-const VS: [string, string][] = PLANNAME.startsWith('botai5') // botai5（botai5b は引き継ぎの往復を直した後の取り直し）: kobako（コバコ狩り）対 既存の作戦
+const KBDEF = ['kbdef', 'kbdefw', 'kbdef2', 'kbdefn', 'kbtoku', 'kbtokuf', 'tkrush', 'tkrushc', 'kbesc', 'kbescm'], ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null; // kbdef1: コバコ狩り対策の行動案（CONFIG.BOT_KBDEF.variants）
+const VS: [string, string][] = PLANNAME === 'kbdef1' // kbdef1: 行動案と基準の std を kobako（コバコ狩り）と戦わせる
+  ? [...KBDEF, 'std'].filter((m) => !ONLY || m === ONLY).map((m): [string, string] => [m, 'kobako']) // --only <作戦>: その案だけ回す（本測定の追加）
+  : PLANNAME.startsWith('botai5') // botai5（botai5b は引き継ぎの往復を直した後の取り直し）: kobako（コバコ狩り）対 既存の作戦
   ? ['std', 'rush', 'farm', 'steal', 'counter', 'split'].map((o): [string, string] => ['kobako', o])
   : PLANNAME === 'botai4' // [自分, 相手]。botai4: soracannon 対 rush・rush+w・std・steal、基準のそら入り std（std+s）対 rush、じゃんけん（counter 対 rush・std、rush 対 std。各 JANKEN 試合）
   ? [['soracannon', 'rush'], ['soracannon', 'rush+w'], ['soracannon', 'std'], ['soracannon', 'steal'], ['std+s', 'rush'], ['counter', 'rush'], ['counter', 'std'], ['rush', 'std']]
@@ -64,6 +69,15 @@ async function match(seed: number, t0: Side, t1: Side): Promise<boolean> {
     for (const [t, sd] of [t0, t1].entries()) if (sd.macro.startsWith('soracannon') || sd.macro.split('+')[1]?.includes('s')) {
       const team = [...r.players.values()].filter((q: any) => q.team === t && !q.assist);
       if (!team.some((q: any) => q.char === 'sora')) { const q = team[0]; q.char = 'sora'; q.sk = {}; q.st = {}; q.hp = r.maxHp(q); }
+    }
+    // kbdef1: kobako でない陣営のキャラを勝率上位（live-20261206-3 の400試合の全体勝率で上位7）から選ぶ。3試合に1試合は上位外を1〜2人混ぜる（強い組み合わせを探す）
+    if (PLANNAME === 'kbdef1') for (const [t, sd] of [t0, t1].entries()) if (sd.macro !== 'kobako') {
+      const TOP = ['zunko', 'mochiko', 'whitecul', 'aru', 'sayo', 'metan', 'kiritan'], rest = PICKABLE.filter((c) => !TOP.includes(c));
+      const draw = (a: string[], k: number) => { const b = [...a], o: string[] = []; while (o.length < k && b.length) o.push(b.splice(Math.floor(Math.random() * b.length), 1)[0]); return o; };
+      const mix = Math.random() < 1 / 3 ? 1 + Math.floor(Math.random() * 2) : 0;
+      const cs = [...draw(TOP, 4 - mix), ...draw(rest, mix)];
+      [...r.players.values()].filter((q: any) => q.team === t && !q.assist).forEach((q: any, i: number) => { q.char = cs[i]; q.sk = {}; q.st = {}; q.hp = r.maxHp(q); });
+      kdInit(r, t); // 守り役の選び直し（botRole のキャラを除くため）
     }
     let checkAt = performance.now() + 2000;
     while (r.phase !== 'ended') {
