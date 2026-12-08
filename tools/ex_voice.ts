@@ -4,6 +4,7 @@
 //   → 一覧 public/voice/<場面>.json（キャラ key → [{ src, text }]）。sortie.json は VOICEVOX の出撃セリフに、EX のあるキャラだけ差し替えて書く
 //   npm run voice:audio で sortie.json を作り直した後は、もう一度 npm run voice:ex
 //   EX の置き場所は環境変数 EXVOICE_DIR で変えられる
+//   場面キー idle（待機）・recall（帰還）も同じ形。call_<相手key>（呼びかけ）は <key>_call_<相手key>_<番号>.mp3 → public/voice/call.json（話すキャラ key → 相手キャラ key → [{ src, text }]）
 //   ソースが file の行は EXファイル欄に ~/ からのパス（VOICEVOX で書き出した wav など。例: めたんの出撃）
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -11,7 +12,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const CSV = 'docs/voice/ex_voice.csv', EX = process.env.EXVOICE_DIR || join(homedir(), 'Desktop/exvoice');
-const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'skill', 'aa', 'kill', 'koed', 'respawn', 'win', 'lose'];
+const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'skill', 'aa', 'kill', 'koed', 'respawn', 'win', 'lose', 'idle', 'recall'];
 const RATE = 24000, BITRATE = '48k'; // tools/voice.ts と同じ形式
 // 前後の無音を削ってから音量を揃える（キャラ・収録でばらつく。めたんは最大 -28dB と小さい）
 // 無音とみなすのは最大振幅の 2%（-34dB）未満。固定のしきい値だと小さい収録は声ごと消える
@@ -38,22 +39,26 @@ function level(s: Int16Array) {
 if (!existsSync(EX)) throw new Error(`EXボイスの置き場所がない: ${EX}`);
 const lines = readFileSync(CSV, 'utf8').replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim()).slice(1);
 const tables: Record<string, Record<string, { src: string; text: string }[]>> = Object.fromEntries(SCENES.map((s) => [s, {}]));
+const call: Record<string, Record<string, { src: string; text: string }[]>> = {};
 mkdirSync(OUT, { recursive: true });
 lines.forEach((l, i) => {
   const c = l.split(',').map((x) => x.trim());
   if (c.length !== 9) throw new Error(`${CSV} ${i + 2}行目: 列が9つでない（${c.length}）: ${l}`);
   const [key, , scene, , no, text, src, file] = c;
   if (src !== 'ex' && src !== 'file') return;
-  if (!tables[scene]) throw new Error(`${CSV} ${i + 2}行目: 場面キーが違う: ${scene}`);
+  const to = scene.startsWith('call_') ? scene.slice(5) : '';
+  if (!tables[scene] && !to) throw new Error(`${CSV} ${i + 2}行目: 場面キーが違う: ${scene}`);
   const wav = src === 'file' ? join(homedir(), file.replace(/^~\//, '')) : join(EX, file), name = `${key}_${scene}_${no}.mp3`;
   if (!existsSync(wav)) throw new Error(`${CSV} ${i + 2}行目: ファイルがない: ${wav}`);
   const raw = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', wav, '-ar', String(RATE), '-ac', '1', '-f', 's16le', '-'], { maxBuffer: 1 << 28 });
   const s = level(trim(new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength))));
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 's16le', '-ar', String(RATE), '-ac', '1', '-i', '-', '-codec:a', 'libmp3lame', '-b:a', BITRATE, join(OUT, name)], { input: Buffer.from(s.buffer, s.byteOffset, s.byteLength) });
-  (tables[scene][key] ??= []).push({ src: `assets/voice_ex/${name}`, text });
+  ((to ? (call[key] ??= {}) : tables[scene])[to || key] ??= []).push({ src: `assets/voice_ex/${name}`, text });
 });
 for (const s of SCENES) {
   const path = `${JSON_DIR}/${s}.json`, base = s === 'sortie' && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
   writeFileSync(path, JSON.stringify({ ...base, ...tables[s] }));
   console.log(`${path}: EX ${Object.values(tables[s]).flat().length}本（${Object.keys(tables[s]).join('・')}）`);
 }
+writeFileSync(`${JSON_DIR}/call.json`, JSON.stringify(call));
+console.log(`${JSON_DIR}/call.json: EX ${Object.values(call).flatMap((t) => Object.values(t)).flat().length}本（${Object.entries(call).map(([k, t]) => `${k}→${Object.keys(t).join('・')}`).join(' / ')}）`);
