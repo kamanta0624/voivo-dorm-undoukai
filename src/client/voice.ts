@@ -6,31 +6,45 @@ type Line = { src: string; text: string };
 type Item = { buf: Promise<AudioBuffer | null>; vol: number; self: boolean; at: number };
 
 export class CharVoice {
-  private ctx: AudioContext | null = null;
   private tables = new Map<string, Promise<Record<string, Line[]>>>();
   private bufs = new Map<string, Promise<AudioBuffer | null>>();
   private queue: Item[] = [];
   private busy = false;
 
-  constructor(private cmOn: () => boolean) {
-    const unlock = () => { this.ctx?.resume(); }; // 自動再生制限: 最初のタップ／クリック／キーで有効化
-    addEventListener('pointerdown', unlock, { capture: true });
-    addEventListener('keydown', unlock, { capture: true });
+  // AudioContext は実況と共有（2つ作ると端末の音声の処理が2本動き続ける。自動再生制限の解除も実況側。voiceplay1）
+  constructor(private cm: { on: boolean; ctx: AudioContext | null }) {}
+  private get ctx() { return this.cm.ctx; }
+
+  private table(ev: string): Promise<Record<string, any>> {
+    const t = this.tables.get(ev) ?? fetch(`voice/${ev}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+    this.tables.set(ev, t);
+    return t;
   }
 
   // char の場面 ev のセリフを鳴らす。self: 自キャラ、d: 自キャラの視界の半径に対する距離（0〜1）
-  async say(char: string, ev: string, self: boolean, d = 0) {
-    const t: Promise<Record<string, Line[]>> = this.tables.get(ev) ?? fetch(`voice/${ev}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-    this.tables.set(ev, t);
-    const ctx = (this.ctx ??= new (window.AudioContext || (window as any).webkitAudioContext)());
-    if (ev === 'aa' && (this.busy || this.queue.length)) return; // AAボイスは他の声を待たない（voiceplay1）
+  // to: 相手のキャラ。呼びかけ（call.json: 話すキャラ → 相手 → 一覧）を使う。撃破・倒されたは呼びかけがあれば代わりに使う
+  say(char: string, ev: string, self: boolean, d = 0, to?: string) {
+    const ctx = (this.cm.ctx ??= new (window.AudioContext || (window as any).webkitAudioContext)());
+    if (ev === 'aa' && (this.busy || this.queue.length)) return; // AAボイスは他の声を待たない
+    if (ev === 'koed' && self) this.stopAll(); // 自キャラが倒された: 鳴っている・待っている声を全部捨てて撤退ボイス
     const at = performance.now(); // 一覧を待つ前に並ぶ順を決める
-    const item: Item = { buf: t.then((tb) => { const list = tb[char]; return list?.length ? this.load(ctx, list[Math.floor(Math.random() * list.length)].src) : null; }), vol: (this.cmOn() ? C.VO.cm : 1) * (self ? C.VO.self : C.VO.near + (C.VO.far - C.VO.near) * d), self, at };
+    const pick = async (): Promise<Line[] | undefined> => {
+      const call: Line[] | undefined = to ? (await this.table('call'))[char]?.[to] : undefined;
+      return call?.length || ev === 'call' ? call : (await this.table(ev))[char];
+    };
+    const item: Item = { buf: pick().then((list) => (list?.length ? this.load(ctx, list[Math.floor(Math.random() * list.length)].src) : null)), vol: (this.cm.on ? C.VO.cm : 1) * (self ? C.VO.self : C.VO.near + (C.VO.far - C.VO.near) * d), self, at };
     this.queue.push(item);
     if (!this.busy) this.next();
   }
 
   clear() { this.queue = []; }
+
+  private cur: AudioBufferSourceNode | null = null;
+  private gen = 0; // 全部止めた回数（止める前に待っていた next を捨てる）
+  private stopAll() {
+    this.queue = []; this.gen++; this.busy = false;
+    if (this.cur) { this.cur.onended = null; try { this.cur.stop(); } catch {} this.cur = null; }
+  }
 
   private load(ctx: AudioContext, src: string) {
     let b = this.bufs.get(src);
@@ -45,13 +59,15 @@ export class CharVoice {
     const it = this.queue.shift();
     if (!it || !this.ctx) { this.busy = false; return; }
     this.busy = true;
-    const buf = await it.buf;
+    const gen = this.gen, buf = await it.buf;
+    if (gen !== this.gen) return; // 待っている間に全部止めた
     if (!buf || (!it.self && performance.now() - it.at > C.VO.lagSkip * 1000)) return this.next();
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
     src.buffer = buf;
     g.gain.value = it.vol;
     src.connect(g).connect(this.ctx.destination);
-    src.onended = () => this.next();
+    src.onended = () => { this.cur = null; this.next(); };
+    this.cur = src;
     src.start();
   }
 }
