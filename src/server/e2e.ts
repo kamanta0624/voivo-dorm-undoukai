@@ -119,6 +119,8 @@ export const E2E_HANDLERS = {
       q.st.stage = { ...freeze };
     });
   },
+  // コアブレイクの物資の落ちる残り時間を決め直す（handoff_core1。確認用）
+  e2eSupplyAt: (room: GameRoom, _c: Client, m: { at: number[] }) => { if (Array.isArray(m.at)) { Object.assign(room, { supplyAt: m.at, supplyN: 0, supply: null }); room.items = room.items.filter((i) => !i.supply); room.ents = room.ents.filter((e) => e.kind !== 'supplyBox'); } }, // 済んだ分・落ちている物資も消して最初から
   e2eKill: (room: GameRoom, c: Client) => {
     const p = room.players.get(room.owners.get(c.sessionId) ?? '');
     if (p) room.damagePlayer(p, 1e9, null);

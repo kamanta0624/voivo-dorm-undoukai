@@ -11,6 +11,7 @@ const arg = (k: string, d: string) => { const i = process.argv.indexOf(k); retur
 const DIR = resolve(arg('--dir', '.')), PORT = arg('--port', '2641'), HERE = resolve(import.meta.dirname, '..');
 const OUT = arg('--out', `${HERE}/verify/evidence/perfgate-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
 const SEC = 5; // 1場面の秒数
+const CORE = process.argv.includes('--core'); // --core: 部屋のモードをコアブレイクにして同じ場面を通し、コアのそば・物資の予告の場面を足す（handoff_core1。既定は大将戦）
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 
@@ -46,6 +47,7 @@ async function run(engine: 'chromium' | 'webkit') {
   const keys = async (k: string, ms: number) => { await page.keyboard.down(k); await sleep(ms); await page.keyboard.up(k); };
   const startMatch = async () => {
     await page.waitForFunction(() => (window as any).snap.phase === 'waiting', null, { timeout: 60000 });
+    if (CORE) await send('mode', { mode: 'core' });
     await send('e2eBossGuard', { on: true }); await send('e2eSlotMiss', { on: true }); await send('go', { char: 'kiritan' });
     for (let i = 0; i < 60 && (await snap('s.phase')) !== 'playing'; i++) { await send('e2eSkipIntro'); await sleep(250); }
     await sleep(1500);
@@ -56,6 +58,15 @@ async function run(engine: 'chromium' | 'webkit') {
   if (cdp) { await cdp.send('LayerTree.enable'); await sleep(500); } // 層の一覧（試合の画面になってから。前に有効にすると届かない）
   const myTeam = await snap('me.team'), counts1 = await page.evaluate(() => (window as any).__pg.counts()), layers1 = layers.length;
   await measure('立ち止まる');
+  if (CORE) {
+    const b = await snap('s.bosses.find((b) => b.team === me.team)'), home = await snap('({ x: me.x, y: me.y })');
+    await send('e2eTeleport', { x: b.x - 80, y: b.y + 40 }); await sleep(500);
+    await measure('コアのそば（コアの光・守り手）');
+    await send('e2eSupplyAt', { at: [170, 60] }); await send('e2eTimeLeft', { sec: 184 }); await page.waitForFunction(() => !!(window as any).snap.supply, null, { timeout: 10000 });
+    const q = await snap('s.supply.spots[0]'); await send('e2eTeleport', { x: q.x - 40, y: q.y + 30 }); await sleep(500);
+    await measure('物資の予告');
+    await send('e2eTeleport', home); await sleep(500);
+  }
   await measure('歩く', async () => { for (const k of ['d', 's', 'a', 'w', 'd']) await keys(k, 1000); });
   // スロットの演出: 次の保留を演出つきに差し替え、演出が出てから測る（演出は3秒）
   const slotFx = async (name: string, act: string, win: boolean, mark: string) => { // mark: 出ている演出の種類（canvas の演出の目印 window.mfxActs。mfxarea1）

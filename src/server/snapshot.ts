@@ -22,7 +22,7 @@ export function sendSnapshots(room: GameRoom) {
   }));
   const wanted = room.teams.map((t) => room.players.get(t.wanted ?? '')).filter((p) => p?.alive).map((p) => ({ id: p!.id, team: p!.team, x: p!.x, y: p!.y }));
   const all = { players: [...room.players.values()], bosses: room.bosses, ents: room.ents, shots: room.shots, fx: room.fx, warns: room.warns };
-  const roster = [...room.players.values()].filter((p) => !p.assist).map((p) => ({ id: p.id, team: p.team, bot: p.bot, char: p.char, alive: p.alive, ok: p.ok, name: p.name, ult: p.ult && !p.ult.pending ? p.ult.tier : null })); // ult: パワーアップ中の強さ（一覧の札。両陣営に送る）
+  const roster = [...room.players.values()].filter((p) => !p.assist).map((p) => ({ id: p.id, team: p.team, bot: p.bot, char: p.char, alive: p.alive, ok: p.ok, name: p.name, ult: p.ult && !p.ult.pending ? p.ult.tier : null, ...(room.core && p.wiped ? { skull: true } : {}) })); // skull: コアブレイクのドクロ（全滅ペナルティを受けて復活するまで）。ult: パワーアップ中の強さ（一覧の札。両陣営に送る）
   const keep: Record<string, string> = {}; // 変わった時だけ送る項目（全員に同じ値）の今の中身（sync2 1章）
   const keepSrc: Record<(typeof SNAP_KEEP)[number], unknown> = { roster, materials: room.materials, items: room.items, broken: room.broken, bossRooms: room.bossRooms };
   for (const k of SNAP_KEEP) keep[k] = JSON.stringify(keepSrc[k]);
@@ -39,6 +39,7 @@ export function sendSnapshots(room: GameRoom) {
     const snap: Snapshot = {
       ...(pr ? { practice: pr } : {}),
       ...(room.drill ? { drill: { human: room.drillHuman, foe: room.drillFoe } } : {}),
+      ...(room.core ? { mode: 'core', supply: room.supply && { left: room.supply.at - room.now, room: room.supply.room, spots: room.supply.spots } } : {}), // コアブレイク（大将戦では送らない）: モードと、予告中の物資
       ...(process.env.E2E_HOOKS && me ? { e2eFists: room.e2eFists.get(me.id) ?? 0 } : {}),
       ...(me ? {} : { spec: { view: sv, focus: room.cm.focus, abandon: room.abandonLeft === null ? null : Math.ceil(room.abandonLeft) } }), // 観戦者: 視点・実況のフォーカス・打ち切りまでの秒数
       netMeasure: room.measure ? room.measureId : 0, me: me?.id ?? null, t: room.elapsed, roster, buffs: me ? buffView(room, me) : null, ...(room.phase === 'intro' ? { introMess: room.introMess } : {}), back: room.phase === 'ended' ? room.backCount() : null, finale: room.finale, lobbyLeft: room.lobbyLeft, sortie: room.sortieLeft, phase: room.phase, phaseLeft: room.phaseLeft, timeLeft: room.timeLeft, winner: room.winner,

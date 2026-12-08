@@ -12,11 +12,12 @@ export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: numb
   const rs: string[] = []; // 復活までの秒（数字の要素の文字だけ書く。一覧ごと作り直さない。dom1）
   const rsSeen = new Set<string>(); // 復活秒は一度下がったら延びた時以外は上げない（tick1）
   const tag = (t: string) => `<em class="pt">${t}</em>`, ut = (r: any) => (r.ult !== null && r.ult !== undefined && r.alive ? tag(C.POWER_TAGS[Math.min(r.ult, C.POWER_TAGS.length - 1)]) : ''); // 強さの札: パワーアップ中は 1〜MAX、アシストは★
+  const sk = (r: any) => (r.skull ? '<em class="skl">☠</em>' : ''); // コアブレイクのドクロ（全滅ペナルティを受けた印。両陣営に出す）
   const allies = '<div class="rw">' + s.roster.filter((r: any) => r.team === myTeam).map((r: any) => {
     const p = s.players.find((q: any) => q.id === r.id), alive = p ? p.alive : r.alive;
-    return `<div class="mem" style="--c:${c}">${sc.icon(r.char, myTeam, !alive)}${alive ? bar(p) : (rs.push(respawnText(sc.tickSt.rs, rsSeen, r.id, (p?.respawnIn ?? 0) - sinceSnap)), '<b class="rs"></b>')}${ut(r)}</div>`;
+    return `<div class="mem" style="--c:${c}">${sc.icon(r.char, myTeam, !alive)}${alive ? bar(p) : (rs.push(respawnText(sc.tickSt.rs, rsSeen, r.id, (p?.respawnIn ?? 0) - sinceSnap)), '<b class="rs"></b>')}${ut(r)}${sk(r)}</div>`;
   }).join('') + '</div>' + s.players.filter((p: any) => p.assist && p.alive && p.team === myTeam).map((p: any) => `<div class="mem as" style="--c:${c}">${sc.icon(p.char, myTeam)}${bar(p)}${tag(C.ASSIST_TAGS[Math.min(p.tier, C.ASSIST_TAGS.length - 1)])}</div>`).join(''); // アシスト（撃破されたら消える）
-  const foes = '<div class="rw">' + s.roster.filter((r: any) => r.team !== myTeam).map((r: any) => `<div class="mem">${sc.icon(r.char, 1 - myTeam, !r.alive)}${ut(r)}</div>`).join('') + '</div>';
+  const foes = '<div class="rw">' + s.roster.filter((r: any) => r.team !== myTeam).map((r: any) => `<div class="mem">${sc.icon(r.char, 1 - myTeam, !r.alive)}${ut(r)}${sk(r)}</div>`).join('') + '</div>';
   const html = myTeam === 0 ? [allies, foes] : [foes, allies];
   html.forEach((h, k) => { if (h !== sc.rosterHtml[k]) { sc.rosterHtml[k] = h; $(`.r${k}`).innerHTML = h; } });
   $(`.r${myTeam}`).querySelectorAll<HTMLElement>('.hp i').forEach((e, i) => sc.setTf(e, `scaleX(${Math.max(0, hp[i] ?? 1)})`));

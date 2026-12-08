@@ -2,7 +2,7 @@
 import type { GameRoom, Ent, Thing, Player } from '../GameRoom';
 import type { Rect } from '../../shared/config';
 import type { Skill } from './index';
-import { CONFIG as C } from '../../shared/config';
+import { CONFIG as C, coreStars } from '../../shared/config';
 import { CHARS } from '../../shared/chars';
 import { inRect } from '../../shared/geom';
 
@@ -12,6 +12,7 @@ const S = CHARS.yurei.skill;
 export function enmaDmg(room: GameRoom, t: Thing) {
   if (t.k !== 'p') return S.minDmg; // 大将・場の物には悪行がない
   if (room.teams[t.o.team].wanted === t.o.id) return S.killDmg;
+  if (room.core) return Math.max(S.minDmg, (S.maxDmg * coreStars(t.o.bad)) / C.CORE.stars.length); // コアブレイク: 注目度の星の数に比例（★5 で最大）
   return Math.max(S.minDmg, S.maxDmg * Math.min(1, t.o.bad / C.WANTED_MIN));
 }
 

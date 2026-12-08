@@ -194,9 +194,12 @@ export class Director {
   private char = (id: string) => this.room.players.get(id)?.char ?? id;
 
   // ---- 送信 ----
+  // コアブレイクでは「大将」の語を文言に含むパターンを出さない（[大将] の部品は名前なので出す。handoff_core1）
+  private coreOk = (k: string, p: number) => !this.room.core || !patterns(k)[p].replace(/\[大将\]/g, '').includes('大将');
   private say(k: string, a: Args, allowed?: number[]): Say | null {
     const n = patterns(k).length;
     if (!n) return null;
+    if (this.room.core) { allowed = (allowed ?? [...Array(n).keys()]).filter((p) => this.coreOk(k, p)); if (!allowed.length) return null; }
     const p = pickPattern(n, this.lastPat.get(k), this.rnd(), allowed);
     this.lastPat.set(k, p);
     return { k, p, a };
@@ -677,7 +680,7 @@ export class Director {
     const chars = [...room.players.values()].filter((p) => !p.assist);
     const top = (m: Map<string, number>) => [...m].filter(([id, v]) => v > 0 && room.players.get(id)).sort((u, v) => v[1] - u[1])[0];
     const out: Topic[] = [];
-    const add = (topic: string, sig: any, says: (Say | null)[]) => out.push({ topic, sig: JSON.stringify(sig), says: says.filter((x): x is Say => !!x) });
+    const add = (topic: string, sig: any, says: (Say | null)[]) => out.push({ topic, sig: JSON.stringify(sig), says: says.filter((x): x is Say => !!x && this.coreOk(x.k, x.p)) });
     { const t = room.teams.map((x) => Math.round(x.toku)), d = room.teams[0].toku - room.teams[1].toku, lead = d > 0 ? 0 : 1, even = Math.abs(d) < 1;
       add('toku', t, [S('idle_toku', 0, { 組: [lead, 1 - lead], n: t[lead], m: t[1 - lead] }), even ? null : S('idle_toku', 1, { 組: [lead] }), even ? S('idle_toku', 2) : null]); }
     if (now >= M.bossHpAfter) { const r = room.bosses.map((b) => b.hp / C.BOSS_HP), low = r[0] <= r[1] ? 0 : 1, n = Math.round(r[low] * 10);

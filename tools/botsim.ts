@@ -10,6 +10,7 @@ import { GameRoom } from '../src/server/GameRoom';
 
 const arg = (k: string, d: number) => { const i = process.argv.indexOf(k); return i > 0 ? Number(process.argv[i + 1]) : d; };
 const MATCHES = arg('--matches', C.BOTSIM.matches), MAX_MS = arg('--max-min', C.BOTSIM.maxMin) * 60_000, PORT = arg('--port', C.PORT);
+const MODE = process.argv.includes('--mode') ? process.argv[process.argv.indexOf('--mode') + 1] : null; // --mode core|boss: モードを固定（既定は CONFIG.BOTSIM.core の確率）
 const LOCK = 'logs/botsim.lock', LAST = 'logs/botsim.last', DT = 1 / C.TICK_HZ, CHECK_MS = 2000;
 const log = (s: string) => console.log(`${new Date().toISOString()} [botsim] ${s}`);
 
@@ -44,6 +45,7 @@ async function match(seed: number, until: number): Promise<boolean> {
     r.setSimulationInterval = () => {}; r.lock = () => {}; r.unlock = () => {};
     Object.defineProperty(r, 'clients', { value: [] });
     r.onCreate(); r.notice = () => {};
+    r.setMode(MODE ?? (Math.random() < C.BOTSIM.core ? 'core' : 'boss')); // 部屋のモード（handoff_core1。種で決まる。--mode で固定）
     r.macros = [0, 1].map(() => (Math.random() < C.BOTSIM.kobako ? 'kobako' : 'std')); // 陣営ごとの作戦（kobako1。種で決まる）
     r.startMatch(); // 8人とも Bot（キャラは本番と同じ選び方）
     let checkAt = performance.now() + CHECK_MS;
@@ -54,7 +56,7 @@ async function match(seed: number, until: number): Promise<boolean> {
       if (b || Date.now() > until) { log(`試合を捨てて止める: ${b ?? '上限時間'}`); return false; }
       checkAt = performance.now() + CHECK_MS;
     }
-    log(`種 ${seed}: ${r.winner === 2 ? '引き分け' : `陣営${r.winner}の勝ち`}（${r.rec.summary()?.kind}、${Math.round(r.now)}秒）`);
+    log(`種 ${seed}: ${r.winner === 2 ? '引き分け' : `陣営${r.winner}の勝ち`}（${r.mode}・${r.rec.summary()?.kind}、${Math.round(r.now)}秒）`);
     return true;
   } finally { Math.random = random; GameRoom.matchSeed = null; }
 }

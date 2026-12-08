@@ -6,7 +6,7 @@ import { ClientMeasure } from '../shared/netmeasure';
 import { sendC2S, type Snapshot } from '../shared/protocol';
 import { mergeSnap } from './snapmerge';
 import { resultOpen, setAfterClose } from './result';
-import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary, charVoice } from './main';
+import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary, charVoice, SUPPLY_ROOM } from './main';
 
 // 接続後: 再接続・切断の扱いと、サーバーからのメッセージの受け取り（refac3 で main.ts の create から切り出し。中身は変えていない）
 export function connect(sc: GameScene) {
@@ -100,6 +100,7 @@ export function connect(sc: GameScene) {
     });
     room.onMessage('recalled', (m: any) => { if (m.r <= C.REACT.relief) sc.react('relief'); }); // 残りHPが少ない状態で帰還
     room.onMessage('bossHit', (m: any) => atSnap(m, () => { const t = performance.now(); if (t - sc.reactJoyAt >= C.REACT.joyEvery * 1000 && sc.react('joy')) sc.reactJoyAt = t; })); // 大将に当てた（REACT.joyEvery 秒に1回まで）
+    room.onMessage('supply', (m: any) => atSnap(m, () => sc.notify(`まもなく物資：${SUPPLY_ROOM[m.room] ?? ''}`))); // コアブレイクの物資の予告
     room.onMessage('result', (r: any) => (sc.result = r)); // 試合結果画面のデータ（決着後に1回）
     sendC2S(room, 'resultReq'); // 結果画面の間に入室・再接続した時の分（受け取る準備ができてから）
   }

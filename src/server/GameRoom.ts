@@ -21,6 +21,7 @@ import * as lag from './lagcomp';
 import * as Slots from './slot';
 import * as Bots from './bot';
 import * as Lobby from './lobby';
+import * as Core from './core';
 
 const T = C.TILE;
 // 強さの倍率の表（POWER_MULT・POWER_UP.hp・POWER_UP.atk）の添字 tier の値。表の最後（Lv4）を超えた Lv4+N は Lv4 の値から +lvStep ずつ（handoff_slot3。クラシックは超えない）
@@ -107,8 +108,8 @@ export type CHold = { outcome: 'win' | 'miss' | 'pen' | null; color: number; sak
 type Finale = { kind: 'boss' | 'timeout'; winner: number; stage: 'slow' | 'boss' | 'killer' | 'timeup' | 'win'; t: number; boss: { team: number; x: number; y: number } | null; killer: { id: string; char: string; team: number; assist: boolean; x: number; y: number } | null };
 type Team = { toku: number; wanted: string | null; slot: Slot; m: ModernSlot | null; powerTier: number; wipe: { from: number; until: number } | null }; // wipe: 全滅で足した反省時間の間（徳の増える量が WIPE.gain 倍。fb1128） // toku: 徳、wanted: 指名手配中のプレイヤーid。m: モダンのスロット（SLOT_MODE が modern のとき）、powerTier: モダンのパワーアップの陣営のレベル（POWER_* の添字。Lv4 以降は 3+N）
 type Warn = { id: number; team: number; owner: string; x: number; y: number; r: number; at: number; dmg: number; follow: string | null; boss?: boolean; push?: number; color?: string }; // アシストの範囲攻撃の予告（at に発動。follow があればその位置で発動）。boss: 大将の拠点移動前の広範囲攻撃（owner は使わない）。push: 発動で外向きにはじく距離、color: 発動の円の色（なければ赤い輪）
-type Material = { id: number; x: number; y: number; hi: boolean; big?: boolean }; // hi: 裏側に出た高ポイントの資材、big: コバコが置いた高性能の徳
-type Item = { id: number; kind: string; team: number; x: number; y: number; e2e?: boolean }; // kind: heal（回復アイテム）/ box_ult / box_assist（コバコの荷物）。team は常に -1。e2e: テスト用の仕掛けで置いたもの
+type Material = { id: number; x: number; y: number; hi: boolean; big?: boolean; core?: boolean }; // hi: 裏側に出た高ポイントの資材、big: コバコが置いた高性能の徳
+type Item = { id: number; kind: string; team: number; x: number; y: number; e2e?: boolean; supply?: boolean }; // kind: heal（回復アイテム）/ box_ult / box_assist（コバコの荷物）。team は常に -1。e2e: テスト用の仕掛けで置いたもの
 type Shot = { id: number; kind: 'bullet' | 'arrow' | 'cannon' | 'kunai'; team: number; owner: string; x: number; y: number; vx: number; vy: number; sp: number; left: number; dmg: number; boom?: number; onHit?: (t: Thing) => void; steer?: (s: Shot, dt: number) => void; aa?: boolean; courier?: boolean; up?: number ; pw?: number; def?: boolean}; // up: 足元からの高さ（撃つ側の体の中心。壁・視界は真下の床 y+up で見る） // steer: 毎tick 進む前に向き（vx・vy）を変える（誘導する技が渡す）。boom: 大将の弾（着弾地点で半径 boom の爆発。owner は使わない）、onHit: 命中時にダメージの代わりに起きること（発射した技が渡す）、aa: 通常攻撃の弾、courier: コバコに当たる（通常攻撃の弾はコバコを狙うときだけ）
 // 状態: until まで有効。効果は共通処理が見る（値は付与した技が渡す）。speed: 移動倍率、cd: 通常攻撃の間隔の倍率（アシストには掛けない）、regen: 毎秒の回復、noSkill: 技不可、lock: 移動不可（still: その場で止まる lock。自キャラの見た目を補間に切り替えない）、atk: 与えるダメージの倍率、noAttack: 攻撃不可、invincible: 無敵（敵の状態も付かない）、noPush: はじき無効、cancel: KO・試合終了で消える、hidden: 敵の対象にならない、fragile: 被弾で即死、noAuto: オートアタックしない
 // at: 付与した時刻（技処理が使う）、view: スナップショットで送る描画用の値
@@ -144,6 +145,12 @@ export class GameRoom extends Room {
   pub = false; // 常設の部屋（タイトルの一覧に出る。e2e の部屋は false）
   practice = false; // 練習の部屋（handoff_practice1）: 本人1人 vs 相手1体（id 'foe'）。一覧・/status に出ない。時間無制限・スロットなし・即復活・大将は HP1 で止まる・資材/ご飯/コバコ/実況なし
   drill = false; drillHuman = 0; drillFoe = 'std'; // 演習戦（drill1）: 人間は全員 drillHuman の組、相手の組は Bot 固定で作戦（マクロ）は drillFoe。部屋が空になったら 0・std に戻す
+  mode: 'boss' | 'core' = 'boss'; // 部屋のモード（handoff_core1）: boss＝大将戦（今のモード）、core＝コアブレイク。待機画面で選び、試合中は変わらない
+  get core() { return this.mode === 'core'; }
+  coreDrop = [0, 0]; // コアブレイク: 陣営ごとの、まだ資材にしていないばら撒きの徳（守る側）
+  supply: { at: number; room: string; spots: Pt[]; n: number } | null = null; // コアブレイク: 予告中の物資（at＝落ちる時刻 now）
+  supplyAt: number[] = []; supplyN = 0; // コアブレイク: 物資の落ちる残り時間（試合ごとに決める）と、次の番号
+  supplyLog: { t: number; kind: string; team: number }[] = []; // コアブレイク: 物資を拾った記録（試合の経過秒・種類・陣営）
   foeMode: 'stand' | 'passive' | 'bot' = 'bot'; // 練習の相手の動き: 棒立ち／攻撃なし（移動は Bot どおり）／通常の Bot
   now = 0;
   private _phase: 'waiting' | 'intro' | 'countdown' | 'playing' | 'finale' | 'ended' = 'waiting';
@@ -250,7 +257,7 @@ export class GameRoom extends Room {
   }
 
   // 現在の試合: 中央からの経路距離の合計が上限以下になる組み合わせから選ぶ
-  onCreate(options?: { e2e?: string; practice?: boolean; drill?: boolean }) {
+  onCreate(options?: { e2e?: string; practice?: boolean; drill?: boolean; core?: boolean }) {
     if (options?.e2e && !process.env.E2E_HOOKS && !process.env.E2E_ROOMS) throw new ServerError(4403, 'e2e の部屋は作れません'); // e2e の部屋は E2E_HOOKS のサーバーだけ（sec1）。E2E_ROOMS: 部屋を作れるだけで検証用の操作・Bot の固定編成は無し（tools/loadtest.ts の子のサーバー）
     this.practice = !!options?.practice && !options?.e2e;
     this.pub = !options?.e2e && !this.practice;
@@ -259,6 +266,7 @@ export class GameRoom extends Room {
     if (this.pub && GameRoom.sealed) throw new Error('常設の部屋は増やせない');
     if (this.pub) this.autoDispose = false; // 空になっても残す
     GameRoom.live.add(this);
+    if (options?.core && this.pub && !this.drill) this.mode = 'core'; // コアブレイクの常設の部屋（handoff_core1）
     this.setup();
     const clk = this.clock as unknown as { now: () => number; currentTime: number }; clk.now = () => performance.now(); clk.currentTime = clk.now(); // now は Colyseus の型では protected。 tick の dt・Colyseus のタイマーは単調な時計で（Colyseus の Clock は Node では Date.now で動き、OS の時刻合わせで時計が戻ると elapsed・now が戻った。2026-11-28 21:20 の -2.145 秒。verify/clockstep.ts）
     this.setSimulationInterval((dtMs) => { for (let i = 0; i < this.speed; i++) this.tick(dtMs / 1000, i === this.speed - 1); }, 1000 / C.TICK_HZ);
@@ -300,6 +308,14 @@ export class GameRoom extends Room {
       this.teams.push({ toku: C.TOKU_INIT, wanted: null, slot: { start: 0, reels: [1, 2, 3], win: false, pen: false, chain: 0, tier: 0, top: 0, payoutAt: null, holdUntil: 0, holds: [], cur: null, reachSent: false }, m: this.modern ? new ModernSlot(C.SLOT_MODERN, C.TOKU_INIT) : null, powerTier: 0, wipe: null });
       if (!this.modern) this.teams[t].slot.holds = Array.from({ length: C.SLOT_MODERN.holds }, () => Slots.classicHold(this, t, false)); // 試合開始時の保留には先バレを付けない（slot5）
     }
+    if (this.core) Core.setup(this);
+  }
+
+  // 部屋のモードを変える（待機画面だけ。messages.ts）: 試合の初期状態を作り直す（参加者はそのまま）
+  setMode(mode: GameRoom['mode']) {
+    if (mode === this.mode || this.phase !== 'waiting') return;
+    this.mode = mode;
+    this.setup();
   }
 
   updateLobby(dt: number) { return Lobby.updateLobby(this, dt); } // 中身は lobby.ts（refac2）
@@ -514,6 +530,7 @@ export class GameRoom extends Room {
       this.unstick();
       this.updateBosses();
       if (!this.practice) { this.updateMaterials(dt); this.updateHeals(); this.updateCouriers(dt); }
+      if (this.core) Core.updateSupply(this);
       this.updateAssists();
       this.updateWarns();
       this.updateWanted();
@@ -845,15 +862,17 @@ export class GameRoom extends Room {
   // n: 何回分か（壁の即破壊は WALL_HITS 回分）
   addToku(team: number, p: Player | null, key: string, text = C.TOKU_TEXT[key], n = 1) {
     if (p?.assist) return;
-    const d0 = n * (key === 'slot' ? C.SLOT.winToku : key === 'courier' && this.modern ? C.SLOT_MODERN.game.courierToku : C.TOKU[key]), d = d0 > 0 ? d0 * this.tokuGain(team) : d0;
+    const free = this.core && C.CORE.free.includes(key); // コアブレイク: 徳が減らない行動（悪行ポイントは今の量のまま足す。攻撃1発ごとは足さない）
+    if (free && key === 'hit') return;
+    const d0 = n * (key === 'slot' ? (this.core ? C.CORE.slot.winToku : C.SLOT.winToku) : key === 'courier' && this.modern ? C.SLOT_MODERN.game.courierToku : C.TOKU[key]), d = d0 > 0 ? d0 * this.tokuGain(team) : d0;
     const t0 = this.teams[team].toku;
-    this.teams[team].toku = this.teams[team].toku + d; // 上限・下限なし（fb1128）
+    if (!free) this.teams[team].toku = this.teams[team].toku + d; // 上限・下限なし（fb1128）
     if (!p) return;
     const bad = d < 0 ? -d * (C.BAD_MULT[key] ?? 1) : 0;
     this.rec.toku(this, p, this.teams[team].toku - t0, bad);
-    this.cm.tokuBy(p, d, bad);
+    this.cm.tokuBy(p, free ? 0 : d, bad);
     if (bad) { p.bad += bad; if (p.alive) p.wantedHold = false; }
-    this.addFx(p, 'toku', { text, d, hi: key === 'materialBack' || key === 'materialBig' });
+    if (!free) this.addFx(p, 'toku', { text, d, hi: key === 'materialBack' || key === 'materialBig' });
   }
 
   // 資材を1個、マップのどこか（中央の部屋を除く全部屋・廊下の床）に置く。MATERIAL_BACK の比率で裏側に出す（高ポイント）。ほかの資材とは重ねない
@@ -878,6 +897,9 @@ export class GameRoom extends Room {
       this.addToku(p.team, p, 'eat'); // 盗み食い
     } else if (it.kind === 'box_ult') { this.giveUlt(p, lottery(C.POWER_WEIGHTS)); this.cm.pickup(p, it.kind); } // 拾った本人が変身
     else if (it.kind === 'box_assist') { this.summonAssist(p.team, lottery(C.POWER_WEIGHTS), undefined, true); this.cm.pickup(p, it.kind); } // 拾った陣営にアシスト
+    else if (it.kind === 'box_all') { for (const q of this.players.values()) if (q.team === p.team && !q.assist) this.giveUlt(q, lottery(C.POWER_WEIGHTS)); this.cm.pickup(p, 'box_ult'); } // コアブレイクの物資: 陣営の全員がパワーアップ
+    else if (it.kind === 'box_star') { this.summonAssist(p.team, Math.max(C.CORE.supply.assistMin, lottery(C.POWER_WEIGHTS)), undefined, true); this.cm.pickup(p, 'box_assist'); } // コアブレイクの物資: アシスト★★★以上
+    if (it.supply) this.supplyLog.push({ t: Math.round(this.now), kind: it.kind, team: p.team });
   }
 
   // アシストを召喚: ASSIST.units からランダム。召喚した陣営の大将の所に現れ、敵大将へ向かう。両陣営に通知
@@ -975,6 +997,7 @@ export class GameRoom extends Room {
     this.couriers = [];
     this.courierKo = { x: c.x, y: c.y };
     this.courierAt = this.now + C.COURIER.respawn;
+    if (this.core && Math.random() >= C.CORE.courierBox) return void this.addFx({ x: c.x, y: c.y, team: -1 }, 'aura', { r: 30, color: 'ult' }); // コアブレイク: 基本は徳だけ。荷物（モダンは高確率保留）はまれ
     if (this.modern) { const m = this.teams[team]?.m; if (m) m.nextHigh = true; this.addFx({ x: c.x, y: c.y, team: -1 }, 'aura', { r: 30, color: 'ult' }); return; }
     this.items.push({ id: this.nextId++, kind: `box_${c.box}`, team: -1, x: c.x, y: c.y });
     this.addFx({ x: c.x, y: c.y, team: -1 }, 'aura', { r: 30, color: c.box });
@@ -1004,7 +1027,7 @@ export class GameRoom extends Room {
 
   // 体の当たり（hitbox1）: 足元を下辺の中央とする体の箱（BODY_BOX×表示倍率）。足元から上へ見て最初の壁で切る（壁に隠れた頭は体に数えない）。
   // 当たりは縦長のカプセル（半径 w/2、足元から上へ h−w/2 の線分）で表す。下は足元の円（今の判定）を含む。箱を持たない場の物（ファンネルなど）は今の足元の円
-  boxScale(t: Thing) { return t.k === 'p' ? (t.o.assist ? C.ASSIST.scale : 1) : t.k === 'boss' ? 2 : t.k === 'c' ? 1 : t.o.dot ?? 0; }
+  boxScale(t: Thing) { return t.k === 'p' ? (t.o.assist ? C.ASSIST.scale : 1) : t.k === 'boss' ? (this.core ? C.CORE.scale : 2) : t.k === 'c' ? 1 : t.o.dot ?? 0; }
   clipCache = new Map<string, number>(); // 体の箱の高さ（壁で切った後）。tick ごとに消す
   hitShape(t: Thing) {
     const s = this.boxScale(t);
@@ -1242,7 +1265,7 @@ export class GameRoom extends Room {
   }
 
   // how: 手段（KOの表示用。attacker なしは 大将の攻撃／スロットの罰）
-  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : '大将の攻撃') {
+  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : this.core ? '守り手の攻撃' : '大将の攻撃') {
     if (!v.alive || this.phase !== 'playing' || this.effect(v, 'invincible')) return; // 無敵の状態
     if (this.effect(v, 'fragile')) dmg = 1e9; // 被弾で即死の状態
     dmg = this.cutDmg(v, dmg, raw); // 被ダメ軽減
@@ -1295,6 +1318,7 @@ export class GameRoom extends Room {
   checkWipe(team: number) {
     const ps = [...this.players.values()].filter((q) => q.team === team && !q.assist);
     if (!ps.length || ps.some((q) => q.alive)) return;
+    if (this.core && ps.some((q) => q.wiped)) return; // コアブレイク: ドクロ（全滅ペナルティを受けて、まだ復活していない人）がいる陣営には次の全滅ペナルティを入れない
     const from = Math.min(...ps.map((q) => q.respawnAt));
     for (const q of ps) { q.respawnAt += C.WIPE.sec; q.respawnTotal += C.WIPE.sec; q.wiped = true; }
     this.teams[team].wipe = { from, until: Math.max(...ps.map((q) => q.respawnAt)) };
@@ -1310,6 +1334,7 @@ export class GameRoom extends Room {
     this.bossDmg[1 - boss.team][p.assist ? 'assist' : 'player'] += Math.min(dmg, boss.hp);
     if (p.assist) p.towerDmg += Math.min(dmg, boss.hp); // 大将の反撃の対アシスト補正の元（TOWER_COUNTER。fb1128）
     this.rec.boss(this, p, Math.min(dmg, boss.hp));
+    if (this.core) Core.coreHit(this, boss, Math.min(dmg, boss.hp), p);
     if (this.counterMode[1 - boss.team] === 'attack' && !p.assist) this.counterBoss[1 - boss.team] += Math.min(dmg, boss.hp); // 記録用（counter の逆襲中の大将ダメージ）
     boss.hp = Math.max(this.practice ? 1 : 0, boss.hp - dmg); // 練習の大将は倒れない（HP1で止まる）
     boss.target = p.id;
@@ -1320,7 +1345,7 @@ export class GameRoom extends Room {
     if (!p.assist) for (const c of this.clients) if (this.owners.get(c.sessionId) === p.id) c.send('bossHit', { at: this.elapsed }); // 当てた本人へ（立ち絵の反応。画面側で間引く。react1）
     if (boss.hp <= 0) return this.startFinale(1 - boss.team, 'boss', p); // 止めを刺したキャラ（大将は大将を攻撃しない）
     this.cm.bossHit(boss);
-    if (boss.dmgAtBase >= C.BOSS_MOVE_THRESHOLD && this.now >= boss.holdUntil) {
+    if (!this.core && boss.dmgAtBase >= C.BOSS_MOVE_THRESHOLD && this.now >= boss.holdUntil) { // コアは移動しない
       this.cm.bossWarn(boss);
       // 無敵になり、予告のあと広範囲攻撃、それから移動（updateWarns）
       boss.moving = true;
@@ -1345,6 +1370,7 @@ export class GameRoom extends Room {
   }
 
   updateBosses() {
+    if (this.core) return; // コアは反撃しない（守り手は場の物 guard。core.ts）
     const obs = this.obstacles();
     for (const b of this.bosses) {
       const k = b.moved ? bossIntensity(this.now, b.hp / C.BOSS_HP) : 1; // 攻撃の激しさ（第2形態だけ）
@@ -1365,7 +1391,7 @@ export class GameRoom extends Room {
   }
 
   // 第2形態の弾: 範囲内の敵全員（アシスト含む）に1体ずつ。狙った位置で爆発する
-  bossShots(b: Boss, k: number, obs: Rect[]) {
+  bossShots(b: Pick<Boss, 'team' | 'x' | 'y' | 'shotAt'>, k: number, obs: Rect[]) {
     const B = C.BOSS_SHOT;
     const foes = [...this.players.values()].filter((q) => q.team !== b.team && q.alive && !this.effect(q, 'hidden') && Math.hypot(q.x - b.x, q.y - b.y) <= B.range && lineOfSight(b.x, b.y, q.x, q.y, obs));
     if (!foes.length) return;
@@ -1381,7 +1407,7 @@ export class GameRoom extends Room {
     this.materialTimer += dt;
     if (this.materialTimer < C.MATERIAL_SPAWN_INTERVAL) return;
     this.materialTimer = 0;
-    if (this.materials.filter((m) => !m.big).length < C.MATERIAL_MAX * C.MATERIAL_MAX_MULT) this.spawnMaterial(); // コバコが置いた高性能の徳は数えない
+    if (this.materials.filter((m) => !m.big && !m.core).length < C.MATERIAL_MAX * C.MATERIAL_MAX_MULT) this.spawnMaterial(); // コバコが置いた高性能の徳・コアブレイクのばら撒きは数えない
   }
 
   // 指名手配: 陣営ごとに、悪行ポイントがしきい値以上で一番多い人1人（アシストは除く）

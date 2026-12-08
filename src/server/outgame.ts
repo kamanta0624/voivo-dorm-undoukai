@@ -52,7 +52,7 @@ export function status(rooms: GameRoom[]) {
     rooms: rooms.map((r, i) => {
       const humans = r.humanCount();
       const full = r.drill ? humans >= C.TEAM_SIZE && r.spectators() >= C.SPECTATOR_MAX : humans >= C.ROOM_FULL; // 演習戦は人間の組が埋まっても観戦で入れる
-      return { id: r.roomId, no: i + 1, ...(r.drill ? { drill: true } : {}), state: r.phase !== 'waiting' ? 'playing' : full ? 'full' : 'waiting', humans, max: r.drill ? C.TEAM_SIZE : C.ROOM_FULL, spec: r.spectators(), specMax: C.SPECTATOR_MAX };
+      return { id: r.roomId, no: i + 1, ...(r.drill ? { drill: true } : {}), ...(r.core ? { mode: 'core' } : {}), state: r.phase !== 'waiting' ? 'playing' : full ? 'full' : 'waiting', humans, max: r.drill ? C.TEAM_SIZE : C.ROOM_FULL, spec: r.spectators(), specMax: C.SPECTATOR_MAX };
     }),
   };
 }

@@ -5,6 +5,7 @@ import { lineOfSight, inRect } from '../shared/geom';
 import { SKILLS } from './skills';
 import { findPath } from './pathfind';
 import { type Player, type Thing, type GameRoom } from './GameRoom';
+import * as Core from './core';
 
 // 陣営ごとの Bot の数値の差し替え（tools/botloop.ts の自動改良の実験用。普段は空）: [対象の物, キー, 値] の並び。その陣営の Bot の思考の間だけ CONFIG の値を書き換え、終わったら戻す
 export const teamPatch: [any, string, unknown][][] = [[], []];
@@ -263,6 +264,8 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
   // 3. 見えている荷物を拾いに行く（触れると拾う）
   const box = rush ? undefined : best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
+  // コアブレイク（handoff_core1）: 物資（予告中の場所・箱・出た物資）へ、陣営ごとに近い Bot が向かう。箱は殴って開ける
+  if (room.core && !rush) { const sp = Core.botSupply(room, p); if (sp) { room.rec.bot(p, 'item'); if (sp.box && dist(sp) <= C.ATTACK_RANGE + C.CORE.supply.box.r - 4 && lineOfSight(p.x, p.y, sp.x, sp.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(sp.y - p.y, sp.x - p.x), true); } if (sp.box || dist(sp) > 24) return go(sp, 'supply'); return room.setInput(p.id, 0, 0); } }
   // マクロ kbdef（kbdef1）: 守り役は常に持ち場でコバコを追う（持ち場から leash 以内）／待つ。徳稼ぎ（パワーアップ中を除く）は攻め上がり中でなければ敵アシストの処理＞救援＞資材
   const ulting = !!p.ult && !p.ult.pending;
   if (kd && kv && !SKILLS[p.char]?.botRole) {

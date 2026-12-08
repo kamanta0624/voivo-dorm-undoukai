@@ -96,7 +96,7 @@ section[id]{scroll-margin-top:72px} /* 目次（.scroll）は上に固定なの�
 </header>
 
 <nav class="scroll" aria-label="目次">
-  <a href="/">← タイトルへ</a>  <a href="#map">マップ</a><a href="#win">勝ち方</a><a href="#ctrl">操作</a><a href="#flow">試合の流れ</a><a href="#toku">徳とスロット</a><a href="#bad">悪行</a><a href="#ko">やられたら</a><a href="#chars">キャラ</a>
+  <a href="/">← タイトルへ</a>  <a href="#map">マップ</a><a href="#win">勝ち方</a><a href="#core">コアブレイク</a><a href="#ctrl">操作</a><a href="#flow">試合の流れ</a><a href="#toku">徳とスロット</a><a href="#bad">悪行</a><a href="#ko">やられたら</a><a href="#chars">キャラ</a>
 </nav>
 <section class="band" id="map"><div class="wrap">
   <h2>マップ（ボイボ寮1階）</h2>
@@ -120,6 +120,19 @@ section[id]{scroll-margin-top:72px} /* 目次（.scroll）は上に固定なの�
     <div class="card"><h3>大将を倒す</h3><p>相手の大将のHPを0にした組の勝ち。大将は反撃してくる。HPが減ると予告つきの広範囲攻撃のあと別の部屋へ逃げ、弾も撃つようになる。</p></div>
     <div class="card"><h3>時間切れ（5分）</h3><p>大将の残りHPの割合が多い組の勝ち。同じなら引き分け。</p></div>
     <div class="card"><h3>大将のいる部屋</h3><p>大将の出現・逃げ先は試合ごとにランダムで3部屋（左右で同じ部屋）。床の色とミニマップで分かる。候補は上のマップを参照。</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="core"><div class="wrap">
+  <h2>コアブレイク（もう1つのモード）</h2>
+  <p class="lead">待機画面で選べる。大将の代わりに、給湯室の大きなコアを壊した組の勝ち。下に書いていないことは大将戦と同じ。</p>
+  <div class="grid">
+    <div class="card"><h3>コア</h3><p>両組の給湯室に1つずつ。動かない・逃げない。相手のコアのHPを0にした組の勝ち。時間切れは残りHPの割合が多い組の勝ち。</p></div>
+    <div class="card"><h3>守り手</h3><p>コアのそばに立ち、近づいた敵を攻撃する。倒すとしばらく行動不能になり、時間が経つと復帰する。コアのHPが半分以下になると弾も撃つ。</p></div>
+    <div class="card"><h3>給湯室の出入口</h3><p>給湯室の下側の壁が最初から開いている。</p></div>
+    <div class="card"><h3>徳と注目度</h3><p>攻撃・撃破・つまみ食いでは徳が減らない。コアを攻撃した分だけ徳が減り、減った分は資材になって相手の陣地にばら撒かれる。悪行は注目度（★5段階）で表示。</p></div>
+    <div class="card"><h3>物資</h3><p>試合中に2回、予告された部屋に物資が落ちる。2回目は3個で、陣営全員の必殺技がたまる箱・強い助っ人を呼ぶ箱が混ざる。運び屋はほとんど荷物を落とさない。</p></div>
+    <div class="card"><h3>全滅とドクロ</h3><p>全滅ペナルティを受けた人にはドクロが付く。陣営にドクロの人がいる間は、次の全滅ペナルティが入らない。</p></div>
   </div>
 </div></section>
 
