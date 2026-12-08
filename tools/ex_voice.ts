@@ -15,8 +15,9 @@ const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sort
 const RATE = 24000, BITRATE = '48k'; // tools/voice.ts と同じ形式
 // 前後の無音を削ってから音量を揃える（キャラ・収録でばらつく。めたんは最大 -28dB と小さい）
 // 無音とみなすのは最大振幅の 2%（-34dB）未満。固定のしきい値だと小さい収録は声ごと消える
-// 音量は RMS を -20dB（VOICEVOX の出撃セリフと同じくらい）に、ただし最大振幅は -3dB まで。ffmpeg の loudnorm は短い音声で効かないことがあるので自前
-const TRIM_REL = 0.02, TRIM_PAD = 0.05, RMS = 10 ** (-20 / 20) * 32767, PEAK = 10 ** (-3 / 20) * 32767;
+// 音量は声の出ている所（50ms ごとの区間のうち最大振幅の3%以上）の平均を -23dB（VOICEVOX の出撃セリフの中央値）に、ただし最大振幅は -3dB まで
+// 全体の RMS で揃えると、短い掛け声と語尾の伸びるセリフで聞こえ方が数 dB ずれる。ffmpeg の loudnorm は短い音声で効かないことがあるので自前
+const TRIM_REL = 0.02, TRIM_PAD = 0.05, SPEECH = 10 ** (-23 / 20) * 32768, PEAK = 10 ** (-3 / 20) * 32767, WIN = RATE / 20, ACTIVE = 0.03;
 function trim(s: Int16Array) {
   let peak = 0; for (const v of s) peak = Math.max(peak, Math.abs(v));
   const th = peak * TRIM_REL, pad = Math.round(TRIM_PAD * RATE);
@@ -26,8 +27,11 @@ function trim(s: Int16Array) {
   return s.slice(Math.max(0, a - pad), Math.min(s.length, b + pad + 1));
 }
 function level(s: Int16Array) {
-  let peak = 0, sum = 0; for (const v of s) { peak = Math.max(peak, Math.abs(v)); sum += v * v; }
-  const g = Math.min(RMS / Math.sqrt(sum / s.length), PEAK / peak);
+  let peak = 0; for (const v of s) peak = Math.max(peak, Math.abs(v));
+  const pw: number[] = [];
+  for (let i = 0; i + WIN <= s.length; i += WIN) { let p = 0; for (let j = i; j < i + WIN; j++) p += s[j] * s[j]; pw.push(p / WIN); }
+  const act = pw.filter((p) => p > (peak * ACTIVE) ** 2), use = act.length ? act : pw.length ? pw : [peak * peak];
+  const g = Math.min(SPEECH / Math.sqrt(use.reduce((a, b) => a + b, 0) / use.length), PEAK / peak);
   return s.map((v) => Math.round(v * g));
 }
 
