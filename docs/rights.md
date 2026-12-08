@@ -22,7 +22,7 @@
 | もの | 権利者 | 出典 | 規約 | 確認日 | 条件 | 今の状態 | 一般 | 収益 |
 |---|---|---|---|---|---|---|---|---|
 | 東北ずん子・東北きりたん・東北イタコ・四国めたん・九州そら・中国うさぎ 追加ボイス | 東北ずん子・ずんだもんプロジェクト | 公式 BOOTH（https://tohozunko.booth.pm/ 例: https://booth.pm/ja/items/1151832 ）。本人が購入して ~/Desktop/exvoice | 商品ページの説明（同梱の規約テキストなし） | 2026-12-06 | 「非商用の範囲内で利用可能」のみ。クレジット・ゲーム利用・再配布の記載なし | クレ：あり。管理：外（public/assets/voice_ex。npm run voice:ex） | ○（非商用） | ×（収益化するなら要問い合わせ。本人 2026-12-06：収益化予定なし） |
-| 冥鳴ひまり exVOICE | 未確認（購入ページで確認） | 本人が購入して ~/Desktop/exvoice/冥鳴ひまりexVOICE | 同梱は一覧PDF（exVOICE 一覧.pdf）のみで規約の記載なし。購入ページの規約は未確認 | 2026-12-08 | 未確認 | クレ：あり。管理：外（public/assets/voice_ex。npm run voice:ex） | 未確認 | 未確認 |
+| 冥鳴ひまり exVOICE | 冥鳴ひまり（https://www.meimeihimari.com/ ） | 本人が購入して ~/Desktop/exvoice/冥鳴ひまりexVOICE（同梱は一覧PDFのみ） | https://www.meimeihimari.com/terms-of-use | 2026-12-08 | 商用・非商用とも可、個人・法人とも可、申請・報告不要。クレジット表記必須（書式指定なし）。禁止：公序良俗に反する・第三者への不利益・特定の思想団体・本人が不適切と判断するもの。exVOICE（録音素材）固有の条項・音声素材としての再配布の記載なし | クレ：あり。管理：外（public/assets/voice_ex。npm run voice:ex） | ○ | ○（クレジット表記で） |
 
 ## 音声（VOICEVOX）
 
