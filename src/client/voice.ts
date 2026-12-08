@@ -25,7 +25,7 @@ export class CharVoice {
   // to: 相手のキャラ。呼びかけ（call.json: 話すキャラ → 相手 → 一覧）を使う。撃破・倒されたは呼びかけがあれば代わりに使う
   say(char: string, ev: string, self: boolean, d = 0, to?: string) {
     const ctx = (this.cm.ctx ??= new (window.AudioContext || (window as any).webkitAudioContext)());
-    if (ev === 'aa' && (this.busy || this.queue.length)) return; // AAボイスは他の声を待たない
+    if ((ev === 'aa' || ev === 'tap') && (this.busy || this.queue.length)) return; // AA・立ち絵タップのボイスは他の声を待たない
     if (ev === 'koed' && self) this.stopAll(); // 自キャラが倒された: 鳴っている・待っている声を全部捨てて撤退ボイス
     const at = performance.now(); // 一覧を待つ前に並ぶ順を決める
     const pick = async (): Promise<Line[] | undefined> => {
