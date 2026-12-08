@@ -284,9 +284,10 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
     if (kd.gank) { room.rec.bot(p, 'gank'); if (dist(kd.gank) > 24) return go(kd.gank, 'gank'); return room.setInput(p.id, 0, 0); }
   }
   // 狩り役（kobako）・コバコ狩り対策（antikb。integ1b）: 見えているコバコを追って倒す。いなければ持ち場（狩り役）か次の出現場所（対策）で待つ。見えた敵とは上の 1. で戦う
-  const anti = room.akb[p.team] === p.id;
+  const helper = !!kb && fl.includes('h') && p.role === 'gather' && !SKILLS[p.char]?.botRole; // 層 h（kobako+h。botloop のルール改良 r2）: 資材集めの1人も次の出現場所へ行き、そこの狩り役と2人で守り役に数的有利を作る（持ち場は2つとも埋めたまま）
+  const anti = room.akb[p.team] === p.id || helper;
   if ((kb && spot >= 0) || anti) {
-    const st = anti ? 'antikb' : 'kobako';
+    const st = anti && !helper ? 'antikb' : 'kobako';
     room.rec.bot(p, st);
     if (c && room.visibleTo(p.team, c.x, c.y, obs)) {
       p.goal = `c:${c.id}`;
