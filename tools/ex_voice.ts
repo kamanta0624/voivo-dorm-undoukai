@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const CSV = 'docs/voice/ex_voice.csv', EX = process.env.EXVOICE_DIR || join(homedir(), 'Desktop/exvoice');
-const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'kill', 'koed', 'win', 'lose'];
+const OUT = 'public/assets/voice_ex', JSON_DIR = 'public/voice', SCENES = ['sortie', 'skill', 'aa', 'kill', 'koed', 'respawn', 'win', 'lose'];
 const RATE = 24000, BITRATE = '48k', TRIM_DB = -38; // tools/voice.ts と同じ（無音とみなす振幅 400/32768 ≒ -38dB）
 // 前後の無音を削る（前を削る → 反転して前を削る → 戻す）
 const TRIM = `silenceremove=start_periods=1:start_threshold=${TRIM_DB}dB,areverse,silenceremove=start_periods=1:start_threshold=${TRIM_DB}dB,areverse,loudnorm=I=-22:TP=-3`; // 音量はキャラ・収録でばらつくので揃える（VOICEVOX の出撃セリフと同じくらい）
