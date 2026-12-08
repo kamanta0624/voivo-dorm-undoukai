@@ -1,4 +1,4 @@
-// 九州そら: ソーラーキャノン（照射中は向いている方向へ光の帯。チャージ glow[0] 秒で小さな光が1つ回り、glow[1] 秒以降は光がたくさんちらつく。爆発の色）
+// 九州そら: サンライト・キャノン（照射中は向いている方向へ光の帯。チャージ glow[0] 秒で小さな光が1つ回り、glow[1] 秒以降は光がたくさんちらつく。爆発の色）
 import type { ClientSkill } from './index';
 import { CHARS } from '../../shared/chars';
 import { CONFIG as C } from '../../shared/config';
