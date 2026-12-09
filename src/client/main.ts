@@ -1497,36 +1497,30 @@ export class GameScene extends Phaser.Scene {
   }
 
   // コアブレイクのコア（水晶。core_crystal.ts の灰色の絵に組の色を乗せる）。絵（テクスチャ）は最初の1回だけ、組ごとに1枚作る。ユニットの描画（draw）にキャラ 'core0'・'core1' として渡すので、キーは `core${組}_idle`
-  // 1枚にコア（左上＝既定のコマ）・光（glow）・タレット（turret）を並べる: 画像の種類を増やさない（種類が多く映ると描画命令が増える。render_policy の core1）
+  // 1枚にコア（左上＝既定のコマ）・光（glow）を並べる: 画像の種類を増やさない（種類が多く映ると描画命令が増える。render_policy の core1）
   coreTex() {
     if (this.textures.exists('core0_idle')) return;
-    const W = CRYSTAL.w, H = CRYSTAL.h, gx = W + 2, tx = gx + 98;
+    const W = CRYSTAL.w, H = CRYSTAL.h, gx = W + 2;
     TEAM_COLOR.forEach((col, team) => {
-      const t = this.textures.createCanvas(`core${team}_idle`, tx + 32, 96)!, c = t.context, rgb = [(col >> 16) & 255, (col >> 8) & 255, col & 255], css = (a: number) => `rgba(${rgb.join(',')},${a})`;
+      const t = this.textures.createCanvas(`core${team}_idle`, gx + 96, 96)!, c = t.context, rgb = [(col >> 16) & 255, (col >> 8) & 255, col & 255], css = (a: number) => `rgba(${rgb.join(',')},${a})`;
       c.drawImage(this.textures.get('crystal').getSourceImage() as HTMLImageElement, 0, 0);
       const d = c.getImageData(0, 0, W, H), a = d.data;
-      for (let i = 0; i < a.length; i += 4) { const l = Math.max(0, Math.min(1, (a[i] / 255 - 0.4) / 0.55)), hi = Math.max(0, l - 0.8) * 5; for (let k = 0; k < 3; k++) a[i + k] = Math.min(255, rgb[k] * (0.18 + 0.82 * l ** 1.6) + 200 * hi * hi); } // 暗い所は組の色を濃く、明るい所は白く光らせる
+      for (let i = 0; i < a.length; i += 4) { const l = Math.round(Math.max(0, Math.min(1, (a[i] / 255 - 0.4) / 0.55)) * 5) / 5, hi = Math.max(0, l - 0.8) * 5; for (let k = 0; k < 3; k++) a[i + k] = Math.min(255, rgb[k] * (0.18 + 0.82 * l ** 1.6) + 200 * hi * hi); } // 暗い所は組の色を濃く、明るい所は白く光らせる
       c.putImageData(d, 0, 0);
       { const gr = c.createRadialGradient(gx + 48, 48, 14, gx + 48, 48, 48); gr.addColorStop(0, css(0.6)); gr.addColorStop(1, css(0)); c.fillStyle = gr; c.fillRect(gx, 0, 96, 96); } // 水晶の後ろの光（加算にしない: 描画命令を増やさない）
-      c.save(); c.translate(tx, 0); // タレットの仮絵（台座・胴・砲身。灯は組の色）
-      c.fillStyle = '#23262b'; c.beginPath(); c.moveTo(4, 42); c.lineTo(9, 30); c.lineTo(23, 30); c.lineTo(28, 42); c.fill();
-      c.fillStyle = '#4a515c'; c.fillRect(8, 14, 16, 17); c.fillStyle = '#23262b'; c.fillRect(13, 2, 6, 14); c.fillRect(11, 0, 10, 4);
-      c.fillStyle = css(1); c.fillRect(12, 19, 8, 6);
-      c.restore();
       t.refresh();
-      t.add('core', 0, 0, 0, W, H); t.firstFrame = 'core'; t.add('glow', 0, gx, 0, 96, 96); t.add('turret', 0, tx, 0, 32, 42); // 既定のコマ（キーだけで使う時）＝コア
+      t.add('core', 0, 0, 0, W, H); t.firstFrame = 'core'; t.add('glow', 0, gx, 0, 96, 96); // 既定のコマ（キーだけで使う時）＝コア
       this.anims.create({ key: `core${team}_blink`, frames: [{ key: `core${team}_idle`, frame: 'core' }], frameRate: 1 }); // draw の瞬きの呼び出しに合わせる（絵は変わらない）
     });
   }
   // コアの後ろの光: 置いた物を使い回す（毎フレーム描き直さない。render_policy 3）。b が null（見えない・画面外・倒れた）の間は隠す
   coreFxs = new Map<string, Phaser.GameObjects.Image>();
-  turretFxs = new Map<number, Phaser.GameObjects.Image>();
   boxAt = new Map<number, number>(); // 物資の箱が出た時刻（降ってくる動き用）
   coreFx(key: string, b: { x: number; y: number; team: number } | null) {
     let f = this.coreFxs.get(key);
     if (!f) {
       if (!b) return;
-      f = this.add.image(b.x, b.y - CRYSTAL.h * (C.CORE.scale / 2) * 0.5, `core${b.team}_idle`, 'glow').setScale(C.CORE.scale * 0.75).setDepth(10 + b.y / 10000 - 0.002);
+      f = this.add.image(b.x, b.y - CRYSTAL.h * (C.CORE.scale / 2) * 0.5, `core${b.team}_idle`, 'glow').setScale(C.CORE.scale * 0.6).setDepth(10 + b.y / 10000 - 0.002);
       this.tweens.add({ targets: f, alpha: { from: 0.5, to: 1 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       this.coreFxs.set(key, f);
     }
@@ -1746,19 +1740,9 @@ export class GameScene extends Phaser.Scene {
       if (s.mode === 'core') { this.coreTex(); draw('boss' + b.key, `core${b.team}`, b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP / C.CORE.cores.length, 1, C.CORE.scale / 2); } // コアブレイク: 球体のコア（上・中・下。net.ts が場の物 core を s.bosses に入れ替えている）
       else draw('boss' + b.team, BOSS_CHAR[b.team], b.team, q.x + bx, q.y, b.team === 0 ? 0 : Math.PI, b.hp, C.BOSS_HP, 1, C.DOT_SCALE * 2);
     }
-    // コアブレイク: コアの光と、タレット（止まっている間は半透明で戻るまでの秒）、復活する場所の印
+    // コアブレイク: コアの光と、復活する場所の印
     if (s.mode === 'core') {
       { const on = new Set<string>(); for (const b of s.bosses) { on.add(b.key); this.coreFx(b.key, s.phase !== 'ended' && this.inView(b.x, b.y - 60, 120) ? b : null); } for (const [k, f] of this.coreFxs) if (!on.has(k)) { f.destroy(); this.coreFxs.delete(k); } } // 壊れたコアの光は消す
-      { const on = new Set<number>(); // タレット: 置いた絵を使い回す（コアと同じ画像のコマ）。HP バーは足元の Graphics に
-        for (const e of s.ents) if (e.kind === 'turret' || e.kind === 'turretDown') {
-          const down = e.kind === 'turretDown'; on.add(e.id);
-          let im = this.turretFxs.get(e.id);
-          if (!im) this.turretFxs.set(e.id, (im = this.add.image(e.x, e.y, `core${e.team}_idle`, 'turret').setOrigin(0.5, 1).setDepth(10 + e.y / 10000)));
-          if (im.alpha !== (down ? 0.45 : 1)) im.setAlpha(down ? 0.45 : 1);
-          if (down) this.label(`turret${e.id}`, `復活 ${Math.max(0, e.v ?? 0)}`, e.x, e.y - 44, '', labelSeen);
-          else if (this.inView(e.x, e.y, 60)) feet.fillStyle(0x000000, 0.6).fillRect(e.x - 10, e.y - 47, 20, 3).fillStyle(teamColor(e.team)).fillRect(e.x - 10, e.y - 47, (20 * e.hp) / C.CORE.turret.hp, 3);
-        }
-        for (const [id, im] of this.turretFxs) if (!on.has(id)) { im.destroy(); this.turretFxs.delete(id); } }
       { const mt = s.players.find((p: any) => p.id === s.me)?.team; for (const b of s.bosses) if (b.team === mt && b.base === s.spawn) this.label('spawnAt', '復活地点', b.x, b.y + 16, '', labelSeen); }
     }
     // ブイブイ・コバコ（中立）: 進む向きを見て、頭上に荷物の中身のアイコン

@@ -20,7 +20,6 @@ for (let m = 0; m < N; m++) {
   r.startMatch();
   while (r.phase !== 'ended') {
     r.tick(DT, false);
-    for (const e of r.ents) if (e.kind === 'turretDown' && !e.counted) { e.counted = true; guardDown[e.team]++; } else if (e.kind === 'turret') e.counted = false;
   }
   const s = r.rec.summary();
   wins[r.winner]++; kinds[s.kind] = (kinds[s.kind] ?? 0) + 1; secs.push(s.sec);
@@ -36,6 +35,6 @@ console.log(`\n== ${MODE} ${N}試合 ==`);
 console.log(`勝ち: だいだい ${wins[0]}・みどり ${wins[1]}・引き分け ${wins[2]}`);
 console.log(`決着: ${Object.entries(kinds).map(([k, v]) => `${k} ${v}（${Math.round((v / N) * 100)}%）`).join('・')}  平均 ${Math.round(avg(secs))}秒  終了時のHP割合の平均 ${avg(hpEnd).toFixed(2)}`);
 console.log(`徳の推移（両陣営の平均。30秒ごと）: ${tokuAt.map((a) => avg(a).toFixed(1)).join(' → ')}`);
-console.log(`スロット: 回転 ${(slot.n / N).toFixed(1)}回/試合  当選 ${(slot.win / N).toFixed(1)}回/試合（当選時の強さの平均 Lv${(slot.chance / Math.max(1, slot.win) + 1).toFixed(2)}）  全滅 ${wipes.map((w) => (w / N).toFixed(1)).join('/')}回/試合  タレットの停止 ${guardDown.map((w) => (w / N).toFixed(1)).join('/')}回/試合`);
+console.log(`スロット: 回転 ${(slot.n / N).toFixed(1)}回/試合  当選 ${(slot.win / N).toFixed(1)}回/試合（当選時の強さの平均 Lv${(slot.chance / Math.max(1, slot.win) + 1).toFixed(2)}）  全滅 ${wipes.map((w) => (w / N).toFixed(1)).join('/')}回/試合`);
 console.log(`物資（拾った数 だいだい/みどり）: ${Object.entries(supply).map(([k, v]) => `${k} ${v.join('/')}`).join('・') || 'なし'}`);
 process.exit(0);

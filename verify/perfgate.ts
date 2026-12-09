@@ -61,7 +61,7 @@ async function run(engine: 'chromium' | 'webkit') {
   if (CORE) {
     const b = await snap('s.bosses.find((b) => b.team === me.team)'), home = await snap('({ x: me.x, y: me.y })');
     await send('e2eTeleport', { x: b.x - 80, y: b.y + 40 }); await sleep(500);
-    await measure('コアのそば（コアの光・タレット）');
+    await measure('コアのそば（コアの光）');
     await send('e2eSupplyAt', { at: [170, 60] }); await send('e2eTimeLeft', { sec: 184 }); await page.waitForFunction(() => !!(window as any).snap.supply, null, { timeout: 10000 });
     const q = await snap('s.supply.spots[0]'); await send('e2eTeleport', { x: q.x - 40, y: q.y + 30 }); await sleep(500);
     await measure('物資の予告');

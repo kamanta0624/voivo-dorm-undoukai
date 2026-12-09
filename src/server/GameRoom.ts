@@ -1270,7 +1270,7 @@ export class GameRoom extends Room {
   }
 
   // how: 手段（KOの表示用。attacker なしは 大将の攻撃／スロットの罰）
-  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : this.core ? 'タレットの攻撃' : '大将の攻撃') {
+  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : this.core ? 'コアの攻撃' : '大将の攻撃') {
     if (!v.alive || this.phase !== 'playing' || this.effect(v, 'invincible')) return; // 無敵の状態
     if (this.effect(v, 'fragile')) dmg = 1e9; // 被弾で即死の状態
     dmg = this.cutDmg(v, dmg, raw); // 被ダメ軽減
@@ -1375,7 +1375,7 @@ export class GameRoom extends Room {
   }
 
   updateBosses() {
-    if (this.core) return; // コアは反撃しない（タレットは場の物 turret。core.ts）
+    if (this.core) return; // コアの反撃は場の物 core の update（core.ts）
     const obs = this.obstacles();
     for (const b of this.bosses) {
       const k = b.moved ? bossIntensity(this.now, b.hp / C.BOSS_HP) : 1; // 攻撃の激しさ（第2形態だけ）

@@ -1,5 +1,5 @@
 // コアブレイク（handoff_core1）: 部屋のモードが core の時だけ動く処理。大将戦（boss）からは呼ばれない。形は skills と同じ「関数(room, …)」
-// コアは場の物（core。上・中・下の部屋に1つずつ・動かない・反撃しない）。room.bosses は陣営のコアの HP の合計。タレットは場の物（turret）
+// コアは場の物（core。上・中・下の部屋に1つずつ・動かない・大将と同じ反撃をする）。room.bosses は陣営のコアの HP の合計
 import type { GameRoom, Player, Boss, Ent } from './GameRoom';
 import { CONFIG as C, Pt, wallRects, seeRects, roomKindAt } from '../shared/config';
 import { lineOfSight, inRect, pushOut } from '../shared/geom';
@@ -14,34 +14,43 @@ for (let x = K.door.x[0]; x <= K.door.x[1]; x++) DOORS.push([x, K.door.y], [MAP.
 const TILES = MAP.tiles.map((row, y) => DOORS.reduce((r, [dx, dy]) => (dy === y ? r.slice(0, dx) + '.' + r.slice(dx + 1) : r), row));
 const WALLS = wallRects(TILES), SEE = seeRects(TILES);
 
-// 試合の初期状態（GameRoom.setup の後）: 出入口を開け、コアを上・中・下の部屋に置き（場の物 core）、各コアの左右にタレットを置く。出入口は「壊れた壁」として送る（クライアントは壁破壊と同じ経路で描き直す）
+// 試合の初期状態（GameRoom.setup の後）: 出入口を開け、コアを上・中・下の部屋に置く（場の物 core）。出入口は「壊れた壁」として送る（クライアントは壁破壊と同じ経路で描き直す）
 // room.bosses[陣営] は「陣営のコアの HP の合計」として使う（HUD・時間切れの判定・実況・決着はそのまま）。位置は中のコア。攻撃の対象にはならない
 export function setup(room: GameRoom) {
   Object.assign(room, { tiles: [...TILES], walls: WALLS, seeWalls: SEE, broken: DOORS.map((d) => [...d]), coreDrop: [0, 0], supply: null, supplyN: 0, supplyLog: [] });
   room.supplyAt = K.supply.at.map((a) => a + (Math.random() * 2 - 1) * K.supply.jitter);
   room.setBossRooms(K.cores);
   for (const b of room.bosses) {
-    room.bases[b.team].forEach((c, i) => room.ents.push({ id: room.nextId++, kind: 'core', team: b.team, owner: '', x: c.x, y: c.y + 30, hx: c.x, hy: c.y + 30, r: C.BOSS_RADIUS, hp: C.BOSS_HP / K.cores.length, body: 'unit', dot: K.scale, i })); // 30: 大きい絵が部屋の真ん中に見えるように足元を下げる
+    room.bases[b.team].forEach((c, i) => room.ents.push({ id: room.nextId++, kind: 'core', team: b.team, owner: '', x: c.x, y: c.y + 15, hx: c.x, hy: c.y + 15, r: C.BOSS_RADIUS, hp: C.BOSS_HP / K.cores.length, body: 'unit', dot: K.scale, i })); // 15: 絵が部屋の真ん中に見えるように足元を下げる
     const c = room.bases[b.team][K.mid];
-    Object.assign(b, { base: K.mid, x: c.x, y: c.y + 30 });
-    for (const co of cores(room, b.team)) for (let n = 0; n < K.turret.n; n++) {
-      const tx = co.x + (n % 2 ? 1 : -1) * K.turret.off * (1 + (n >> 1));
-      room.ents.push({ id: room.nextId++, kind: 'turret', team: b.team, owner: '', x: tx, y: co.y, hx: tx, hy: co.y, r: C.PLAYER_RADIUS, hp: K.turret.hp, body: 'unit', dot: 1, cooldownUntil: 0, i: co.i });
-    }
+    Object.assign(b, { base: K.mid, x: c.x, y: c.y + 15 });
   }
 }
 
 // 陣営の残っているコア
 export const cores = (room: GameRoom, team: number) => room.ents.filter((e) => e.kind === 'core' && e.team === team);
-// コア: 動かない。自陣の視界を持つ。どこにあるかは両陣営に見える
-ENTS.core = { fog: false, update(_room: GameRoom, e: Ent) { e.x = e.hx; e.y = e.hy; }, eye: () => visionRadius() }; // はじかれても戻る
+// コア: 動かない（はじかれても戻る）。自陣の視界を持つ。どこにあるかは両陣営に見える
+// 反撃は大将と同じ値（BOSS_RANGE・BOSS_DAMAGE×BOSS_DAMAGE_MULT・BOSS_COOLDOWN）: 近づいた敵（アシスト優先・近い順）を攻撃する。そのコアの HP が減るほど強くなる（BOSS_INTENSITY の HP の係数）
+ENTS.core = {
+  fog: false,
+  eye: () => visionRadius(),
+  update(room: GameRoom, e: Ent) {
+    e.x = e.hx; e.y = e.hy;
+    if (room.now < (e.cooldownUntil ?? 0)) return;
+    const H = C.BOSS_INTENSITY.hp, k = H.min + (H.max - H.min) * Math.max(0, 1 - e.hp! / (C.BOSS_HP / K.cores.length)) ** H.curve;
+    const obs = room.obstacles(), d = (q: Player) => Math.hypot(q.x - e.x, q.y - e.y);
+    const t = [...room.players.values()].filter((q) => q.team !== e.team && q.alive && !room.effect(q, 'hidden') && d(q) <= C.BOSS_RANGE && lineOfSight(e.x, e.y, q.x, q.y, obs)).sort((u, v) => Number(v.assist) - Number(u.assist) || d(u) - d(v))[0];
+    if (!t) return;
+    e.cooldownUntil = room.now + C.BOSS_COOLDOWN / k;
+    room.damagePlayer(t, C.BOSS_DAMAGE * C.BOSS_DAMAGE_MULT * (t.assist ? C.BOSS_ASSIST_MULT : 1) * k, null, false, 'コアの攻撃');
+  },
+};
 // コアに当てた: コアの HP と陣営の合計（room.bosses）を同じだけ減らす。最後の1つが壊れたら合計を0にして決着
 export function hitCore(room: GameRoom, e: Ent, dmg: number, p: Player) {
   const pool = room.bosses[e.team];
   if (room.phase !== 'playing' || (room.bossGuard && p.bot)) return;
   const d = Math.min(dmg, e.hp!);
   e.hp! -= d;
-  for (const t of room.ents) if (t.kind === 'turretDown' && t.team === e.team && t.i === e.i) t.until -= d * K.turret.perDmg; // コアが削れると、止まっているタレットの復活が早まる
   if (e.hp! <= 0) { room.removeEnt(e); Object.assign(pool, { x: e.x, y: e.y }); room.explode(e.team, e.x, e.y, C.BOSS_BLAST.r, C.BOSS_BLAST.dmg); } // 合計の位置＝最後に壊れたコア（決着演出の場所）
   room.damageBoss(pool, cores(room, e.team).length ? d : pool.hp, p);
 }
@@ -56,41 +65,13 @@ export function pick(room: GameRoom, team: number, p: Player): Boss {
 
 // 復活する場所のコア: 選んだコア → 中 → 残っているどれか（無ければ undefined）
 export const spawnCore = (room: GameRoom, p: Player) => { const cs = cores(room, p.team); return cs.find((c) => c.i === p.spawn) ?? cs.find((c) => c.i === K.mid) ?? cs[0]; };
-const beside = (room: GameRoom, c: Pt, team: number) => pushOut(c.x + (team === 0 ? -1 : 1) * (C.BOSS_RADIUS + C.PLAYER_RADIUS + 4), c.y + C.PLAYER_RADIUS * 2, C.PLAYER_RADIUS, room.obstacles()); // コアの自陣側の斜め下（タレットと重ならない所）
+const beside = (room: GameRoom, c: Pt, team: number) => pushOut(c.x + (team === 0 ? -1 : 1) * (C.BOSS_RADIUS + C.PLAYER_RADIUS + 4), c.y + C.PLAYER_RADIUS * 2, C.PLAYER_RADIUS, room.obstacles()); // コアの自陣側の斜め下
 export const spawnAt = (room: GameRoom, p: Player): Pt => { const c = spawnCore(room, p); return c ? beside(room, c, p.team) : C.SPAWNS[p.team]; };
 // アシストの出る所: 残っているコアのどれか
 export function assistFrom(room: GameRoom, team: number): Pt {
   const cs = cores(room, team);
   return cs.length ? cs[Math.floor(Math.random() * cs.length)] : room.bosses[team];
 }
-
-// タレット: 近づいた敵（アシスト優先・近い順）を攻撃する。値は大将の反撃と同じ。守っているコアの HP が減るほど強くなる。その場から動かない（はじかれても戻る）。コアが壊れたら無くなる
-const coreOf = (room: GameRoom, e: Ent) => room.ents.find((c) => c.kind === 'core' && c.team === e.team && c.i === e.i);
-ENTS.turret = {
-  fog: true,
-  update(room: GameRoom, e: Ent) {
-    const co = coreOf(room, e);
-    if (!co) return room.removeEnt(e);
-    e.x = e.hx; e.y = e.hy;
-    if (room.now < e.cooldownUntil) return;
-    const H = C.BOSS_INTENSITY.hp, k = H.min + (H.max - H.min) * Math.max(0, 1 - co.hp! / (C.BOSS_HP / K.cores.length)) ** H.curve;
-    const obs = room.obstacles(), d = (q: Player) => Math.hypot(q.x - e.x, q.y - e.y);
-    const t = [...room.players.values()].filter((q) => q.team !== e.team && q.alive && !room.effect(q, 'hidden') && d(q) <= C.BOSS_RANGE && lineOfSight(e.x, e.y, q.x, q.y, obs)).sort((u, v) => Number(v.assist) - Number(u.assist) || d(u) - d(v))[0];
-    if (!t) return;
-    e.cooldownUntil = room.now + C.BOSS_COOLDOWN / k;
-    room.damagePlayer(t, C.BOSS_DAMAGE * C.BOSS_DAMAGE_MULT * (t.assist ? C.BOSS_ASSIST_MULT : 1) * k, null, false, 'タレットの攻撃');
-  },
-  // HP が0: 停止（狙えない・攻撃しない）。turret.down 秒で HP 満タンで戻る
-  down(room: GameRoom, e: Ent) { room.ents.push(Object.assign(e, { kind: 'turretDown', body: null, hp: 0, until: room.now + K.turret.down, v: K.turret.down })); },
-};
-ENTS.turretDown = {
-  fog: true,
-  update(room: GameRoom, e: Ent) {
-    if (!coreOf(room, e)) return room.removeEnt(e);
-    e.v = Math.ceil(e.until - room.now); // 描画用: 戻るまでの秒
-    if (room.now >= e.until) Object.assign(e, { kind: 'turret', body: 'unit', hp: K.turret.hp, v: undefined, cooldownUntil: 0 });
-  },
-};
 
 // 相手コアに当てた: 攻めた側の徳を減らし（ダメージ比例。アシストは減らない）、減らしたのと同じ量の資材を守る側の陣にばら撒く
 export function coreHit(room: GameRoom, core: Boss, dmg: number, p: Player) {
