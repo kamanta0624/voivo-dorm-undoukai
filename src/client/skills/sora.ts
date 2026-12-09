@@ -11,6 +11,10 @@ const skill: ClientSkill = {
     // 照射: 外側の光・芯の白い帯・先端の光。v.k（チャージの割合）で太く。発生の遅れの間（v.pre）は射線の予兆だけ
     solar: {
       fx(g, { x, y, time, v }) {
+        for (const q of v.subs ?? []) { // コアブレイクの分身: 光の人影（仮）とビーム
+          g.fillStyle(0xffe066, 0.55).fillEllipse(x, y + q.dy - BODY * 0.4, 14, BODY * 0.7).fillCircle(x, y + q.dy - BODY * 0.85, 7);
+          skill.status!.solar.fx!(g, { x, y: y + q.dy, time, v: { ...v, a: q.a, len: q.len, subs: undefined } } as any);
+        }
         const ux = Math.cos(v.a), uy = Math.sin(v.a), cy = y - BODY / 2, ex = x + ux * v.len, ey = cy + uy * v.len;
         if (v.pre) { g.lineStyle(2, 0xffe066, Math.floor(time / 60) % 2 ? 0.9 : 0.35).lineBetween(x, cy, x + ux * v.pre, cy + uy * v.pre); return; } // 発生の遅れの間: 射線の予兆（細い点滅の線）
         const w = v.w * (1 + v.k), f = 0.85 + 0.15 * Math.sin(time / 30);

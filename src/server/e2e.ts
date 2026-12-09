@@ -73,7 +73,7 @@ export const E2E_HANDLERS = {
   // 自キャラのキャラを変える（花丸の確認用）
   e2eChar: (room: GameRoom, c: Client, m: { char: string }) => { const p = room.players.get(room.owners.get(c.sessionId) ?? ''); if (p && PICKABLE.includes(m.char)) { for (const k of SKILLS[p.char]?.statuses ?? []) delete p.st[k]; p.char = m.char; p.hp = room.maxHp(p); } }, // 前のキャラの技の状態（アルのタメなど）は消す。替えた後のキャラでは終わらず残るので
   // 自キャラの技のクールタイムを明ける（charge: CT 明けから何秒たったことにするか。ねこパンチのチャージの確認用）
-  e2eReady: (room: GameRoom, c: Client, m?: { charge?: number }) => { const p = room.players.get(room.owners.get(c.sessionId) ?? ''); if (p) { p.skillReadyAt = room.now - (m?.charge ?? 0); if (m?.charge) Object.assign(p.sk, { from: undefined, koAt: p.koAt }); } }, // from: 花丸の撤退からのチャージの起点。koAt もそろえる（撤退から戻った直後だと、次の tick で戻ったとみなされてチャージが0からになる）
+  e2eReady: (room: GameRoom, c: Client, m?: { charge?: number }) => { const p = room.players.get(room.owners.get(c.sessionId) ?? ''); if (p) { p.skillReadyAt = room.now - (m?.charge ?? 0); if (m?.charge) Object.assign(p.sk, { from: undefined, koAt: p.koAt }, p.char === 'sora' ? { charge: m.charge } : {}); } }, // from: 花丸の撤退からのチャージの起点。koAt もそろえる（撤退から戻った直後だと、次の tick で戻ったとみなされてチャージが0からになる）
   // コバコを自分の近くに出す（dist: 自分からの距離）
   e2eCourier: (room: GameRoom, c: Client, m: { dist?: number; box?: string }) => {
     const p = room.players.get(room.owners.get(c.sessionId) ?? '');
@@ -121,8 +121,8 @@ export const E2E_HANDLERS = {
   },
   // コアブレイクの物資の落ちる残り時間を決め直す（handoff_core1。確認用）
   e2eSupplyAt: (room: GameRoom, _c: Client, m: { at: number[] }) => { if (Array.isArray(m.at)) { Object.assign(room, { supplyAt: m.at, supplyN: 0, supply: null }); room.items = room.items.filter((i) => !i.supply); room.ents = room.ents.filter((e) => e.kind !== 'supplyBox'); } }, // 済んだ分・落ちている物資も消して最初から
-  e2eKill: (room: GameRoom, c: Client) => {
+  e2eKill: (room: GameRoom, c: Client, m?: { sec?: number }) => { // sec: 復活までの秒数を決める（反省中の画面の確認用）
     const p = room.players.get(room.owners.get(c.sessionId) ?? '');
-    if (p) room.damagePlayer(p, 1e9, null);
+    if (p) { room.damagePlayer(p, 1e9, null); if (m?.sec) { p.respawnAt = room.now + m.sec; p.respawnTotal = m.sec; } }
   },
 };

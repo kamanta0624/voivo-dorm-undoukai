@@ -72,7 +72,7 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
   const gx = fg.x + 45 * (my === 0 ? -1 : 1); // コアと反対側・コアが射程に入らない距離（コアは体が大きく、近いと照準がコアへ行く）
   await stay(A, gx, fg.y); await send(A, 'e2eTeleport', { x: gx, y: fg.y }); await send(A, 'aim', { mode: 'nearest' }); await send(A, 'e2eNoAuto', { on: false });
   let downed = false;
-  for (let i = 0; i < 400 && !downed; i++) { await sleep(250); await stay(A, gx, fg.y); downed = (await snap(A)).ents.some((e: any) => e.id === fg.id && e.kind === 'turretDown'); }
+  for (let i = 0; i < 400 && !downed; i++) { await sleep(250); await stay(A, gx, fg.y); await send(A, 'e2eTeleport', { x: gx, y: fg.y }); downed = (await snap(A)).ents.some((e: any) => e.id === fg.id && e.kind === 'turretDown'); }
   await send(A, 'e2eNoAuto', { on: true });
   check('タレットは HP 0 で止まる', downed, await A.evaluate(() => { const x = (window as any).snap; return { ents: x.ents.filter((e: any) => e.kind !== 'core').map((e: any) => [e.kind, e.team, Math.round(e.hp ?? -1)]), cores: x.bosses.map((b: any) => [b.team, b.base, Math.round(b.hp)]), me: x.players.filter((q: any) => q.id === x.me).map((q: any) => [Math.round(q.x), Math.round(q.y), q.alive, q.aim]) }; }));
   await sleep(300); await shot(A, 'c09_turret_down');
@@ -93,7 +93,7 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
     await A.mouse.up(); await sleep(400);
     const cam2 = await A.evaluate(() => { const c = (window as any).game.scene.scenes[0].cameras.main.worldView; return { x: c.centerX, y: c.centerY }; }), m2 = await me(A);
     check('生きている間は離すと自キャラへ戻る', Math.hypot(cam2.x - m2.x, cam2.y - m2.y) < 200, { cam2, me: [m2.x, m2.y] }); }
-  await send(A, 'e2eBad', { v: 80 }); await send(A, 'e2eKill'); await sleep(C.RESPAWN_BASE * 1000 + 500); // 悪行を足して反省を長くする（撃破の演出の後に視点を動かせる時間を作る）
+  await send(A, 'e2eKill', { sec: 8 }); await sleep(C.RESPAWN_BASE * 1000 + 500); // 反省を8秒にする（撃破の演出の後に視点を動かせる時間を作る）
   { const q = { x: bb2.x + bb2.width * 0.5, y: bb2.y + bb2.height * 0.5 }; await A.mouse.move(q.x, q.y); await A.mouse.down(); await sleep(300); await A.mouse.up(); await sleep(500);
     const cam = await A.evaluate(() => { const c = (window as any).game.scene.scenes[0].cameras.main.worldView; return { x: c.centerX, y: c.centerY }; });
     check('反省中は離しても動かした先のまま', Math.hypot(cam.x - C.MAP_W / 2, cam.y - C.MAP_H / 2) < 40 && !(await me(A)).alive, cam); }
@@ -196,6 +196,27 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
   const v = A.video();
   await A.context().close();
   if (v) log(`  video: ${await v.path()}`);
+}
+{
+  log('=== 試合3: そらの分身（チャージ最大でコア全部を撃つ）・HP バー');
+  const A = await open(b, 'c');
+  await start(A, 'sora');
+  await until(A, (s) => s.phase === 'intro', 8000); await send(A, 'e2eSkipIntro'); await until(A, (s) => s.phase === 'playing', 5000);
+  const bar = () => A.evaluate(`(() => { const q = (k) => Number(/scaleX\\(([\\d.]+)\\)/.exec(document.querySelector('.me .hb ' + k).style.transform)[1]); return { i: q('i'), u: q('u') }; })()`) as Promise<{ i: number; u: number }>;
+  await sleep(500); const b0 = await bar();
+  await send(A, 'e2eReveal', { on: true }); await sleep(300);
+  const my = (await me(A)).team, foe = (await snap(A)).ents.find((e: any) => e.kind === 'turret' && e.team !== my);
+  await send(A, 'e2eNoAuto', { on: true }); await send(A, 'e2eTeleport', { x: foe.x + 30 * (my === 0 ? -1 : 1), y: foe.y + 30 });
+  let b1 = b0, hit = false; for (let i = 0; i < 200 && !hit; i++) { await sleep(25); b1 = await bar(); hit = b1.i < 1; } await shot(A, 'c21_hp_bar');
+  check('残りHPのバー: 満タンで全部、被弾で縮み、減った分が暗い色で残る', b0.i === 1 && hit && b1.i < 1 && b1.u > b1.i, { b0, b1 });
+  const home = C.SPAWNS[my]; await send(A, 'e2eTeleport', home); await sleep(2500);
+  const b2 = await bar(); check('暗い色の分は少し待ってから今のHPまで縮む', Math.abs(b2.u - b2.i) < 0.02, b2);
+  await send(A, 'e2eReady', { charge: 286 }); await sleep(300);
+  await A.keyboard.press('r'); await sleep(700);
+  const sv = (await me(A)).st?.solar; await shot(A, 'c22_sora_split');
+  check('そら: チャージ最大で撃つと分身2人が出て、3本のビームが出る', sv?.subs?.length === 2 && sv.len > 0 && sv.subs.every((q: any) => q.len > 0), sv);
+  check('3本のビームで相手のコアが全部壊れて決着する', await until(A, (x) => x.phase !== 'playing' && x.winner === my, 8000), (await snap(A)).bosses.map((q: any) => [q.team, Math.round(q.hp)]));
+  await A.context().close();
 }
 await b.close();
 log(failures() ? `FAIL ${failures()} 件` : 'PASS コアブレイクの画面の確認');

@@ -274,6 +274,11 @@ html.touch #fx .skill span:last-child{display:none}
 #fx .me .wt{display:none;position:absolute;left:0;right:0;bottom:100%;margin-bottom:calc(var(--z) * 2px);text-align:center;font:900 calc(var(--z) * 9px) sans-serif;color:#ff3030;letter-spacing:.1em;text-shadow:0 0 3px #000}
 #fx .me.wanted .wt{display:block}
 #fx .me .hp{font:900 calc(var(--z) * 20px)/1 sans-serif;text-shadow:0 1px 2px #000}
+#fx .me .hb{position:relative;margin-top:calc(var(--z) * 2px);height:calc(var(--z) * 5px);background:#111;outline:1px solid #fff8;overflow:hidden} /* 残りHPのバー: i＝今のHP（緑。上に重ねた赤 s の不透明度で赤へ寄せる: 色を書き換えない）、u＝減った分（暗い色で残り、少し待ってから縮む） */
+#fx .me .hb i,#fx .me .hb u{position:absolute;left:0;top:0;bottom:0;right:0;transform:scaleX(0);transform-origin:0 50%}
+#fx .me .hb u{background:#7a1818}
+#fx .me .hb i{background:#2fd04a}
+#fx .me .hb s{position:absolute;inset:0;background:#e8302a;opacity:0}
 #fx .me .bd{position:relative;margin-top:calc(var(--z) * 3px);height:calc(var(--z) * 6px);background:#2a1a3a;outline:1px solid #b070ff}
 #fx .me .bd i{position:absolute;left:0;top:0;bottom:0;right:0;background:linear-gradient(90deg,#7a3cff,#c060ff);transform:scaleX(0);transform-origin:0 50%} /* 長さは transform（scaleX）で変える（dom1） */
 #fx .me .bd span{position:absolute;left:calc(var(--z) * 2px);top:50%;transform:translateY(-50%);font:bold calc(var(--z) * 5px) sans-serif;text-shadow:0 0 2px #000}
@@ -410,7 +415,7 @@ kohow.className = 'kohow';
 fx.appendChild(kohow);
 // HUD（DOM。文字をドットと一緒に縮小しない）
 const hudEl = document.createElement('div');
-hudEl.innerHTML = '<div class="bar b0"><i></i></div><div class="timer"></div><div class="bar b1"><i></i></div><div class="tk"><div class="side s0"></div><div class="side s1"></div></div><div class="mfxl"></div><div class="fever"></div><div class="roster r0"></div><div class="roster r1"></div><div class="buffs"></div><div class="kills"></div><div id="info"></div><div class="notes"></div><div class="skill"><s></s><i><u class="a"><em></em></u><u class="b"><em></em></u></i><span class="sn"></span><b></b><small></small><em class="seal">封印</em><span>R</span></div><div class="banner"></div><div class="intro"></div><button class="back"></button><button class="rsbtn">リザルト</button><button class="totitle">タイトルへ</button><button class="tb rc">帰還</button><button class="tb aimb"></button><div class="mm"></div><div class="me"><div class="wt">WANTED</div><div class="hp"><b></b></div><div class="bd"><i></i><span></span></div><div class="nm"></div></div><div class="spec"><button data-v="all">全体</button><button data-v="focus">実況</button><button data-v="0">' + TEAM_NAME[0] + '</button><button data-v="1">' + TEAM_NAME[1] + '</button></div><div class="aband"></div>';
+hudEl.innerHTML = '<div class="bar b0"><i></i></div><div class="timer"></div><div class="bar b1"><i></i></div><div class="tk"><div class="side s0"></div><div class="side s1"></div></div><div class="mfxl"></div><div class="fever"></div><div class="roster r0"></div><div class="roster r1"></div><div class="buffs"></div><div class="kills"></div><div id="info"></div><div class="notes"></div><div class="skill"><s></s><i><u class="a"><em></em></u><u class="b"><em></em></u></i><span class="sn"></span><b></b><small></small><em class="seal">封印</em><span>R</span></div><div class="banner"></div><div class="intro"></div><button class="back"></button><button class="rsbtn">リザルト</button><button class="totitle">タイトルへ</button><button class="tb rc">帰還</button><button class="tb aimb"></button><div class="mm"></div><div class="me"><div class="wt">WANTED</div><div class="hp"><b></b></div><div class="hb"><u></u><i><s></s></i></div><div class="bd"><i></i><span></span></div><div class="nm"></div></div><div class="spec"><button data-v="all">全体</button><button data-v="focus">実況</button><button data-v="0">' + TEAM_NAME[0] + '</button><button data-v="1">' + TEAM_NAME[1] + '</button></div><div class="aband"></div>';
 fx.appendChild(hudEl);
 // HUD の配置の調整（hudedit1。client/hud_layout.ts。値が無ければ何も足さない）。開発版で ?hudedit=1 の時だけエディタを読み込む（本番ビルドには入らない）
 { const st = document.createElement('style'); st.textContent = hudLayoutCss(HUD_LAYOUT); document.head.append(st); }
@@ -515,6 +520,7 @@ export class GameScene extends Phaser.Scene {
   mouseAt: { x: number; y: number } | null = null; // マウスの位置（画面の clientX/Y）
   aimFrom: { mouse: { x: number; y: number } | null; touch: { id: number; x: number; y: number; nx: number; ny: number } | null } | null = null; // 技の矢印を出した時のマウスの位置・技ボタンに触れた指（nx,ny: 今の位置）
   mmBig = false; // コアブレイク: ミニマップを拡大している（押すと拡大。コアを押すと復活する場所に選ぶ。ほかの所を押している間は視点を動かす。外を押すと閉じる）
+  hpBar = { r: 1, lag: 1, hold: 0, shake: 0, at: 0 }; // 左上の残りHPのバー: 直前の割合・暗い色の残り・縮み始める時刻・揺れの終わり・直前の描画の時刻
   mmHeld = false; // 直前のフレームでミニマップの視点だった（離したら即座に自キャラへ戻す）
   koedBy: { kc: string | null; how: string } | null = null; // 自分を倒した相手と手段
   badSt = { s: null as string | null, at: 0 }; // 自分の欄の悪行の数字に最後に書いた文字と時刻（fb1130 N16）
@@ -1472,37 +1478,38 @@ export class GameScene extends Phaser.Scene {
   // コアブレイクのコア（仮の絵: 台座に載った緑の球体）。絵（テクスチャ）は最初の1回だけ作る。ユニットの描画（draw）にキャラ 'core' として渡す（64x84 を CORE.scale / 2 倍）
   coreTex() {
     if (this.textures.exists('core_idle')) return;
-    const t = this.textures.createCanvas('core_idle', 64, 84)!, c = t.context, cx = 32, cy = 34, R = 24;
+    const t = this.textures.createCanvas('core_idle', 200, 96)!, c = t.context, cx = 32, cy = 34, R = 24; // 1枚にコア（左上 64x84＝既定のコマ）・光（glow）・タレット（turret）を並べる: 画像の種類を増やさない（種類が多く映ると描画命令が増える。render_policy）
     c.fillStyle = '#23262b'; c.beginPath(); c.moveTo(14, 84); c.lineTo(20, 62); c.lineTo(44, 62); c.lineTo(50, 84); c.fill(); // 台座
     c.fillStyle = '#3a3f47'; c.fillRect(18, 60, 28, 5);
     c.fillStyle = '#ff4030'; for (const x of [22, 30, 38]) c.fillRect(x, 70, 4, 2); // 台座の赤い灯
     const g = c.createRadialGradient(cx - 4, cy - 5, 1, cx, cy, R); // 球体
     g.addColorStop(0, '#f0fff4'); g.addColorStop(0.25, '#7dffb0'); g.addColorStop(0.7, '#18b860'); g.addColorStop(1, '#0a5a34');
     c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = 'rgba(220,255,235,.55)'; c.lineWidth = 1.5; // 渦の筋
-    for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; c.beginPath(); c.arc(cx + Math.cos(a) * 7, cy + Math.sin(a) * 7, 12, a + 0.4, a + 1.9); c.stroke(); }
+    c.fillStyle = '#f4fff8'; c.beginPath(); c.moveTo(cx, cy - 11); c.lineTo(cx + 8, cy); c.lineTo(cx, cy + 11); c.lineTo(cx - 8, cy); c.fill(); // 中の核（ひし形の結晶）
+    c.strokeStyle = 'rgba(10,70,40,.7)'; c.lineWidth = 2; c.beginPath(); c.ellipse(cx, cy, R - 1, 7, 0, 0, Math.PI * 2); c.stroke(); // 球体を巻く帯
+    c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 2; c.beginPath(); c.arc(cx, cy, R - 4, Math.PI * 1.1, Math.PI * 1.45); c.stroke(); // 艶
     c.strokeStyle = '#23262b'; c.lineWidth = 4; // 球体を抱える枠（左右の爪と上下の輪）
     c.beginPath(); c.arc(cx, cy, R + 3, Math.PI * 0.62, Math.PI * 1.38); c.stroke(); c.beginPath(); c.arc(cx, cy, R + 3, -Math.PI * 0.38, Math.PI * 0.38); c.stroke();
     c.fillStyle = '#23262b'; c.fillRect(22, 4, 20, 5); c.fillRect(24, 57, 16, 5);
+    c.save(); c.translate(166, 0); // タレットの仮絵（台座・胴・砲身）
+    c.fillStyle = '#23262b'; c.beginPath(); c.moveTo(4, 42); c.lineTo(9, 30); c.lineTo(23, 30); c.lineTo(28, 42); c.fill();
+    c.fillStyle = '#4a515c'; c.fillRect(8, 14, 16, 17); c.fillStyle = '#23262b'; c.fillRect(13, 2, 6, 14); c.fillRect(11, 0, 10, 4);
+    c.fillStyle = '#7dffb0'; c.fillRect(12, 19, 8, 6);
+    c.restore();
+    { const gr = c.createRadialGradient(66 + 48, 48, 14, 66 + 48, 48, 48); gr.addColorStop(0, 'rgba(110,255,170,.6)'); gr.addColorStop(1, 'rgba(110,255,170,0)'); c.fillStyle = gr; c.fillRect(66, 0, 96, 96); } // 球体の後ろの光（加算にしない: 描画命令を増やさない）
     t.refresh();
-    const u = this.textures.createCanvas('turret_idle', 32, 42)!, d = u.context; // タレットの仮絵（台座・胴・砲身）
-    d.fillStyle = '#23262b'; d.beginPath(); d.moveTo(4, 42); d.lineTo(9, 30); d.lineTo(23, 30); d.lineTo(28, 42); d.fill();
-    d.fillStyle = '#4a515c'; d.fillRect(8, 14, 16, 17); d.fillStyle = '#23262b'; d.fillRect(13, 2, 6, 14); d.fillRect(11, 0, 10, 4);
-    d.fillStyle = '#7dffb0'; d.fillRect(12, 19, 8, 6);
-    u.refresh(); this.anims.create({ key: 'turret_blink', frames: [{ key: 'turret_idle' }], frameRate: 1 });
-    this.anims.create({ key: 'core_blink', frames: [{ key: 'core_idle' }], frameRate: 1 }); // draw の瞬きの呼び出しに合わせる（絵は変わらない）
-    const h = this.textures.createCanvas('core_glow', 96, 96)!, gr = h.context.createRadialGradient(48, 48, 14, 48, 48, 48); // 球体の後ろの光（加算にしない: 描画命令を増やさない）
-    gr.addColorStop(0, 'rgba(110,255,170,.6)'); gr.addColorStop(1, 'rgba(110,255,170,0)');
-    h.context.fillStyle = gr; h.context.fillRect(0, 0, 96, 96); h.refresh();
+    t.add('core', 0, 0, 0, 64, 84); t.firstFrame = 'core'; t.add('glow', 0, 66, 0, 96, 96); t.add('turret', 0, 166, 0, 32, 42); // 既定のコマ（キーだけで使う時）＝コア
+    this.anims.create({ key: 'core_blink', frames: [{ key: 'core_idle', frame: 'core' }], frameRate: 1 }); // draw の瞬きの呼び出しに合わせる（絵は変わらない）
   }
   // コアの後ろの光: 置いた物を使い回す（毎フレーム描き直さない。render_policy 3）。b が null（見えない・画面外・倒れた）の間は隠す
   coreFxs = new Map<string, Phaser.GameObjects.Image>();
+  turretFxs = new Map<number, Phaser.GameObjects.Image>();
   boxAt = new Map<number, number>(); // 物資の箱が出た時刻（降ってくる動き用）
   coreFx(key: string, b: { x: number; y: number } | null) {
     let f = this.coreFxs.get(key);
     if (!f) {
       if (!b) return;
-      f = this.add.image(b.x, b.y - 84 * (C.CORE.scale / 2) * 0.85 + 34 * (C.CORE.scale / 2), 'core_glow').setScale(C.CORE.scale * 0.75).setDepth(10 + b.y / 10000 - 0.002);
+      f = this.add.image(b.x, b.y - 84 * (C.CORE.scale / 2) * 0.85 + 34 * (C.CORE.scale / 2), 'core_idle', 'glow').setScale(C.CORE.scale * 0.75).setDepth(10 + b.y / 10000 - 0.002);
       this.tweens.add({ targets: f, alpha: { from: 0.5, to: 1 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
       this.coreFxs.set(key, f);
     }
@@ -1725,11 +1732,16 @@ export class GameScene extends Phaser.Scene {
     // コアブレイク: コアの光と、タレット（止まっている間は半透明で戻るまでの秒）、復活する場所の印
     if (s.mode === 'core') {
       { const on = new Set<string>(); for (const b of s.bosses) { on.add(b.key); this.coreFx(b.key, s.phase !== 'ended' && this.inView(b.x, b.y - 60, 120) ? b : null); } for (const [k, f] of this.coreFxs) if (!on.has(k)) { f.destroy(); this.coreFxs.delete(k); } } // 壊れたコアの光は消す
-      for (const e of s.ents) if (e.kind === 'turret' || e.kind === 'turretDown') {
-        const down = e.kind === 'turretDown';
-        draw('e' + e.id, 'turret', e.team, e.x, e.y, 0, down ? 0 : e.hp, C.CORE.turret.hp, down ? 0.45 : 1, 1);
-        if (down) this.label(`turret${e.id}`, `復活 ${Math.max(0, e.v ?? 0)}`, e.x, e.y - 44, '', labelSeen);
-      }
+      { const on = new Set<number>(); // タレット: 置いた絵を使い回す（コアと同じ画像のコマ）。HP バーは足元の Graphics に
+        for (const e of s.ents) if (e.kind === 'turret' || e.kind === 'turretDown') {
+          const down = e.kind === 'turretDown'; on.add(e.id);
+          let im = this.turretFxs.get(e.id);
+          if (!im) this.turretFxs.set(e.id, (im = this.add.image(e.x, e.y, 'core_idle', 'turret').setOrigin(0.5, 1).setDepth(10 + e.y / 10000)));
+          if (im.alpha !== (down ? 0.45 : 1)) im.setAlpha(down ? 0.45 : 1);
+          if (down) this.label(`turret${e.id}`, `復活 ${Math.max(0, e.v ?? 0)}`, e.x, e.y - 44, '', labelSeen);
+          else if (this.inView(e.x, e.y, 60)) feet.fillStyle(0x000000, 0.6).fillRect(e.x - 10, e.y - 47, 20, 3).fillStyle(teamColor(e.team)).fillRect(e.x - 10, e.y - 47, (20 * e.hp) / C.CORE.turret.hp, 3);
+        }
+        for (const [id, im] of this.turretFxs) if (!on.has(id)) { im.destroy(); this.turretFxs.delete(id); } }
       { const mt = s.players.find((p: any) => p.id === s.me)?.team; for (const b of s.bosses) if (b.team === mt && b.base === s.spawn) this.label('spawnAt', '復活地点', b.x, b.y + 16, '', labelSeen); }
     }
     // ブイブイ・コバコ（中立）: 進む向きを見て、頭上に荷物の中身のアイコン
@@ -2078,6 +2090,16 @@ export class GameScene extends Phaser.Scene {
     setCss(meP, 'display', mine && s.phase !== 'waiting' ? 'block' : 'none');
     if (mine) {
       setText($('.me .hp b'), String(Math.max(0, Math.ceil(this.interp.hpAt(mine.id, now) ?? mine.hp)))); // 描く時刻の HP（頭上の HP バーと同じ）
+      { // 残りHPのバー: 減ると揺れ、減った分は暗い色で残って HP_BAR.hold ms 後から縮む。色は残りの割合で緑→赤
+        const H = this.hpBar, r = Math.max(0, Math.min(1, (this.interp.hpAt(mine.id, now) ?? mine.hp) / mine.maxHp)), dt = Math.min(100, now - H.at);
+        if (r < H.r - 1e-4) { H.shake = now + 250; H.hold = now + 500; }
+        if (r >= H.lag) H.lag = r; else if (now >= H.hold) H.lag = Math.max(r, H.lag - dt * 0.0006);
+        H.r = r; H.at = now;
+        const hb = $('.me .hb'), hi = hb.querySelector('i') as HTMLElement;
+        this.setTf(hi, `scaleX(${r.toFixed(3)})`); this.setTf(hb.querySelector('u') as HTMLElement, `scaleX(${H.lag.toFixed(3)})`);
+        setCss(hi.firstElementChild as HTMLElement, 'opacity', String(Math.round((1 - r) * 20) / 20));
+        this.setTf(hb, now < H.shake ? `translate(${Math.round(Math.sin(now / 12) * 3)}px,${Math.round(Math.cos(now / 9) * 1.5)}px)` : '');
+      }
       if (s.mode === 'core') { const st = coreStars(mine.bad); this.setTf($('.me .bd i'), `scaleX(${st / C.CORE.stars.length})`); setText($('.me .bd span'), `注目度 ${'★'.repeat(st)}${'☆'.repeat(C.CORE.stars.length - st)}`); this.badSt.s = null; } // コアブレイク: 悪行は注目度の星で出す（変わるのは星が変わる時だけ）
       else { this.setTf($('.me .bd i'), `scaleX(${Math.min(1, mine.bad / C.HUD_BAD_MAX)})`); { const bt = badText(this.badSt, mine.bad, !mine.alive, now); if (bt !== null) setText($('.me .bd span'), bt); } } // 反省中は毎秒1回まで（fb1130 N16）
       setText($('.me .nm'), meR?.name ?? '');
