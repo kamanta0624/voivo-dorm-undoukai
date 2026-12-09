@@ -9,7 +9,7 @@ import NAMES from '../shared/player_names.json';
 declare const __BUILD__: string;
 declare const __GAME_PORT__: number;
 declare const __TEST_LABEL__: string; // 確認用の版の名前（testlabel1。vite.config.ts の TEST_LABEL。公開版は空）
-const TITLE = 'ブイブイブレイカーズ';
+const TITLE = 'ブイブイブレイク';
 const STATE_LABEL: Record<string, string> = { waiting: '待機中', full: '満員', playing: '対戦中' };
 
 // ビルドの識別子を画面の隅に常に出す（main.ts も使う）
