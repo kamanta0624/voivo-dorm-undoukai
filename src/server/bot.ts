@@ -5,6 +5,7 @@ import { lineOfSight, inRect } from '../shared/geom';
 import { SKILLS } from './skills';
 import { findPath } from './pathfind';
 import { type Player, type Thing, type GameRoom } from './GameRoom';
+import * as Core from './core';
 
 // 陣営ごとの Bot の数値の差し替え（tools/botloop.ts の自動改良の実験用。普段は空）: [対象の物, キー, 値] の並び。その陣営の Bot の思考の間だけ CONFIG の値を書き換え、終わったら戻す
 export const teamPatch: [any, string, unknown][][] = [[], []];
@@ -173,8 +174,8 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
   if (p.eating && (p.hp >= room.maxHp(p) || !room.atBase(p))) p.eating = false;
   // 0. 技: CTが明けていて範囲内に対象がいれば使う
   // パワーアップ中（pending でない）は、敵大将が BOT_SKILL_SENSE 以内に見えていれば技を大将の向きへ（技の照準 skillAim が指名手配の敵より大将を選ぶ。kbdef1 ループ前の修正b）
-  const ub = p.ult && !p.ult.pending && !p.assist ? room.bosses[1 - p.team] : null, ubA = ub && Math.hypot(ub.x - p.x, ub.y - p.y) <= C.BOT_SKILL_SENSE && room.visibleTo(p.team, ub.x, ub.y, obs) ? Math.atan2(ub.y - p.y, ub.x - p.x) : undefined;
-  if (room.phase === 'playing' && room.now >= p.skillReadyAt + (ph?.skillDelay ?? 0) && !room.effect(p, 'noSkill') && !(room.practice && p.id === 'foe' && room.foeMode !== 'bot') && room.botSkillUseful(p)) room.skill(p.id, ubA); // 練習の攻撃なしは技も使わない
+  const ub = p.ult && !p.ult.pending && !p.assist ? room.bossFor(1 - p.team, p) : null, ubA = ub && Math.hypot(ub.x - p.x, ub.y - p.y) <= C.BOT_SKILL_SENSE && room.visibleTo(p.team, ub.x, ub.y, obs) ? Math.atan2(ub.y - p.y, ub.x - p.x) : undefined;
+  if (room.phase === 'playing' && !room.calm && room.now >= p.skillReadyAt + (ph?.skillDelay ?? 0) && !room.effect(p, 'noSkill') && !(room.practice && p.id === 'foe' && room.foeMode !== 'bot') && room.botSkillUseful(p)) room.skill(p.id, ubA); // 練習の攻撃なしは技も使わない
   // マクロ kbtoku（kbdef1 3回目）: 陣営の徳が keep 未満の間、守り役・パワーアップ中・攻め上がり中でない者は徳を減らす行動を控える（自分から敵を追わない＝自陣側の敵・自分を最近撃った敵・指名手配の敵だけと戦う、盗み食いしない、救援・敵アシストの処理をしない）
   const kd = room.kd[p.team], kv = C.BOT_KBDEF.variants[room.macros[p.team].split('+')[0]], gi = kd ? kd.guards.indexOf(p.id) : -1;
   const save = !!kd && !!kv && kv.keep !== undefined && room.teams[p.team].toku < kv.keep && gi < 0 && !(p.ult && !p.ult.pending) && !kd.push;
@@ -263,6 +264,16 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
   // 3. 見えている荷物を拾いに行く（触れると拾う）
   const box = rush ? undefined : best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
+  // コアブレイク: 削られた自陣のコアへ近い Bot が守りに戻り、コアの近く（defendR 以内）の見える敵を迎え撃つ（本人 12/9「最低限」）
+  if (room.core && !rush) { const dc = Core.botDefend(room, p); if (dc) {
+    const d2 = (e: Pt) => Math.hypot(e.x - dc.x, e.y - dc.y), atk = [...room.players.values()].filter((e) => e.team !== p.team && e.alive && !room.effect(e, 'hidden') && d2(e) <= L.defendR && room.visibleTo(p.team, e.x, e.y, obs)).sort((u, v) => d2(u) - d2(v))[0];
+    room.rec.bot(p, 'guard');
+    if (atk) return botFight(room, p, atk, C.PLAYER_RADIUS, obs);
+    if (dist(dc) > C.BOSS_RADIUS * 3) return go(dc, 'guard');
+    return room.setInput(p.id, 0, 0);
+  } }
+  // コアブレイク（handoff_core1）: 物資（予告中の場所・箱・出た物資）へ、陣営ごとに近い Bot が向かう。箱は殴って開ける
+  if (room.core && !rush) { const sp = Core.botSupply(room, p); if (sp) { room.rec.bot(p, 'item'); if (sp.box && dist(sp) <= C.ATTACK_RANGE + C.CORE.supply.box.r - 4 && lineOfSight(p.x, p.y, sp.x, sp.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(sp.y - p.y, sp.x - p.x), true); } if (sp.box || dist(sp) > 24) return go(sp, 'supply'); return room.setInput(p.id, 0, 0); } }
   // マクロ kbdef（kbdef1）: 守り役は常に持ち場でコバコを追う（持ち場から leash 以内）／待つ。徳稼ぎ（パワーアップ中を除く）は攻め上がり中でなければ敵アシストの処理＞救援＞資材
   const ulting = !!p.ult && !p.ult.pending;
   if (kd && kv && !SKILLS[p.char]?.botRole) {
@@ -315,7 +326,7 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
   }
   role = SKILLS[p.char]?.botRole ?? role; // 作戦・層に関係ない役割（ユーレイちゃんは徳回収）
   if (role === 'guard') { // 守り: 自陣の大将の近く（defendR 以内）にいる見える敵を迎え撃つ。いなければ大将のそばで待つ
-    const own = room.bosses[p.team], d2 = (e: Pt) => Math.hypot(e.x - own.x, e.y - own.y);
+    const own = room.bossFor(p.team, p), d2 = (e: Pt) => Math.hypot(e.x - own.x, e.y - own.y);
     const atk = [...room.players.values()].filter((e) => e.team !== p.team && e.alive && !room.effect(e, 'hidden') && d2(e) <= L.defendR && room.visibleTo(p.team, e.x, e.y, obs)).sort((u, v) => d2(u) - d2(v))[0];
     room.rec.bot(p, 'guard');
     if (atk) return botFight(room, p, atk, C.PLAYER_RADIUS, obs);
@@ -336,7 +347,7 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
     const m = best(pri.length ? pri : room.materials, (m) => `mat:${m.id}`);
     return m ? go(m, `mat:${m.id}`) : go({ x: C.MAP_W / 2, y: C.MAP_H / 2 }, 'center');
   }
-  const boss = room.bosses[1 - p.team];
+  const boss = room.bossFor(1 - p.team, p);
   room.rec.bot(p, role === 'ultraid' ? 'ultraid' : rush ? 'rush' : kd?.push ? 'push' : 'raid');
   if (room.visibleTo(p.team, boss.x, boss.y, obs)) { p.goal = 'boss'; room.rec.bot(p, role === 'ultraid' ? 'ultraid' : 'boss'); return botFight(room, p, boss, C.BOSS_RADIUS, obs); }
   const bs = room.bases[1 - p.team];
@@ -362,7 +373,7 @@ export function assistThink(room: GameRoom, p: Player, obs: Rect[]) {
     const es = escorts(room, p.team);
     if (es.length && es.every((e) => Math.hypot(e.x - p.x, e.y - p.y) > C.BOT_LAYER.assistWait)) return room.setInput(p.id, 0, 0);
   }
-  const boss = room.bosses[1 - p.team];
+  const boss = room.bossFor(1 - p.team, p);
   p.goal = 'boss';
   botFight(room, p, boss, C.BOSS_RADIUS, obs);
 }

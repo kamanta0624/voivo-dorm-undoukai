@@ -113,7 +113,7 @@ export function startSpin(room: GameRoom, team: number, result?: NonNullable<CHo
 // チャンスアップの抽選（当たりのレベルを決める。徳を使う）。返すのは通った回数
 function chanceTop(room: GameRoom, team: number) {
   const t = room.teams[team];
-  let top = 0; while (top < C.SLOT.chance.n && Math.random() < (room.slotChance ?? chanceRate(t.toku))) { top++; t.toku -= chanceCost(t.toku); }
+  let top = 0; while (top < C.SLOT.chance.n && Math.random() < (room.slotChance ?? chanceRate(t.toku))) { top++; t.toku -= chanceCost(t.toku) * (room.core ? C.CORE.slot.costMult : 1); }
   return top;
 }
 // 1人だけの魚群（gyogun2。G11・G14 案1）: 魚群の演出の当たりで、対象が特定のキャラのパワーアップなら、回転の始め（最終抽選と同時。slot5）にチャンスアップを引く

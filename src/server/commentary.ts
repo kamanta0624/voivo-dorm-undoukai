@@ -194,11 +194,22 @@ export class Director {
   private char = (id: string) => this.room.players.get(id)?.char ?? id;
 
   // ---- 送信 ----
+  // コアブレイクでは「大将」の語を文言に含むパターンを出さない（[大将] の部品は名前なので出す。handoff_core1）
+  // あわせて「ボイボ寮」の入ったパターンも出さない（コアブレイクのマップは廃墟。coreblock_look）
+  private coreOk = (k: string, p: number) => !this.room.core || !/大将|ボイボ寮/.test(patterns(k)[p].replace(/\[大将\]/g, ''));
+  // コアブレイク: コア用の言い回し（キー + _core）があればそちらで読む。[大将] の代わりに [組]（そのコアの陣営）（本人 12/9「差し替え」）
+  private coreKey(k: string, a: Args): [string, Args] {
+    if (!this.room.core || !patterns(k + '_core').length) return [k, a];
+    return [k + '_core', a.大将 !== undefined ? { ...a, 組: [a.大将] } : a];
+  }
   private say(k: string, a: Args, allowed?: number[]): Say | null {
+    [k, a] = this.coreKey(k, a);
     const n = patterns(k).length;
     if (!n) return null;
+    if (this.room.core) { allowed = (allowed ?? [...Array(n).keys()]).filter((p) => this.coreOk(k, p)); if (!allowed.length) return null; }
     const p = pickPattern(n, this.lastPat.get(k), this.rnd(), allowed);
     this.lastPat.set(k, p);
+    if (this.room.core && a.場所) a = { ...a, 場所: 'core:' + a.場所 }; // コアブレイクは廃墟の部屋名で読む（shared/commentary.ts の place）
     return { k, p, a };
   }
   // 発話を待ち行列に入れる。bt: 同じ戦闘の単発撃破、merge: この戦闘の待っている単発撃破を捨てて統合する（連続・まとめ）
@@ -296,7 +307,7 @@ export class Director {
   }
 
   // ---- 試合の進行 ----
-  intro() { this.emit([this.say('pre_match', { 組: [0, 1] })]); }
+  intro() { this.emit([this.say(this.room.core ? 'pre_match_core' : 'pre_match', { 組: [0, 1] })]); }
   play() { this.emit([this.say('start', {})]); }
   // 決着演出の段ごと（GameRoom の finale）: 決着の瞬間に待っているものを捨てる。大将撃破は 爆発（boss）で大将撃破 → 止め（killer）で止めのキャラ → WIN（win）で勝った組、
   // 時間切れは 時間切れ（timeup）→ WIN で勝った組（引き分けは引き分け）。捨てない種類なので、喋り終わる前に次の段が来たら順に続ける
@@ -593,6 +604,12 @@ export class Director {
     if (this.leader !== null && lead !== this.leader && this.now - this.reverseAt >= M.reverseCd) { this.reverseAt = this.now; this.emit([this.say('reverse', { 組: [lead] })]); }
     this.leader = lead;
   }
+  // コアブレイク: コアが1つ割れた（決着の最後の1つは end_boss）。残りが1つになったら続けて「あとひとつ」（last: 残ったコア）
+  coreBroken(team: number, at: { x: number; y: number }, last?: { x: number; y: number }) {
+    const place = (q: { x: number; y: number }) => roomAt(q.x, q.y) ?? undefined, noPlace = (k: string) => patterns(k).map((_, i) => i).filter((i) => !patterns(k)[i].includes('[場所]'));
+    const say = (k: string, q: { x: number; y: number }) => { const pl = place(q); return this.say(k, { 組: [team], 場所: pl }, pl ? undefined : noPlace(k)); };
+    this.emit([say('boss_break', at), last ? say('boss_last', last) : null]);
+  }
   bossWarn(boss: { team: number }) { this.emit([this.say('boss_warn', { 大将: boss.team })]); }
   bossMoved(boss: { team: number }, first: boolean) { this.emit([this.say(first ? 'boss_form2' : 'boss_move', { 大将: boss.team })]); }
   // クラシックの当選（handoff_slot4）: 大当たりは対象の名前つき（who: パワーアップするキャラかアシスト。7 は全員パワーアップ）
@@ -673,11 +690,11 @@ export class Director {
   }
   // 盤面コメントの話題（4-1）: 今言えるパターンと、値の署名（前回から変わったかの判定）
   topics(): Topic[] {
-    const room = this.room, now = this.now, S = (k: string, p: number, a: Args = {}): Say => ({ k, p, a });
+    const room = this.room, now = this.now, S = (k: string, p: number, a: Args = {}): Say => { [k, a] = this.coreKey(k, a); return { k, p, a }; };
     const chars = [...room.players.values()].filter((p) => !p.assist);
     const top = (m: Map<string, number>) => [...m].filter(([id, v]) => v > 0 && room.players.get(id)).sort((u, v) => v[1] - u[1])[0];
     const out: Topic[] = [];
-    const add = (topic: string, sig: any, says: (Say | null)[]) => out.push({ topic, sig: JSON.stringify(sig), says: says.filter((x): x is Say => !!x) });
+    const add = (topic: string, sig: any, says: (Say | null)[]) => out.push({ topic, sig: JSON.stringify(sig), says: says.filter((x): x is Say => !!x && this.coreOk(x.k, x.p)) });
     { const t = room.teams.map((x) => Math.round(x.toku)), d = room.teams[0].toku - room.teams[1].toku, lead = d > 0 ? 0 : 1, even = Math.abs(d) < 1;
       add('toku', t, [S('idle_toku', 0, { 組: [lead, 1 - lead], n: t[lead], m: t[1 - lead] }), even ? null : S('idle_toku', 1, { 組: [lead] }), even ? S('idle_toku', 2) : null]); }
     if (now >= M.bossHpAfter) { const r = room.bosses.map((b) => b.hp / C.BOSS_HP), low = r[0] <= r[1] ? 0 : 1, n = Math.round(r[low] * 10);

@@ -144,7 +144,7 @@ export class MatchRec {
       return { macro: room.macros?.[t] ?? 'std', sc: room.sc?.[t] ? { ...room.sc[t], dmg: r1(room.sc[t].dmg) } : undefined, kb: room.kb?.[t] ?? undefined, tr: room.tr?.[t] ? { n: room.tr[t].n, gatherSec: r1(room.tr[t].gatherSec), timeoutN: room.tr[t].timeoutN, bossDmg: r1(room.tr[t].bossDmg), deaths: room.tr[t].deaths } : undefined, kd: room.kd?.[t] ? { pushN: room.kd[t].pushN, gankN: room.kd[t].gankN, handN: room.kd[t].handN } : undefined, endDefend: !!room.endDefend?.[t], counterN: room.counterN?.[t] ?? 0, counterBoss: r1(room.counterBoss?.[t] ?? 0), mats: { big: 0, backOwn: 0, backEnemy: 0, front: 0, ...this.mats[t] }, toku: r1(T.toku), bossHp: r1(b.hp), bossPct: r1((b.hp / C.BOSS_HP) * 100), bossMoved: !!b.moved, bossDmg: { player: r1(room.bossDmg[t].player), assist: r1(room.bossDmg[t].assist) }, wanted: T.wanted ?? null, powerTier: T.powerTier ?? null, slotLv: T.m ? T.m.lv : null, slotMaxLv: T.m ? T.m.maxLv : null, holds: T.m ? T.m.holds?.length ?? null : T.slot?.holds?.length ?? null };
     });
     this.result = {
-      v: 1, source, start: new Date(this.startedAt).toISOString(), seed: this.seed, commit: COMMIT, slotMode: C.SLOT_MODE,
+      v: 1, source, start: new Date(this.startedAt).toISOString(), seed: this.seed, commit: COMMIT, slotMode: C.SLOT_MODE, mode: room.mode ?? 'boss', ...(room.core ? { supply: room.supplyLog } : {}), // mode: 部屋のモード（handoff_core1）。supply: コアブレイクの物資を拾った記録
       sec: r1(room.now), winner: room.winner, kind, teams, chars, spins: this.spins, events: this.events,
       series: { toku: this.series.toku, bossHp: this.series.bossHp, bossPct: this.series.bossPct, assistBossDmg: this.series.assistBossDmg.map((a) => a.map(r1)) },
     };

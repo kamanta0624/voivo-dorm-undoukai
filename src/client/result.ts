@@ -58,6 +58,7 @@ const fsz = (n: number) => Math.max(10, uf(n) * rz()); // SVG の文字(px)。�
 function render() {
   if (!data || !opt) return;
   const d = data, o = opt, z = rz();
+  const boss = d.mode === 'core' ? 'コア' : '大将'; // 部屋のモード（handoff_core1）
   el.style.setProperty('--rz', String(z));
   const cs = getComputedStyle(el), px = (k: string) => parseFloat(cs.getPropertyValue(k)) || 0; // 表示領域（ノッチ・ホームバーの分の余白を除く）
   const W = Math.min(1200, el.clientWidth - px('padding-left') - px('padding-right')), innerH = el.clientHeight - px('padding-top') - px('padding-bottom'), L = Math.max(120, 64 * z), R = Math.max(46, 44 * z), P = W - L - R, sec = Math.max(1, d.sec);
@@ -82,7 +83,7 @@ function render() {
     return { g, y };
   };
   const top1 = 4, top2 = top1 + h + tx * 1.5, axis = top2 + h + tx + 6;
-  const p1 = panel(top1, '徳', d.series.toku, -C.RESULT.toku, C.RESULT.toku, (v) => v.toFixed(1)), p2 = panel(top2, '大将HP%', d.series.bossPct, 0, 100, (v) => `${Math.round(v)}%`);
+  const p1 = panel(top1, '徳', d.series.toku, -C.RESULT.toku, C.RESULT.toku, (v) => v.toFixed(1)), p2 = panel(top2, `${boss}HP%`, d.series.bossPct, 0, 100, (v) => `${Math.round(v)}%`);
   let svg = p1.g + p2.g;
   const lastMin = Math.floor(sec / 60) * 60, endFar = sec % 60 && x(sec) - x(lastMin) > tx * 3.2; // 終了の時刻は、直前の分の目盛りと重ならない時だけ出す（重なるなら分の目盛りの方を消す）
   for (let t = 0; t <= sec; t += 60) if (!(sec % 60 && !endFar && t === lastMin && t > 0)) svg += `<text x="${x(t)}" y="${axis}" font-size="${tx}" text-anchor="middle">${fmt(t)}</text>`;
@@ -120,7 +121,7 @@ function render() {
   const t0 = d.teams[0], t1 = d.teams[1];
   // 見出しの行にタブも並べる（高さを使わない）。グラフは、見出しと表を置いた残りの高さに収める（1段 30〜150px）
   el.innerHTML = `<div class="in"><div class="hd"><b>${o.title}</b><span class="sc"><span style="color:${o.colors[0]}">${o.names[0]} ${Math.round(t0.bossPct)}%</span> − <span style="color:${o.colors[1]}">${Math.round(t1.bossPct)}% ${o.names[1]}</span></span><span class="gap"></span>`
-    + `<span class="tabs">${order.map((t) => `<button data-team="${t}" class="${t === team ? 'on' : ''}">${tn[t]}</button>`).join('')}</span><span class="tabs"><button data-m="boss" class="${metric === 'boss' ? 'on' : ''}">大将ダメージ</button><button data-m="toku" class="${metric === 'toku' ? 'on' : ''}">徳</button></span><button class="x">閉じる</button></div>`
+    + `<span class="tabs">${order.map((t) => `<button data-team="${t}" class="${t === team ? 'on' : ''}">${tn[t]}</button>`).join('')}</span><span class="tabs"><button data-m="boss" class="${metric === 'boss' ? 'on' : ''}">${boss}ダメージ</button><button data-m="toku" class="${metric === 'toku' ? 'on' : ''}">徳</button></span><button class="x">閉じる</button></div>`
     + `<div class="gr"></div>${tb}</div>`;
   const gr = el.querySelector<HTMLElement>('.gr')!, rest = innerH - el.querySelector<HTMLElement>('.in')!.offsetHeight - 8; // グラフに使える高さ（端数の分 8px 残す）
   const g0 = graph(100), h = Math.max(30, Math.min(150, (rest - (g0.H - 200)) / 2));

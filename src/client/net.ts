@@ -6,7 +6,7 @@ import { ClientMeasure } from '../shared/netmeasure';
 import { sendC2S, type Snapshot } from '../shared/protocol';
 import { mergeSnap } from './snapmerge';
 import { resultOpen, setAfterClose } from './result';
-import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary, charVoice } from './main';
+import { type GameScene, MOVE_PHASES, HIT_FX_KIND, TEAM_NAME, PENALTY_LABEL, charName, commentary, charVoice, SUPPLY_ROOM } from './main';
 
 // 接続後: 再接続・切断の扱いと、サーバーからのメッセージの受け取り（refac3 で main.ts の create から切り出し。中身は変えていない）
 export function connect(sc: GameScene) {
@@ -45,6 +45,8 @@ export function connect(sc: GameScene) {
       const mr = mergeSnap(sc.snapSt, sc.snap, s);
       if (mr === 'refull') sendC2S(room, 'snapFull');
       if (mr !== 'ok') return;
+      // コアブレイク: コアは場の物（core。上・中・下）。画面では大将と同じ描き方をするので s.bosses に入れ替える（中のコアを先頭に。key＝コアごとの id、base＝部屋の番号）
+      if (s.mode === 'core') (s as any).bosses = s.ents.filter((e: any) => e.kind === 'core').map((e: any) => ({ team: e.team, x: e.x, y: e.y, hp: e.hp, base: e.i, key: 'c' + e.id })).sort((u: any, v: any) => Number(v.base === C.CORE.mid) - Number(u.base === C.CORE.mid));
       if (s.phase === 'playing' && s.netMeasure && s.netMeasure !== sc.measureId) {
         sc.measureId = s.netMeasure; sc.measure = new ClientMeasure(); sc.measureSent = false; sc.measureFrameAt = null;
         sc.pingAt = -Infinity; sc.pingPending = null;
@@ -57,7 +59,7 @@ export function connect(sc: GameScene) {
       sc.sortieVoice(s); // 出撃セリフ（本人の端末だけ）
       sc.powerFx(s); // パワーアップ中の余白の演出
       if (s.cracks) sc.applyCracks(s.cracks); // 壁の段階（小破・中破）: 変わった分だけ届くので、フレームを待たず受け取った時に割れ目を重ねる（マップの絵は描き直さない）
-      sc.interp.push(s.t, sc.snapAt, [...s.players, ...s.bosses.map((b: any) => ({ ...b, id: 'boss' + b.team })), ...s.couriers.map((c: any) => ({ ...c, id: 'c' + c.id })), ...s.shots.map((sh: any) => ({ x: sh.x, y: sh.y, id: 'shot:' + sh.id }))]); // 自キャラも移動不可の状態（突撃など）では補間で描く
+      sc.interp.push(s.t, sc.snapAt, [...s.players, ...s.bosses.map((b: any) => ({ ...b, id: 'boss' + (b.key ?? b.team) })), ...s.couriers.map((c: any) => ({ ...c, id: 'c' + c.id })), ...s.shots.map((sh: any) => ({ x: sh.x, y: sh.y, id: 'shot:' + sh.id }))]); // 自キャラも移動不可の状態（突撃など）では補間で描く
       for (const sh of s.shots) sc.shotData.set(sh.id, { ...sh, seen: s.t }); // 弾の種類・向き（描く時刻の位置は interp から）
       for (const [id, d] of sc.shotData) if (d.seen < s.t - 2) sc.shotData.delete(id); // 2秒前から届いていない弾を片付ける（描く時刻はそれより新しい）
       if (sc.measure && !sc.measureSent && s.phase === 'playing') sc.measure.snapshot(sc.snapAt, sc.interp.offset!);
@@ -100,6 +102,7 @@ export function connect(sc: GameScene) {
     });
     room.onMessage('recalled', (m: any) => { if (m.r <= C.REACT.relief) sc.react('relief'); }); // 残りHPが少ない状態で帰還
     room.onMessage('bossHit', (m: any) => atSnap(m, () => { const t = performance.now(); if (t - sc.reactJoyAt >= C.REACT.joyEvery * 1000 && sc.react('joy')) sc.reactJoyAt = t; })); // 大将に当てた（REACT.joyEvery 秒に1回まで）
+    room.onMessage('supply', (m: any) => atSnap(m, () => sc.notify(`まもなく物資：${SUPPLY_ROOM[m.room] ?? ''}`))); // コアブレイクの物資の予告
     room.onMessage('result', (r: any) => (sc.result = r)); // 試合結果画面のデータ（決着後に1回）
     sendC2S(room, 'resultReq'); // 結果画面の間に入室・再接続した時の分（受け取る準備ができてから）
   }

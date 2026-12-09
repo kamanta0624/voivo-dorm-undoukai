@@ -7,7 +7,7 @@ D = os.path.dirname(os.path.abspath(__file__))
 OUT = sys.argv[1]
 N = lambda s: u.normalize('NFC', s)
 
-chars = {k: v for k, v in json.load(open(f'{D}/../src/shared/chars.json')).items() if k != '_'}
+chars = {k: v for k, v in json.load(open(f'{D}/../src/shared/chars.json')).items() if k != '_' and not v.get('psdtool')} # psdtool のキャラは tools/psdtool_tachie.py（metan2）
 dirs = {N(d): d for d in os.listdir(SRC)}
 for key, c in chars.items():
     d = os.path.join(SRC, dirs[N(c['dir'])])

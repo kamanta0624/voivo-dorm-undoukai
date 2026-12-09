@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import Phaser from 'phaser';
 import { Room } from '@colyseus/sdk';
-import { CONFIG as C, wallRects, seeRects, seeThrough, roomLayout } from '../shared/config';
+import { CONFIG as C, coreStars, wallRects, seeRects, seeThrough, roomLayout } from '../shared/config';
 import { CHARS as DEFS, PICKABLE, BOSS_CHAR, visionRadius, eyeRadius, walkOf, moveWalls, aaRange, ROLE_LABEL, RADAR_AXES, charRadar, distLabel } from '../shared/chars';
 import { cage, lineOfSight } from '../shared/geom';
 import { solarPct } from '../shared/solar';
@@ -15,6 +15,8 @@ import { Commentary } from './commentary';
 import { CharVoice } from './voice';
 import { type SnapState } from './snapmerge';
 import { paintMap, CHIP_FILES, Pics } from './mapchip/paint';
+import { CRYSTAL, SHADOW } from './core_crystal';
+import { paintErosion, erosionRect, EroCore } from './erosion';
 import { CHIP_PACK, unpackChips } from './mapchip/pack';
 import { HUD_LAYOUT, hudLayoutCss } from './hud_layout';
 import { GUMI, TEAM_GUMI, VOICES } from '../shared/commentary';
@@ -58,14 +60,15 @@ export const TEAM_COLOR = [0xff8c28, 0x3cc850]; // あんこもん軍(オレン�
 const NEUTRAL_COLOR = 0xcccccc; // 中立（コバコ）
 const teamColor = (t: number) => TEAM_COLOR[t] ?? NEUTRAL_COLOR;
 export const TEAM_NAME = ['だいだい組', 'みどり組'];
-const TITLE = 'ブイブイブレイカーズ';
+const TITLE = 'ブイブイブレイク';
 // 待機画面（キャラ選択）の色。ステータスの棒: stat=HP・速度・技CT、melee=近接モードの攻撃・射程、shot=遠距離（弾）モードの攻撃・射程、empty=空き。ロール・性能の色分けは未指定（後で足す）
 // 選択バーのカード1枚の幅（論理px。全員分が収まらなければ横にスクロール）、選択バー表示中の立ち絵の高さ（画面の%。左上の窓・右上の組の一覧に顔が被らない大きさ）
 const CARD_W = 56, BAR_COPIES = 3; // BAR_COPIES: 選択バーのループのために全員分を並べる回数
 const LOBBY_COLOR = { stat: '#ffe066', melee: '#ff7a3c', shot: '#3cb4ff', empty: '#ffffff26', ok: '#66ff99', pending: '#bbbbbb' };
 const PICK_SEND_MS = 200; // 待機画面: 表示キャラの切り替えをサーバーへ送る間隔の下限（カーソルを動かすたびに送らない）
-const ITEM_COLOR: Record<string, number> = { heal: 0x66ff99, box_ult: 0xff66ff, box_assist: 0x66ccff, assist: 0x66ccff };
-const ITEM_LABEL: Record<string, string> = { heal: '回復', box_ult: 'パワーアップ箱', box_assist: 'アシスト箱' };
+const ITEM_COLOR: Record<string, number> = { heal: 0x66ff99, box_ult: 0xff66ff, box_assist: 0x66ccff, assist: 0x66ccff, box_all: 0xffd040, box_star: 0x8fffe0 }; // box_all・box_star: コアブレイクの物資
+const ITEM_LABEL: Record<string, string> = { heal: '回復', box_ult: 'パワーアップ箱', box_assist: 'アシスト箱', box_all: '全員パワーアップ箱', box_star: `アシスト${C.ASSIST_TAGS[C.CORE.supply.assistMin]}箱` };
+export const SUPPLY_ROOM: Record<string, string> = { entrance: 'ロビー', hall: 'アリーナ', smoking: '搬入口' }; // 物資の予告の部屋の名前（コアブレイク。廃墟の部屋名）
 const PAYOUT_LABEL: Record<string, string> = { ult: 'パワーアップ', assist: 'アシスト' };
 // バフ／デバフ欄: サーバーの buffs の key → [名前, 良い効果か]。技名は技名定義から。ここにない key は出さない
 export const BUFF: Record<string, [string, boolean]> = {
@@ -73,11 +76,23 @@ export const BUFF: Record<string, [string, boolean]> = {
   cloak: ['透明化', true], drill: [DEFS.metan.skill.name, true], lockon: ['ロックオン', true], rush: [DEFS.aru.skill.name, true], solar: [DEFS.sora.skill.name, true],
   mochi: ['ずんだ餅', false], pen_slow: ['移動速度低下（罰）', false], pen_weak: ['攻撃力低下（罰）', false],
 };
+// バフ欄の効き目の概算（倍率を ±% に丸める）。値はサーバーの技処理・GameRoom と同じ設定から。中身は変わらないので、欄の書き換えは残り秒が変わる時のまま
+export const pct = (m: number) => `${m >= 1 ? '+' : ''}${Math.round((m - 1) * 100)}%`;
+export const buffFx = (k: string): string => {
+  const pen = C.SLOT_MODE === 'modern' ? { slow: C.SLOT_MODERN.game.penalty.speed, weak: C.SLOT_MODERN.game.penalty.atk } : C.SLOT.penalty;
+  const I = DEFS.ierutan.skill, Z = DEFS.zunko.skill, H = DEFS.hanamaru.skill;
+  return ({
+    upgrade: `攻撃間隔${pct(I.cd)} 回復${I.regen}/秒`, boost: `移動${pct(C.ASSIST.units.shirakami.boost)}`, dance: `移動${pct(DEFS.sayo.skill.speed)}`,
+    overload: `移動${pct(H.speed)} 通常攻撃なし`, cloak: '被弾で即死', drill: '通常攻撃なし', rush: '無敵',
+    mochi: `移動${pct(Z.speed)} 攻撃${pct(Z.atk)} 技なし`, pen_slow: `移動${pct(pen.slow)}`, pen_weak: `攻撃${pct(pen.weak)}`,
+  } as Record<string, string>)[k] ?? '';
+};
 export const PENALTY_LABEL: Record<string, string> = { dmg: `全員にダメージ（最大HPの${C.SLOT.penalty.dmg * 100}%）`, slow: `全員の移動速度低下（×${C.SLOT.penalty.slow}、${C.SLOT.penalty.dur}秒）`, weak: `全員の攻撃力低下（×${C.SLOT.penalty.weak}、${C.SLOT.penalty.dur}秒）` };
 // 当たった時の演出（通常攻撃の汗、自分以外の斬撃、大将の弾などの爆発）: 弾・他キャラと同じ時刻で出す。自分の斬撃は自キャラ（今の位置）に合わせてすぐ出す
 export const HIT_FX_KIND = (f: any, me: string | null) => f.kind === 'sweat' || (f.kind === 'slash' && f.who !== me) || (f.kind === 'aura' && f.color === 'dash');
 const T = MAP.tileSize;
 const MINI = 0.6; // ミニマップ: 1タイルあたりのpx
+const MM_W = MAP.width * MINI, MM_H = MAP.height * MINI, MM_BIG = Math.min((C.VIEW_W * 0.5) / MM_W, (C.VIEW_H * 0.85) / MM_H), MM_BX = (C.VIEW_W - MM_BIG * MM_W) / 2, MM_BY = (C.VIEW_H - MM_BIG * MM_H) / 2; // 拡大したミニマップ（コアブレイク）: 画面の半分ほど・中央
 const MM_TOP = 86; // ミニマップの上端（論理座標）。右上の顔パネル（みどり組の側）の下
 // 防衛の範囲の床（guard2）: 自陣営のプレイヤーだけに、自陣の大将の部屋＋大将から DEFENSE.r の円を組の色で薄く塗る（本人が案B を選んだ 2026-12-03）
 const DEF_FLOOR_ALPHA = 0.3;
@@ -98,11 +113,28 @@ side2.innerHTML = '<div class="still"><span>素材待ち</span></div>';
 document.body.prepend(side2);
 // 反対側の余白の素材（ちびキャラ・スチル）。置き場所 public/assets/pwfx/<キャラのkey>.png。素材が届いたらキーを足す（ないキャラは枠と「素材待ち」）
 const PW_STILL: Record<string, string> = {};
+// 対戦中の設定（set1）: 余白の左上の歯車で開く。中身は選択画面の実況・立ち絵のボタンと同じ（端末に保存する値も同じ）。表示は自キャラの立ち絵を出している間だけ（sideFit）
+const gear = document.createElement('button');
+gear.id = 'gear'; gear.setAttribute('aria-label', '設定');
+gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.6.5v3.4l-2.6.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.6h-3.4l-.5-2.6-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.6-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg>';
+const optp = document.createElement('div');
+optp.id = 'optp';
+optp.innerHTML = '<div class="box"><div class="hd">設定</div><button id="cmbtn2" class="opt"></button><button id="sidebtn2" class="opt"></button><button class="close">閉じる</button></div>';
+document.body.append(gear, optp);
 { const st = document.createElement('style'); st.textContent = ufCss(`body{background:${SIDE_BG}}#side{position:fixed;overflow:hidden;pointer-events:none;display:none}#side img{position:absolute;z-index:1}#side img.crate{z-index:0;display:none}
 #side2{position:fixed;pointer-events:none;display:none;align-items:center;justify-content:center}
 #side2.on{display:flex}
 #side2 .still{width:80%;height:60%;max-width:240px;box-sizing:border-box;border:2px dashed #fff6;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff8;font:bold 13px sans-serif;background:center bottom/contain no-repeat}
-#side2 .still.img{border:0}#side2 .still.img span{display:none}`, (q) => q.includes('#side2')); document.head.append(st); }
+#side2 .still.img{border:0}#side2 .still.img span{display:none}
+#gear{position:fixed;z-index:20;display:none;width:44px;height:44px;padding:9px;box-sizing:border-box;border-radius:50%;border:1px solid #fffa;background:#ffffff26;color:#fff;cursor:pointer}
+#gear.on{display:block}#gear.in{width:36px;height:36px;padding:7px}#gear svg{display:block;width:100%;height:100%}
+#optp{position:fixed;inset:0;z-index:21;display:none;align-items:center;justify-content:center;background:#0008}
+#optp.on{display:flex}
+#optp .box{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:200px;padding:14px 18px;border-radius:12px;background:#1a1a22ee;border:1px solid #fff6;color:#fff;font:bold 16px sans-serif}
+#optp .hd{text-align:center}
+#optp .opt,#optp .close{cursor:pointer;font:bold 15px sans-serif;padding:6px 16px;min-height:44px;border-radius:999px;border:1px solid #fffa;background:#ffffff26;color:#fff}
+#optp .opt.off{color:#fff8}#optp #cmbtn2::before{content:'♪ '}#optp #sidebtn2::before{content:'⇄ '}
+#optp .close{border-color:#fff6;background:none}`, (q) => q.includes('#side2')); document.head.append(st); }
 let sideLeft = false; // 立ち絵を左の余白に出す（端末に保存）
 // 立ち絵ごとの、絵の描かれている左右の範囲（画像の幅に対する割合）。読み込んだ時に1回だけ測る（画像は加工しない）
 const OPAQUE = new Map<string, [number, number]>();
@@ -272,11 +304,18 @@ html.touch #fx .skill span:last-child{display:none}
 #fx .me .wt{display:none;position:absolute;left:0;right:0;bottom:100%;margin-bottom:calc(var(--z) * 2px);text-align:center;font:900 calc(var(--z) * 9px) sans-serif;color:#ff3030;letter-spacing:.1em;text-shadow:0 0 3px #000}
 #fx .me.wanted .wt{display:block}
 #fx .me .hp{font:900 calc(var(--z) * 20px)/1 sans-serif;text-shadow:0 1px 2px #000}
+#fx .me .hp small{font-size:45%;margin-left:calc(var(--z) * 1px);opacity:.85}
+#fx .me .hb{position:relative;margin-top:calc(var(--z) * 2px);height:calc(var(--z) * 5px);background:#111;outline:1px solid #fff8;overflow:hidden} /* 残りHPのバー: i＝今のHP（緑。上に重ねた赤 s の不透明度で赤へ寄せる: 色を書き換えない）、u＝減った分（暗い色で残り、少し待ってから縮む） */
+#fx .me .hb i,#fx .me .hb u{position:absolute;left:0;top:0;bottom:0;right:0;transform:scaleX(0);transform-origin:0 50%}
+#fx .me .hb u{background:#7a1818}
+#fx .me .hb i{background:#2fd04a}
+#fx .me .hb s{position:absolute;inset:0;background:#e8302a;opacity:0}
 #fx .me .bd{position:relative;margin-top:calc(var(--z) * 3px);height:calc(var(--z) * 6px);background:#2a1a3a;outline:1px solid #b070ff}
 #fx .me .bd i{position:absolute;left:0;top:0;bottom:0;right:0;background:linear-gradient(90deg,#7a3cff,#c060ff);transform:scaleX(0);transform-origin:0 50%} /* 長さは transform（scaleX）で変える（dom1） */
 #fx .me .bd span{position:absolute;left:calc(var(--z) * 2px);top:50%;transform:translateY(-50%);font:bold calc(var(--z) * 5px) sans-serif;text-shadow:0 0 2px #000}
 #fx .me .nm{margin-top:calc(var(--z) * 3px);font:bold calc(var(--z) * 7px) sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #fx .mm{position:absolute;right:calc(var(--z) * 4px);top:calc(var(--z) * ${MM_TOP}px);width:calc(var(--z) * ${MAP.width * MINI}px);height:calc(var(--z) * ${MAP.height * MINI}px);pointer-events:auto;touch-action:none}
+#fx .mm.big{right:calc(var(--z) * ${MM_BX}px);top:calc(var(--z) * ${MM_BY}px);width:calc(var(--z) * ${MM_BIG * MM_W}px);height:calc(var(--z) * ${MM_BIG * MM_H}px)}
 #fx .killer{position:absolute;left:${50 + C.KO_CUTIN_GAP / 2}%;transform:translateX(-50%);bottom:22%;height:62%;display:none}
 #fx .killer img{height:100%}
 #fx .kohow,#fx .cut .how{position:absolute;right:0;top:4%;white-space:nowrap;color:#fff;font:900 calc(var(--z) * 14px) sans-serif;-webkit-text-stroke:calc(var(--z) * .5px) #000;text-shadow:0 0 4px #000,0 0 4px #000}
@@ -367,6 +406,7 @@ html.touch #fx .skill b{font-size:max(13px,calc(var(--z) * 11px))}
 #fx .fever{position:absolute;right:1.2%;top:18%;display:none;font:900 calc(var(--z) * 12px) sans-serif;color:#ffd700;-webkit-text-stroke:calc(var(--z) * .5px) #000;text-shadow:0 0 calc(var(--z) * 4px) #f60;white-space:nowrap;animation:pop .3s ease-out}
 #fx .lbl.introlbl{font:900 calc(var(--z) * 12px) sans-serif;color:#ffe066;-webkit-text-stroke:calc(var(--z) * .6px) #000}
 #fx .lbl.wanted{color:#ff4040;font-size:calc(var(--z) * 7px)}
+#fx .roster .mem .skl{position:absolute;right:0;top:0;font:bold calc(var(--z) * 6px) sans-serif;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000;line-height:1}
 #fx .lbl.pick{color:#ffe066;font-size:calc(var(--z) * 6px)}
 @keyframes fadein{0%{opacity:0}100%{opacity:1}}
 @keyframes slidein{0%{transform:translateX(-40%);opacity:0}100%{transform:none;opacity:1}}
@@ -406,7 +446,7 @@ kohow.className = 'kohow';
 fx.appendChild(kohow);
 // HUD（DOM。文字をドットと一緒に縮小しない）
 const hudEl = document.createElement('div');
-hudEl.innerHTML = '<div class="bar b0"><i></i></div><div class="timer"></div><div class="bar b1"><i></i></div><div class="tk"><div class="side s0"></div><div class="side s1"></div></div><div class="mfxl"></div><div class="fever"></div><div class="roster r0"></div><div class="roster r1"></div><div class="buffs"></div><div class="kills"></div><div id="info"></div><div class="notes"></div><div class="skill"><s></s><i><u class="a"><em></em></u><u class="b"><em></em></u></i><span class="sn"></span><b></b><small></small><em class="seal">封印</em><span>R</span></div><div class="banner"></div><div class="intro"></div><button class="back"></button><button class="rsbtn">リザルト</button><button class="totitle">タイトルへ</button><button class="tb rc">帰還</button><button class="tb aimb"></button><div class="mm"></div><div class="me"><div class="wt">WANTED</div><div class="hp"><b></b></div><div class="bd"><i></i><span></span></div><div class="nm"></div></div><div class="spec"><button data-v="all">全体</button><button data-v="focus">実況</button><button data-v="0">' + TEAM_NAME[0] + '</button><button data-v="1">' + TEAM_NAME[1] + '</button></div><div class="aband"></div>';
+hudEl.innerHTML = '<div class="bar b0"><i></i></div><div class="timer"></div><div class="bar b1"><i></i></div><div class="tk"><div class="side s0"></div><div class="side s1"></div></div><div class="mfxl"></div><div class="fever"></div><div class="roster r0"></div><div class="roster r1"></div><div class="buffs"></div><div class="kills"></div><div id="info"></div><div class="notes"></div><div class="skill"><s></s><i><u class="a"><em></em></u><u class="b"><em></em></u></i><span class="sn"></span><b></b><small></small><em class="seal">封印</em><span>R</span></div><div class="banner"></div><div class="intro"></div><button class="back"></button><button class="rsbtn">リザルト</button><button class="totitle">タイトルへ</button><button class="tb rc">帰還</button><button class="tb aimb"></button><div class="mm"></div><div class="me"><div class="wt">WANTED</div><div class="hp"><b></b><small></small></div><div class="hb"><u></u><i><s></s></i></div><div class="bd"><i></i><span></span></div><div class="nm"></div></div><div class="spec"><button data-v="all">全体</button><button data-v="focus">実況</button><button data-v="0">' + TEAM_NAME[0] + '</button><button data-v="1">' + TEAM_NAME[1] + '</button></div><div class="aband"></div>';
 fx.appendChild(hudEl);
 // HUD の配置の調整（hudedit1。client/hud_layout.ts。値が無ければ何も足さない）。開発版で ?hudedit=1 の時だけエディタを読み込む（本番ビルドには入らない）
 { const st = document.createElement('style'); st.textContent = hudLayoutCss(HUD_LAYOUT); document.head.append(st); }
@@ -510,6 +550,8 @@ export class GameScene extends Phaser.Scene {
   mmCam: { x: number; y: number } | null = null; // ミニマップを押している間のカメラの位置（ワールド座標）
   mouseAt: { x: number; y: number } | null = null; // マウスの位置（画面の clientX/Y）
   aimFrom: { mouse: { x: number; y: number } | null; touch: { id: number; x: number; y: number; nx: number; ny: number } | null } | null = null; // 技の矢印を出した時のマウスの位置・技ボタンに触れた指（nx,ny: 今の位置）
+  mmBig = false; // コアブレイク: ミニマップを拡大している（押すと拡大。コアを押すと復活する場所に選ぶ。ほかの所を押している間は視点を動かす。外を押すと閉じる）
+  hpBar = { r: 1, lag: 1, hold: 0, shake: 0, at: 0 }; // 左上の残りHPのバー: 直前の割合・暗い色の残り・縮み始める時刻・揺れの終わり・直前の描画の時刻
   mmHeld = false; // 直前のフレームでミニマップの視点だった（離したら即座に自キャラへ戻す）
   koedBy: { kc: string | null; how: string } | null = null; // 自分を倒した相手と手段
   badSt = { s: null as string | null, at: 0 }; // 自分の欄の悪行の数字に最後に書いた文字と時刻（fb1130 N16）
@@ -517,6 +559,7 @@ export class GameScene extends Phaser.Scene {
   finKey = ''; // 決着演出の表示中の段（変わったときだけ作り直す）
   centerBar: (() => void) | null = null; // 選択バーを真ん中の組へ（最初に表示した時だけ）
   hits: { x: number; y: number; ratio: number; big: boolean; t0: number; seed: number }[] = []; // 被ダメージの着弾エフェクト（中・大）
+  shatters: { x: number; y: number; team: number; t0: number }[] = []; // コアが壊れて侵食ごと砕ける動き（仮の絵: 組の色の四角いかけら）
   labels = new Map<string, HTMLElement>();
   slotHtml = ['', ''];
   mfx: (ModernFx | null)[] = [null, null]; mfxKey = ''; mfxIdleAt = [0, 0]; mfxView = ['', '']; mfxSnap: any = null; mfxMyTeam = -1; mfxKeyNow = ''; mfxTm: any[] = [null, null]; mfxMine = -1; // モダンのスロット（陣営ごと。演出は自陣だけ画面に出す）
@@ -593,7 +636,7 @@ export class GameScene extends Phaser.Scene {
     this.chips = chipKeys.every((k) => this.textures.exists(`chip_${k}`)) ? (Object.fromEntries(chipKeys.map((k) => [k, this.textures.get(`chip_${k}`).getSourceImage()])) as Pics) : null;
     if (!this.chips) { const e = document.createElement('div'); e.textContent = 'マップチップの素材がない（public/assets/mapchip.bin。npm run mapchip）。単色で表示中'; e.style.cssText = 'position:absolute;left:4px;top:4px;color:#f88;font:12px sans-serif;background:#000a;padding:2px 6px;pointer-events:none'; fx.appendChild(e); }
     this.mapTex = this.textures.createCanvas('map', MAP.width * T, MAP.height * T)!;
-    paintMap(this.mapTex.context, this.chips, tiles); this.mapTex.refresh();
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh();
     this.add.image(0, 0, 'map').setOrigin(0).setDepth(0);
     this.makeCrackTexture();
     this.crackBl = this.add.blitter(0, 0, CRACK_TEX).setDepth(0.6);
@@ -634,7 +677,7 @@ export class GameScene extends Phaser.Scene {
     // 離した判定は右ボタンが押されていないこと（Mac の Ctrl+クリックは Phaser が右ボタン扱いで down を出し、up は button 0 で来る）
     for (const t of ['pointerup', 'pointerupoutside']) this.input.on(t, (p: Phaser.Input.Pointer) => { if (!p.rightButtonDown()) this.skillUp('rc'); });
     // up を取りこぼしても詰まらないよう、ボタンを離した状態の pointermove でも離した扱い（左右同時押しの片方の解放は pointermove で来る）
-    window.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const part = this.sidePart(e.clientX, e.clientY); if (part !== null) { this.react(part); if (this.sideChar) charVoice.say(this.sideChar, 'tap', true); } }); // 余白の立ち絵のタップ・クリック（部位ごとの反応。react1。声は tap.json。voiceplay1）
+    window.addEventListener('pointerdown', (e) => { if (e.button !== 0 || (e.target as Element).closest?.('#gear, #optp')) return; const part = this.sidePart(e.clientX, e.clientY); if (part !== null) { this.react(part); if (this.sideChar) charVoice.say(this.sideChar, 'tap', true); } }); // 余白の立ち絵のタップ・クリック（部位ごとの反応。react1。声は tap.json。voiceplay1）
     window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; this.mouseAt = { x: e.clientX, y: e.clientY }; if (!(e.buttons & 1)) this.skillUp('btn'); if (!e.buttons) this.skillUp('rc'); }); // mousemove は技ボタンの pointerdown の preventDefault で止まるので pointermove
     // フォーカスを失ったら技の矢印を捨てる（発動しない）。R の keyup が来ず詰まるのを防ぐ（Phaser は blur でキーを戻すが up は出さない）
     addEventListener('blur', () => (this.ctl.aim = null));
@@ -653,8 +696,9 @@ export class GameScene extends Phaser.Scene {
       + '<div class="selbar"><div class="cards"></div></div><button id="okbtn" class="big">OK?</button><button id="backsel" class="big">↩️</button><div class="grace"></div><button id="totitle" class="big">タイトルへ</button>';
     fx.appendChild(lobby);
     // 実況（キャラ選択画面だけ）: 押すたびに No.7 → 琴詠ニア → なし → No.7。なし＝音声と字幕をまとめて切る。端末に保存（cmOff・cmVoice。観戦でも同じ）
-    const cmBtn = document.getElementById('cmbtn')!, cmShow = () => { cmBtn.textContent = `実況 ${commentary.on ? VOICES[commentary.voice].name : 'なし'}`; cmBtn.classList.toggle('off', !commentary.on); };
-    cmBtn.onclick = () => {
+    // 対戦中の歯車の設定画面（set1）にも同じボタンを置く。どちらで押しても両方の表示をそろえる
+    const cmBtns = [document.getElementById('cmbtn')!, document.getElementById('cmbtn2')!], cmShow = () => { for (const b of cmBtns) { b.textContent = `実況 ${commentary.on ? VOICES[commentary.voice].name : 'なし'}`; b.classList.toggle('off', !commentary.on); } };
+    for (const b of cmBtns) b.onclick = () => {
       if (!commentary.on) { commentary.setVoice('no7'); commentary.setOn(true); }
       else if (commentary.voice === 'no7') commentary.setVoice('nia');
       else commentary.setOn(false);
@@ -662,9 +706,11 @@ export class GameScene extends Phaser.Scene {
     };
     cmShow();
     // 立ち絵（対戦中の余白）を出す側の切り替え。端末に保存
-    const sdBtn = document.getElementById('sidebtn')!, sdShow = () => { sdBtn.textContent = sideLeft ? '立ち絵 左' : '立ち絵 右'; };
-    sdBtn.onclick = () => { sideLeft = !sideLeft; try { localStorage.setItem('sideLeft', sideLeft ? '1' : '0'); } catch {} sdShow(); this.fxFit = FX_FIT_FRAMES; };
+    const sdBtns = [document.getElementById('sidebtn')!, document.getElementById('sidebtn2')!], sdShow = () => { for (const b of sdBtns) b.textContent = sideLeft ? '立ち絵 左' : '立ち絵 右'; };
+    for (const b of sdBtns) b.onclick = () => { sideLeft = !sideLeft; try { localStorage.setItem('sideLeft', sideLeft ? '1' : '0'); } catch {} sdShow(); this.fxFit = FX_FIT_FRAMES; };
     sdShow();
+    gear.onclick = () => { optp.classList.add('on'); gear.blur(); };
+    optp.onclick = (e) => { if (e.target === optp || (e.target as Element).closest('.close')) { optp.classList.remove('on'); (document.activeElement as HTMLElement)?.blur?.(); } }; // 枠の外か「閉じる」で閉じる（キーの入力がボタンに残らないようにフォーカスを外す）
     // 選択バーは全員分を BAR_COPIES 回並べて左右をつなぐ（複製したカードも同じキャラ。data-k で扱う）
     lobby.querySelector('.cards')!.innerHTML = Array.from({ length: BAR_COPIES }, () => PICKABLE.map((k) => `<div class="card" data-k="${k}"><img src="${TACHIE(k, 'select')}"><div>${CHARS[k].name}</div></div>`).join('')).join('');
     // 選択バーのスクロール: 指・マウスで左右にドラッグ、ホイール（縦・横どちらも横送り）。ドラッグした時はカードを押した扱いにしない
@@ -785,15 +831,56 @@ export class GameScene extends Phaser.Scene {
     gl.bindTexture(gl.TEXTURE_2D, cur);
   }
 
+  // 廃墟のくすんだ背景（試作。コアブレイクの部屋だけ）: マップチップの色を抜いて暗くした写しで床・壁・家具を描く。キャラ・コア・エフェクトは元の色のまま
+  mapDull = false;
+  chipsDull: Pics | null = null;
+  mapChips() {
+    if (!this.mapDull || !this.chips) return this.chips;
+    return (this.chipsDull ??= Object.fromEntries(Object.entries(this.chips).map(([k, img]: [string, any]) => {
+      const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+      const g = cv.getContext('2d')!; g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, cv.width, cv.height), a = d.data, D = C.MAP_DULL;
+      for (let i = 0; i < a.length; i += 4) { const y = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2]; for (let c = 0; c < 3; c++) a[i + c] = (y + (a[i + c] - y) * D.sat) * D.light * D.tint[c]; }
+      g.putImageData(d, 0, 0);
+      return [k, cv];
+    })) as Pics);
+  }
+  setMapDull(on: boolean) {
+    if (on === this.mapDull) return;
+    this.mapDull = on;
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.eroCores = [];
+    this.homesKey = ''; this.defKey = ''; // 陣地の床の色も塗り直す
+  }
+  // 陣地の床の組の色。廃墟の背景（コアブレイク）では同じくすみをかける
+  homeTint(t: number) {
+    const c = HOME_TINT[t];
+    if (!this.mapDull) return c;
+    const D = C.MAP_DULL, v = [(c >> 16) & 255, (c >> 8) & 255, c & 255], y = 0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2];
+    return v.map((x, i) => Math.max(0, Math.min(255, Math.round((y + (x - y) * D.sat) * D.light * D.tint[i])))).reduce((a, x) => (a << 8) | x, 0);
+  }
+  // コアの部屋の侵食: 残っているコアの分をマップの絵に描く。コアが無くなったら、その範囲を元の部屋へ描き戻す（その範囲だけ GPU へ送る）
+  eroCores: EroCore[] = [];
+  syncErosion(cores: EroCore[]) {
+    const key = (c: EroCore) => `${c.team}:${c.base}`, was = this.eroCores, gone = was.filter((w) => !cores.some((c) => key(c) === key(w))), added = cores.filter((c) => !was.some((w) => key(c) === key(w)));
+    if (!gone.length && !added.length) return;
+    const g = this.mapTex.context, keep = was.filter((w) => !gone.includes(w)), rects: number[][] = [];
+    for (const c of gone) this.shatters.push({ x: c.x, y: c.y, team: c.team, t0: this.time.now }); // 侵食は描き戻して消し、砕けるかけらを重ねる
+    for (const c of gone) { const r = erosionRect(c); paintMap(g, this.mapChips(), tiles, r[0] / T, r[1] / T, r[2] / T - 1, r[3] / T - 1); paintErosion(g, keep, r); rects.push(r); }
+    for (const c of added) { paintErosion(g, [c]); rects.push(erosionRect(c)); }
+    this.eroCores = [...keep, ...added.map((c) => ({ x: c.x, y: c.y, team: c.team, base: c.base }))];
+    this.mapSub(rects);
+  }
   // 連戦: 待機画面に戻ったら、壊れた壁・自宅の色・キルログなどを最初の状態に戻す
   resetMatch() {
     MAP.tiles.forEach((row, y) => (tiles[y] = row));
     wallVer++;
-    paintMap(this.mapTex.context, this.chips, tiles); this.mapTex.refresh(); this.homeG.clear();
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.homeG.clear(); this.eroCores = [];
     this.crackBl.clear(); this.cracks.clear();
     this.paintMini();
     Object.assign(this, { walls: C.WALLS, seeWalls: C.SEE_WALLS, brokenN: 0, homesKey: '', defKey: '', lastSeenBoss: null, timed: null, prevTimeLeft: Infinity, backSent: false });
     $('.kills').innerHTML = '';
+    for (const [, e] of this.units) { e.s.destroy(); e.aura?.destroy(); } this.units.clear(); // 大将・コアは大きさが違うので作り直す
+    for (const [, f] of this.coreFxs) f.destroy(); this.coreFxs.clear(); this.boxAt.clear();
   }
 
   // 防衛の範囲の床（guard2）: 自陣の大将の今の部屋（homes）＋大将から DEFENSE.r の円。自陣営のプレイヤーだけ（観戦・相手には出さない）
@@ -803,7 +890,7 @@ export class GameScene extends Phaser.Scene {
     if (key === this.defKey) return;
     this.defKey = key;
     if (!b || !h) { this.defImg.setVisible(false); return; }
-    const R = C.DEFENSE.r, col = HOME_TINT[b.team];
+    const R = C.DEFENSE.r, col = this.homeTint(b.team);
     const x0 = Math.floor(Math.min(h.x, b.x - R)), y0 = Math.floor(Math.min(h.y, b.y - R)), x1 = Math.ceil(Math.max(h.x + h.w, b.x + R)), y1 = Math.ceil(Math.max(h.y + h.h, b.y + R));
     const g = this.make.graphics({}, false);
     g.fillStyle(col, 1).fillRect(h.x - x0, h.y - y0, h.w, h.h).fillCircle(b.x - x0, b.y - y0, R);
@@ -816,7 +903,7 @@ export class GameScene extends Phaser.Scene {
   applyHomes(names: string[]) {
     this.homes = roomLayout(names).homes;
     this.homeG.clear();
-    this.homes.forEach((hs, t) => hs.forEach((h) => this.homeG.fillStyle(HOME_TINT[t], HOME_TINT_ALPHA).fillRect(h.x, h.y, h.w, h.h)));
+    this.homes.forEach((hs, t) => hs.forEach((h) => this.homeG.fillStyle(this.homeTint(t), HOME_TINT_ALPHA).fillRect(h.x, h.y, h.w, h.h)));
     for (const r of MAP.rooms) {
       if (!r.team || !names.includes(r.id.replace(/_[LR]$/, ''))) continue;
       const v = r.team === 'kiritan' ? 3 : 4;
@@ -886,7 +973,17 @@ export class GameScene extends Phaser.Scene {
     let held: number | null = null;
     const at = (e: PointerEvent) => { const b = mm.getBoundingClientRect(); this.mmCam = { x: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * C.MAP_W, y: Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)) * C.MAP_H }; };
     mm.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('pointerdown', (e) => { if (this.mmBig && !mm.contains(e.target as Node)) this.mmBig = false; }, true);
     mm.addEventListener('pointerdown', (e) => {
+      if (this.snap?.mode === 'core') {
+        if (held !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        e.preventDefault();
+        if (!this.mmBig) { this.mmBig = true; return; }
+        const b = mm.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * C.MAP_W, y = ((e.clientY - b.top) / b.height) * C.MAP_H, sn = this.snap, my = sn.players.find((p: any) => p.id === sn.me)?.team;
+        const c = sn.bosses.find((o: any) => o.team === my && Math.hypot(o.x - x, o.y - 30 - y) <= (14 * T) / (MINI * MM_BIG));
+        if (c) { sendC2S(this.room, 'spawn', { i: c.base }); return; }
+        held = e.pointerId; mm.setPointerCapture(e.pointerId); at(e); return;
+      }
       if (held !== null || (e.pointerType === 'mouse' && e.button !== 2)) return; // PCは右クリックだけ
       e.preventDefault(); held = e.pointerId; mm.setPointerCapture(e.pointerId); at(e);
     });
@@ -1065,7 +1162,7 @@ export class GameScene extends Phaser.Scene {
     const find = (e: TouchEvent) => [...e.changedTouches].find((t) => t.identifier === this.stickId);
     document.addEventListener('touchstart', (e) => {
       if (this.stickId !== null) return;
-      const t = [...e.changedTouches].find((t) => !(t.target as HTMLElement).closest?.('button, #fx .skill, #fx .mm, #fx .prw, #lobby') && this.sidePart(t.clientX, t.clientY) === null); // ボタン・ミニマップ・練習の引き出し・キャラ選択・余白の立ち絵（タップで反応）の上は除く
+      const t = [...e.changedTouches].find((t) => !(t.target as HTMLElement).closest?.('button, #fx .skill, #fx .mm, #fx .prw, #lobby, #optp') && this.sidePart(t.clientX, t.clientY) === null); // ボタン・ミニマップ・練習の引き出し・キャラ選択・余白の立ち絵（タップで反応）の上は除く
       if (!t) return;
       this.stickId = t.identifier; this.stickAt = { x: t.clientX, y: t.clientY }; draw(0, 0);
     });
@@ -1173,6 +1270,7 @@ export class GameScene extends Phaser.Scene {
       this.sideChar = k;
       document.body.style.background = (k && CHARS[k]?.bg) || SIDE_BG;
       side.style.display = k ? 'block' : 'none';
+      gear.classList.toggle('on', !!k); if (!k) optp.classList.remove('on'); // 歯車は対戦中だけ（set1）。k が変わった時だけ書く
       clearTimeout(this.reactTimer); this.reactTimer = 0;
       if (k) {
         const im = side.querySelector('img')!; im.onload = () => { if (im.src === this.sideSel) { measureOpaque(im); this.sideFit(); } }; im.src = TACHIE(k, 'select'); this.sideSel = im.src;
@@ -1330,7 +1428,7 @@ export class GameScene extends Phaser.Scene {
     const gr = lobby.querySelector<HTMLElement>('.grace')!, gt = lobbyText(this.tickSt.lobby, s.lobbyLeft, (performance.now() - this.snapAt) / 1000); // 一度下がったら延びた時以外は上げない（tick1）
     gr.style.display = gt ? 'block' : 'none';
     if (gr.textContent !== gt) gr.textContent = gt;
-    const key = JSON.stringify([s.roster, s.me, s.drill]);
+    const key = JSON.stringify([s.roster, s.me, s.drill, s.mode]);
     if (key === this.lobbyKey) return;
     this.lobbyKey = key;
     const me = s.roster.find((r: any) => r.id === s.me), myTeam = me?.team ?? 0;
@@ -1452,6 +1550,34 @@ export class GameScene extends Phaser.Scene {
     return x >= x0 - M && x <= x0 + w + M && y >= y0 - M && y <= y0 + h + M;
   }
 
+  // コアブレイクのコア（水晶。core_crystal.ts の灰色の絵に組の色を乗せる）。絵（テクスチャ）は最初の1回だけ、組ごとに1枚作る。ユニットの描画（draw）にキャラ 'core0'・'core1' として渡すので、キーは `core${組}_idle`
+  // 1枚にコア（左上＝既定のコマ）・光（glow）を並べる: 画像の種類を増やさない（種類が多く映ると描画命令が増える。render_policy の core1）
+  coreTex() {
+    if (this.textures.exists('core0_idle')) return;
+    const W = CRYSTAL.w, H = CRYSTAL.h, n = SHADOW.length, gx = W * n + 2;
+    TEAM_COLOR.forEach((col, team) => {
+      const t = this.textures.createCanvas(`core${team}_idle`, gx + 96, 96)!, c = t.context, rgb = [(col >> 16) & 255, (col >> 8) & 255, col & 255], css = (a: number) => `rgba(${rgb.join(',')},${a})`;
+      c.fillStyle = `rgb(${rgb.join(',')})`; for (let m = 0; m < n; m++) { c.beginPath(); c.ellipse(m * W + W / 2, H / 2, W / 2 - 2, H / 2 - 2, 0, 0, Math.PI * 2); c.fill(); } // コアの絵（仮。本人の素材待ちのプレースホルダー）: 組の色の楕円だけ。光（glow）のコマは空
+      t.refresh();
+      t.add('core', 0, 0, 0, W, H); t.firstFrame = 'core'; t.add('glow', 0, gx, 0, 96, 96); // 既定のコマ（キーだけで使う時）＝コア
+      for (let m = 0; m < n; m++) t.add(`s${m}`, 0, m * W, 0, W, H); // 影入りのコア（コアごとに1つ）
+      this.anims.create({ key: `core${team}_blink`, frames: [{ key: `core${team}_idle`, frame: 'core' }], frameRate: 1 }); // draw の瞬きの呼び出しに合わせる（絵は変わらない）
+    });
+  }
+  // コアの後ろの光: 置いた物を使い回す（毎フレーム描き直さない。render_policy 3）。b が null（見えない・画面外・倒れた）の間は隠す
+  coreFxs = new Map<string, Phaser.GameObjects.Image>();
+  boxAt = new Map<number, number>(); // 物資の箱が出た時刻（降ってくる動き用）
+  coreFx(key: string, b: { x: number; y: number; team: number } | null) {
+    let f = this.coreFxs.get(key);
+    if (!f) {
+      if (!b) return;
+      f = this.add.image(b.x, b.y - CRYSTAL.h * (C.CORE.scale / 2) * 0.5, `core${b.team}_idle`, 'glow').setScale(C.CORE.scale * 0.6).setDepth(10 + b.y / 10000 - 0.002);
+      this.tweens.add({ targets: f, alpha: { from: 0.5, to: 1 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.coreFxs.set(key, f);
+    }
+    if (f.visible !== !!b) f.setVisible(!!b);
+  }
+
   drawMaterial(g: Phaser.GameObjects.Graphics, x: number, y: number, s = 10, hi = false, big = false) {
     if (hi || big) { const k = 0.5 + 0.5 * Math.sin(performance.now() / 150); g.fillStyle(0xffffff, 0.2 + 0.3 * k).fillCircle(x, y, (big ? 15 : 12) + 4 * k); s = big ? 16 : 14; }
     const [fill, line] = big ? [0x7fe8ff, 0x1d5f8a] : hi ? [0xff7ad9, 0x8a1d6d] : [0xffd700, 0x8a6d00];
@@ -1463,7 +1589,7 @@ export class GameScene extends Phaser.Scene {
     const c = ITEM_COLOR[it.kind], x = it.x, y = it.y;
     g.fillStyle(0x222233, 0.9).fillCircle(x, y, 9).lineStyle(1.5, 0xffffff).strokeCircle(x, y, 9);
     if (it.kind === 'heal') g.fillStyle(c).fillRect(x - 1.5, y - 5, 3, 10).fillRect(x - 5, y - 1.5, 10, 3); // 十字
-    else if (it.kind === 'box_ult') g.fillStyle(c).fillPoints([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => new Phaser.Math.Vector2(x + Math.cos(-Math.PI / 2 + (i * Math.PI) / 5) * (i % 2 ? 2.5 : 6.5), y + Math.sin(-Math.PI / 2 + (i * Math.PI) / 5) * (i % 2 ? 2.5 : 6.5))), true); // 星
+    else if (it.kind === 'box_ult' || it.kind === 'box_all') g.fillStyle(c).fillPoints([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((i) => new Phaser.Math.Vector2(x + Math.cos(-Math.PI / 2 + (i * Math.PI) / 5) * (i % 2 ? 2.5 : 6.5), y + Math.sin(-Math.PI / 2 + (i * Math.PI) / 5) * (i % 2 ? 2.5 : 6.5))), true); // 星
     else g.fillStyle(c).fillCircle(x, y - 3, 2.5).fillRect(x - 3.5, y, 7, 5); // 人の形
   }
 
@@ -1478,6 +1604,10 @@ export class GameScene extends Phaser.Scene {
       r.setProperty('--z', String(this.game.scale.zoom));
       { const F = C.HUD_SCALE * 0.85 * this.game.scale.zoom * (devicePixelRatio || 1); r.setProperty('--rp', `${Math.ceil(13 * F) / F}px`); } // リールの帯のコマの間隔: 拡大（.tk の HUD_SCALE × .mh の 0.85×--z）後に実画素の整数になる値（13px の端数でドット絵の拾い方が変わらないように。reel1）
       boxes.canvas = b; this.sideFit(b);
+      { // 歯車（set1）: 左の余白の左右の真ん中・上寄せ（スマホの角の丸み・切り欠きを避ける）。余白が足りない時（窓がゲーム画面と同じ比率）は画面の中、左の組のバーと時間の間
+        const room = b.left >= 52, g = gear.style; setCls(gear, 'in', !room);
+        g.left = `${room ? Math.max(4, (b.left - 44) / 2) : b.left + b.width * 0.335}px`; g.top = `${b.top + (room ? 8 : b.height * 0.012)}px`;
+      }
       this.lobbyTachieFit(); // 選択画面の立ち絵も枠の大きさに合わせ直す
     }
     const s = this.snap;
@@ -1510,7 +1640,9 @@ export class GameScene extends Phaser.Scene {
   }
 
   // update の段（refac3）: 壁の反映: 大将の候補部屋、壁破壊（タイル・ミニマップ・移動予測の壁）
+  mode = 'boss'; // 部屋のモード（handoff_core1）。変わったら壁（コアブレイクの出入口）・自宅の色を最初から描き直す
   upWalls(s: any) {
+    if ((s.mode ?? 'boss') !== this.mode) { this.mode = s.mode ?? 'boss'; this.resetMatch(); this.lobbyKey = ''; }
     if (s.bossRooms && s.bossRooms.join() !== this.homesKey) { this.homesKey = s.bossRooms.join(); this.applyHomes(s.bossRooms); }
     // 壁破壊の反映（タイル・ミニマップ・移動予測の壁）
     if (s.broken.length > this.brokenN) {
@@ -1520,8 +1652,9 @@ export class GameScene extends Phaser.Scene {
         if (cb) { cb.destroy(); this.cracks.delete(ck); } // 割れ目を消す
         tiles[y] = tiles[y].slice(0, x) + '.' + tiles[y].slice(x + 1);
         wallVer++;
-        paintMap(this.mapTex.context, this.chips, tiles, x - 2, y - 2, x + 2, y + 2); // そのマスと周りのオートタイル・壁の正面
+        paintMap(this.mapTex.context, this.mapChips(), tiles, x - 2, y - 2, x + 2, y + 2); // そのマスと周りのオートタイル・壁の正面
         rects.push([(x - 2) * T, (y - 2) * T, (x + 3) * T, (y + 3) * T]);
+        paintErosion(this.mapTex.context, this.eroCores, rects[rects.length - 1]); // 描き直した所に侵食を重ね直す
         this.miniTex.context.fillStyle = '#8a8478';
         this.miniTex.context.fillRect(x * MINI, y * MINI, MINI + 0.2, MINI + 0.2);
       }
@@ -1659,8 +1792,14 @@ export class GameScene extends Phaser.Scene {
         if (ko >= K.shake) continue;
         if (ko >= 0) bx = K.amp * F.bossScale * (1 - ko / K.shake) * Math.sin(ko * K.hz * Math.PI * 2);
       }
-      const q = this.interp.at('boss' + b.team, now) ?? b;
-      draw('boss' + b.team, BOSS_CHAR[b.team], b.team, q.x + bx, q.y, b.team === 0 ? 0 : Math.PI, b.hp, C.BOSS_HP, 1, C.DOT_SCALE * 2);
+      const q = this.interp.at('boss' + (b.key ?? b.team), now) ?? b;
+      if (s.mode === 'core') { this.coreTex(); draw('boss' + b.key, `core${b.team}`, b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP / C.CORE.cores.length, 1, C.CORE.scale / 2); const u = this.units.get('boss' + b.key); if (u && u.s.frame.name !== `s${(b.base + b.team) % SHADOW.length}`) u.s.setFrame(`s${(b.base + b.team) % SHADOW.length}`); } // コアブレイク: 球体のコア（上・中・下。net.ts が場の物 core を s.bosses に入れ替えている）
+      else draw('boss' + b.team, BOSS_CHAR[b.team], b.team, q.x + bx, q.y, b.team === 0 ? 0 : Math.PI, b.hp, C.BOSS_HP, 1, C.DOT_SCALE * 2);
+    }
+    // コアブレイク: コアの光と、復活する場所の印
+    if (s.mode === 'core') {
+      { const on = new Set<string>(); for (const b of s.bosses) { on.add(b.key); this.coreFx(b.key, s.phase !== 'ended' && this.inView(b.x, b.y - 60, 120) ? b : null); } for (const [k, f] of this.coreFxs) if (!on.has(k)) { f.destroy(); this.coreFxs.delete(k); } } // 壊れたコアの光は消す
+      { const mt = s.players.find((p: any) => p.id === s.me)?.team; for (const b of s.bosses) if (b.team === mt && b.base === s.spawn) this.label('spawnAt', '復活地点', b.x, b.y + 16, '', labelSeen); }
     }
     // ブイブイ・コバコ（中立）: 進む向きを見て、頭上に荷物の中身のアイコン
     for (const c of s.couriers) {
@@ -1690,7 +1829,7 @@ export class GameScene extends Phaser.Scene {
     setCss($('.mm'), 'display', this.introCam || s.phase === 'waiting' ? 'none' : 'block');
     if (mmOn) camera.stopFollow();
     else if (this.mmHeld && meUnit && !freeCam && !fcam) { camera.centerOn(meUnit.s.x, meUnit.s.y); camera.startFollow(meUnit.s, true, C.CAM_LERP, C.CAM_LERP); }
-    else if (this.mmHeld && freeCam) camera.centerOn(this.me.x, this.me.y);
+    else if (this.mmHeld && freeCam && s.mode !== 'core') camera.centerOn(this.me.x, this.me.y); // コアブレイク: 反省中は離しても動かした先のまま
     this.mmHeld = mmOn;
     if (mmOn) camera.centerOn(this.mmCam!.x, this.mmCam!.y);
     else if (freeCam) {
@@ -1807,6 +1946,17 @@ export class GameScene extends Phaser.Scene {
         fxG.lineStyle(h.big ? 2.5 : 1.5, i % 2 ? 0xffe066 : 0xffffff, 1 - k).lineBetween(h.x + Math.cos(a) * d0, h.y + Math.sin(a) * d0, h.x + Math.cos(a) * d1, h.y + Math.sin(a) * d1);
       }
     }
+    // コアが壊れた時: 侵食の楕円の中から、組の色のかけらが外へ飛び散って消える（仮の絵。位置は番号から決まる）
+    const SH = C.CORE.shatter, ER = C.CORE.erosion.r;
+    this.shatters = this.shatters.filter((h) => time - h.t0 < SH.ms);
+    for (const h of this.shatters) {
+      const k = (time - h.t0) / SH.ms, e = 1 - (1 - k) ** 2;
+      fxG.fillStyle(TEAM_COLOR[h.team], 1 - k);
+      for (let i = 0; i < SH.n; i++) {
+        const a = i * 2.39996, d = ER * Math.sqrt((i + 0.5) / SH.n), x = h.x + Math.cos(a) * (d + SH.fly * e), y = h.y + 6 + Math.sin(a) * (d + SH.fly * e) * 0.75 + 30 * k * k, z = SH.size * (1 - k * 0.6);
+        fxG.fillRect(x - z / 2, y - z / 2, z, z);
+      }
+    }
     // アシストの範囲攻撃・大将の広範囲攻撃の予告: 赤い円が満ちていく
     for (const w of s.warns) {
       const k = Math.max(0, Math.min(1, 1 - (w.left - sinceSnap) / (w.boss ? C.BOSS_BLAST.warn : 1)));
@@ -1854,6 +2004,23 @@ export class GameScene extends Phaser.Scene {
     for (const it of s.items) {
       if (this.inView(it.x, it.y, 11)) this.drawItem(g, it); // 11: 台座の半径＋縁
       this.label(`item${it.id}`, ITEM_LABEL[it.kind], it.x, it.y - 15, '', labelSeen);
+    }
+    // コアブレイクの物資の予告: 落ちる場所に光る円と残り秒
+    if (s.supply) for (const [i, q] of s.supply.spots.entries()) {
+      const k = 0.5 + 0.5 * Math.sin(time / 180);
+      if (this.inView(q.x, q.y, 30)) g.lineStyle(2, 0xffe066, 0.5 + 0.5 * k).strokeCircle(q.x, q.y, 16 + 6 * k).fillStyle(0xffe066, 0.15).fillCircle(q.x, q.y, 16);
+      this.label(`supply${i}`, `物資 あと${Math.max(0, Math.ceil(s.supply.left))}秒`, q.x, q.y - 28, 'pick', labelSeen);
+    }
+    // コアブレイクの物資の箱（中立。殴ると開く）: 出た時に上から降ってくる。箱・影・HP を図形で描く
+    for (const e of s.ents) if (e.kind === 'supplyBox') {
+      if (!this.boxAt.has(e.id)) this.boxAt.set(e.id, time);
+      const k = Math.min(1, (time - this.boxAt.get(e.id)!) / 400), y = e.y - 160 * (1 - k * k);
+      if (this.inView(e.x, e.y, 180)) {
+        g.fillStyle(0x000000, 0.3 * k).fillEllipse(e.x, e.y + 13, 36, 10);
+        g.fillStyle(0x8a5a2b).fillRect(e.x - 16, y - 15, 32, 28).fillStyle(0xffe066).fillRect(e.x - 16, y - 4, 32, 6).lineStyle(2, 0x3d2610).strokeRect(e.x - 16, y - 15, 32, 28);
+        g.fillStyle(0x000000, 0.6).fillRect(e.x - 14, y - 22, 28, 3).fillStyle(0xffe066).fillRect(e.x - 14, y - 22, 28 * Math.max(0, Math.min(1, e.hp / C.CORE.supply.box.hp)), 3);
+      }
+      this.label(`sbox${e.id}`, '物資の箱（攻撃で開く）', e.x, e.y - 34, 'pick', labelSeen);
     }
     for (const kind in ENT_VIEW) if (ENT_VIEW[kind].layer === 'ground') for (const e of s.ents) if (e.kind === kind) ENT_VIEW[kind].draw(g, e, time, teamColor(e.team), thingPos);
 
@@ -1928,18 +2095,27 @@ export class GameScene extends Phaser.Scene {
         const g = $('.skill s'); setCss(g, '--g', `${Math.min(100, pct)}%`); setCls(g, 'over', pct > 100);
       }
     }
-    { const t = `照準<br>${AIM_SHORT[mine?.aim ?? C.AIM_MODES[this.ctl.aimMode]]}`; if ($('.aimb').innerHTML !== t) $('.aimb').innerHTML = t; }
+    { const am = mine?.aim ?? C.AIM_MODES[this.ctl.aimMode], t = `照準<br>${s.mode === 'core' && am === 'boss' ? 'コア' : AIM_SHORT[am]}`; if ($('.aimb').innerHTML !== t) $('.aimb').innerHTML = t; }
     // ミニマップ
     const ui = this.ui.clear();
+    if (s.phase !== 'playing' || s.mode !== 'core') this.mmBig = false;
+    this.setMapDull(s.mode === 'core');
+    this.syncErosion(s.mode === 'core' && s.phase !== 'waiting' ? s.bosses : []);
+    { const B = this.mmBig ? MM_BIG : 1, mx0 = C.VIEW_W - 4 - MM_W; setCls($('.mm'), 'big', this.mmBig); this.miniImg.setScale(B).setPosition(this.mmBig ? MM_BX + MM_BIG * MM_W : C.VIEW_W - 4, this.mmBig ? MM_BY : MM_TOP); ui.setScale(B).setPosition(this.mmBig ? MM_BX - B * mx0 : 0, this.mmBig ? MM_BY - B * MM_TOP : 0); }
     const mx = C.VIEW_W - 4 - MAP.width * MINI, my = MM_TOP, ms = MINI / T;
     for (const p of s.players) if (p.alive && (p.team === myTeam || !views(p).some((v) => v.bare))) ui.fillStyle(p.id === s.me ? 0xffffff : TEAM_COLOR[p.team]).fillRect(mx + (p.id === s.me ? this.me.x : p.x) * ms - 1, my + (p.id === s.me ? this.me.y : p.y) * ms - 1, 3, 3);
     // 大将: 味方は常時、敵は見えている間は塗り、見えていなければ最後に見た位置を枠だけ
     const foeBoss = s.bosses.find((x: any) => x.team !== myTeam);
     if (foeBoss) this.lastSeenBoss = { x: foeBoss.x, y: foeBoss.y };
     for (const bo of s.bosses) ui.fillStyle(TEAM_COLOR[bo.team]).fillRect(mx + bo.x * ms - 2, my + bo.y * ms - 2, 5, 5).lineStyle(1, 0xffffff).strokeRect(mx + bo.x * ms - 2, my + bo.y * ms - 2, 5, 5);
+    if (s.mode === 'core') for (const bo of s.bosses) if (bo.team === myTeam && bo.base === s.spawn) ui.lineStyle(1, 0xffffff).strokeCircle(mx + bo.x * ms + 0.5, my + bo.y * ms + 0.5, 6); // 復活する場所に選んでいるコア
     if (mine && !foeBoss && this.lastSeenBoss) ui.lineStyle(1, TEAM_COLOR[1 - myTeam]).strokeRect(mx + this.lastSeenBoss.x * ms - 3, my + this.lastSeenBoss.y * ms - 3, 7, 7);
     // ブイブイ・コバコ（両陣営）: 荷物の色の四角に白い縁
     for (const c of s.couriers) ui.fillStyle(ITEM_COLOR[`box_${c.box}`]).fillRect(mx + c.x * ms - 2, my + c.y * ms - 2, 5, 5).lineStyle(1, 0xffffff).strokeRect(mx + c.x * ms - 2, my + c.y * ms - 2, 5, 5);
+    // コアブレイクの物資（予告中は点滅、落ちた後は荷物の色）
+    if (s.supply && Math.floor(now / 300) % 2) for (const q of s.supply.spots) ui.fillStyle(0xffe066).fillRect(mx + q.x * ms - 2, my + q.y * ms - 2, 5, 5);
+    for (const e of s.ents) if (e.kind === 'supplyBox') ui.fillStyle(0xffe066).fillRect(mx + e.x * ms - 3, my + e.y * ms - 3, 7, 7).lineStyle(1, 0xffffff).strokeRect(mx + e.x * ms - 3, my + e.y * ms - 3, 7, 7);
+    for (const it of s.items) if (it.supply) ui.fillStyle(ITEM_COLOR[it.kind]).fillRect(mx + it.x * ms - 2, my + it.y * ms - 2, 5, 5).lineStyle(1, 0xffffff).strokeRect(mx + it.x * ms - 2, my + it.y * ms - 2, 5, 5);
     // 指名手配中のキャラ: 敵の視界外でも位置を出す（赤い枠）
     for (const w of s.wanted) ui.lineStyle(1.5, 0xff3030).strokeRect(mx + w.x * ms - 3, my + w.y * ms - 3, 7, 7);
     // 資材: 味方の視界内にあるもの（観戦者はすべて）
@@ -1984,7 +2160,19 @@ export class GameScene extends Phaser.Scene {
     setCss(meP, 'display', mine && s.phase !== 'waiting' ? 'block' : 'none');
     if (mine) {
       setText($('.me .hp b'), String(Math.max(0, Math.ceil(this.interp.hpAt(mine.id, now) ?? mine.hp)))); // 描く時刻の HP（頭上の HP バーと同じ）
-      this.setTf($('.me .bd i'), `scaleX(${Math.min(1, mine.bad / C.HUD_BAD_MAX)})`); { const bt = badText(this.badSt, mine.bad, !mine.alive, now); if (bt !== null) setText($('.me .bd span'), bt); } // 反省中は毎秒1回まで（fb1130 N16）
+      setText($('.me .hp small'), `/${Math.ceil(mine.maxHp)}`); // 最大HP（変わった時だけ書く。今の HP と同じく切り上げ）
+      { // 残りHPのバー: 減ると揺れ、減った分は暗い色で残って HP_BAR.hold ms 後から縮む。色は残りの割合で緑→赤
+        const H = this.hpBar, r = Math.max(0, Math.min(1, (this.interp.hpAt(mine.id, now) ?? mine.hp) / mine.maxHp)), dt = Math.min(100, now - H.at);
+        if (r < H.r - 1e-4) { H.shake = now + 250; H.hold = now + 500; }
+        if (r >= H.lag) H.lag = r; else if (now >= H.hold) H.lag = Math.max(r, H.lag - dt * 0.0006);
+        H.r = r; H.at = now;
+        const hb = $('.me .hb'), hi = hb.querySelector('i') as HTMLElement;
+        this.setTf(hi, `scaleX(${r.toFixed(3)})`); this.setTf(hb.querySelector('u') as HTMLElement, `scaleX(${H.lag.toFixed(3)})`);
+        setCss(hi.firstElementChild as HTMLElement, 'opacity', String(Math.round((1 - r) * 20) / 20));
+        this.setTf(hb, now < H.shake ? `translate(${Math.round(Math.sin(now / 12) * 3)}px,${Math.round(Math.cos(now / 9) * 1.5)}px)` : '');
+      }
+      if (s.mode === 'core') { const st = coreStars(mine.bad); this.setTf($('.me .bd i'), `scaleX(${st / C.CORE.stars.length})`); setText($('.me .bd span'), `注目度 ${'★'.repeat(st)}${'☆'.repeat(C.CORE.stars.length - st)}`); this.badSt.s = null; } // コアブレイク: 悪行は注目度の星で出す（変わるのは星が変わる時だけ）
+      else { this.setTf($('.me .bd i'), `scaleX(${Math.min(1, mine.bad / C.HUD_BAD_MAX)})`); { const bt = badText(this.badSt, mine.bad, !mine.alive, now); if (bt !== null) setText($('.me .bd span'), bt); } } // 反省中は毎秒1回まで（fb1130 N16）
       setText($('.me .nm'), meR?.name ?? '');
       setCls(meP, 'wanted', s.teams[myTeam]?.wanted === mine.id);
     }

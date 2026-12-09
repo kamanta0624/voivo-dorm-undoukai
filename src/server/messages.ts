@@ -100,6 +100,12 @@ export const HANDLERS = {
     if (m.op === 'swap') room.drillSwap();
     if (m.op === 'foe' && typeof m.macro === 'string' && Object.hasOwn(C.DRILL_MACROS, m.macro)) room.drillFoe = m.macro;
   },
+  // 部屋のモード（handoff_core1）: 常設の部屋は作った時に決まる。これは e2e の部屋だけ（検証用）
+  spawn: (room: GameRoom, client: Client, m: { i: number }) => { const p = room.players.get(room.owners.get(client.sessionId) ?? ''); if (p && room.core && room.ents.some((e) => e.kind === 'core' && e.team === p.team && e.i === m.i)) p.spawn = m.i; },
+  mode: (room: GameRoom, client: Client, m: { mode: 'boss' | 'core' }) => {
+    if (room.pub || room.practice || room.phase !== 'waiting' || room.sortieLeft !== null) return;
+    if (m.mode === 'boss' || m.mode === 'core') room.setMode(m.mode);
+  },
   // 練習の部屋の操作（練習パネル）: 相手の差し替え・相手の動き・パワーアップのレベル・アシスト召喚・大将の全快・選択画面へ
   pr: (room: GameRoom, client: Client, m: any) => {
     const me = room.players.get(room.owners.get(client.sessionId) ?? ''), foe = room.players.get('foe');

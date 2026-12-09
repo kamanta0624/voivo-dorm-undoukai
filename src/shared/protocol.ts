@@ -20,6 +20,8 @@ export type C2S = {
   team: { team: number };
   pr: { op: string; [k: string]: unknown };
   drill: { op: 'swap' | 'foe'; macro?: string }; // 演習戦の待機画面（drill1）
+  mode: { mode: 'boss' | 'core' }; // 部屋のモード（待機画面。handoff_core1）
+  spawn: { i: number }; // コアブレイク: 復活する場所にするコアの番号（CORE.cores の順）
 };
 
 const obj = (m: unknown): m is Record<string, unknown> => typeof m === 'object' && m !== null && !Array.isArray(m);
@@ -50,6 +52,8 @@ export const CHECK: { [K in keyof C2S]: (m: unknown) => boolean } = {
   team: (m) => obj(m) && (m.team === 0 || m.team === 1),
   pr: (m) => obj(m) && str(m.op),
   drill: (m) => obj(m) && (m.op === 'swap' || (m.op === 'foe' && str(m.macro, 16))),
+  mode: (m) => obj(m) && (m.mode === 'boss' || m.mode === 'core'),
+  spawn: (m) => obj(m) && Number.isInteger(m.i),
 };
 // e2e のフック（E2E_HOOKS のときだけある）: オブジェクトか無し
 export const checkE2e = (m: unknown) => m === undefined || obj(m);
@@ -83,10 +87,11 @@ export const SNAP_FOE_DROP = ['rage', 'bad', 'cd', 'cdMax', 'ack', 'cage', 'spd'
 export type Snapshot = {
   practice?: { mode: string; lv: number[]; foe: string | null };
   drill?: { human: number; foe: string }; // 演習戦（drill1）: 人間の組と相手 Bot の作戦
+  mode?: 'core'; spawn?: number; supply?: { left: number; room: string; spots: { x: number; y: number }[] } | null; // コアブレイク（handoff_core1。大将戦では無い）
   e2eFists?: number;
   spec?: { view: View | null; focus: unknown; abandon: number | null };
   netMeasure: number; me: string | null; t: number;
-  roster: { id: string; team: number; bot: boolean; char: string; alive: boolean; ok: boolean; name?: string; ult: number | null }[];
+  roster: { id: string; team: number; bot: boolean; char: string; alive: boolean; ok: boolean; name?: string; ult: number | null; skull?: boolean }[];
   buffs: Record<string, number> | null; introMess?: unknown; back: { n: number; total: number; idle?: number } | null; finale: unknown;
   lobbyLeft: number | null; sortie: number | null; phase: string; phaseLeft: number; timeLeft: number; winner: number | null;
   teams: { toku: number; wanted: string | null; reflect: unknown; bossHpRatio: number; m: { mode: string; backLeft: number; holds: HoldView[]; cur: HoldView | null; lv: unknown } | { kind: string; holds: HoldView[]; cur: HoldView | null; chain: number } }[];

@@ -5,18 +5,19 @@ import { powerText, assistText } from '../shared/slot_modern';
 import { ModernFx } from './slot_modern_fx';
 import { buffSec, buffSecPrune } from './buffsec';
 import { respawnText, endCount, cntNum } from './ticks';
-import { type GameScene, $, css16, TEAM_COLOR, TEAM_NAME, setCss, setCls, fx, TACHIE, setText, mapEl, BUFF, CHARS, charName, boxes } from './main';
+import { type GameScene, $, css16, TEAM_COLOR, TEAM_NAME, setCss, setCls, fx, TACHIE, setText, mapEl, BUFF, CHARS, charName, boxes, buffFx, pct } from './main';
 
 export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: number) {
   const c = css16(TEAM_COLOR[myTeam]), hp: number[] = [], bar = (p: any) => (hp.push(p ? Math.min(1, p.hp / p.maxHp) : 1), '<span class="hp"><i></i></span>'); // HP バーの長さは骨組みと分けて transform で（HP が変わるたびに HTML を作り直さない）
   const rs: string[] = []; // 復活までの秒（数字の要素の文字だけ書く。一覧ごと作り直さない。dom1）
   const rsSeen = new Set<string>(); // 復活秒は一度下がったら延びた時以外は上げない（tick1）
   const tag = (t: string) => `<em class="pt">${t}</em>`, ut = (r: any) => (r.ult !== null && r.ult !== undefined && r.alive ? tag(C.POWER_TAGS[Math.min(r.ult, C.POWER_TAGS.length - 1)]) : ''); // 強さの札: パワーアップ中は 1〜MAX、アシストは★
+  const sk = (r: any) => (r.skull ? '<em class="skl">☠</em>' : ''); // コアブレイクのドクロ（全滅ペナルティを受けた印。両陣営に出す）
   const allies = '<div class="rw">' + s.roster.filter((r: any) => r.team === myTeam).map((r: any) => {
     const p = s.players.find((q: any) => q.id === r.id), alive = p ? p.alive : r.alive;
-    return `<div class="mem" style="--c:${c}">${sc.icon(r.char, myTeam, !alive)}${alive ? bar(p) : (rs.push(respawnText(sc.tickSt.rs, rsSeen, r.id, (p?.respawnIn ?? 0) - sinceSnap)), '<b class="rs"></b>')}${ut(r)}</div>`;
+    return `<div class="mem" style="--c:${c}">${sc.icon(r.char, myTeam, !alive)}${alive ? bar(p) : (rs.push(respawnText(sc.tickSt.rs, rsSeen, r.id, (p?.respawnIn ?? 0) - sinceSnap)), '<b class="rs"></b>')}${ut(r)}${sk(r)}</div>`;
   }).join('') + '</div>' + s.players.filter((p: any) => p.assist && p.alive && p.team === myTeam).map((p: any) => `<div class="mem as" style="--c:${c}">${sc.icon(p.char, myTeam)}${bar(p)}${tag(C.ASSIST_TAGS[Math.min(p.tier, C.ASSIST_TAGS.length - 1)])}</div>`).join(''); // アシスト（撃破されたら消える）
-  const foes = '<div class="rw">' + s.roster.filter((r: any) => r.team !== myTeam).map((r: any) => `<div class="mem">${sc.icon(r.char, 1 - myTeam, !r.alive)}${ut(r)}</div>`).join('') + '</div>';
+  const foes = '<div class="rw">' + s.roster.filter((r: any) => r.team !== myTeam).map((r: any) => `<div class="mem">${sc.icon(r.char, 1 - myTeam, !r.alive)}${ut(r)}${sk(r)}</div>`).join('') + '</div>';
   const html = myTeam === 0 ? [allies, foes] : [foes, allies];
   html.forEach((h, k) => { if (h !== sc.rosterHtml[k]) { sc.rosterHtml[k] = h; $(`.r${k}`).innerHTML = h; } });
   $(`.r${myTeam}`).querySelectorAll<HTMLElement>('.hp i').forEach((e, i) => sc.setTf(e, `scaleX(${Math.max(0, hp[i] ?? 1)})`));
@@ -24,19 +25,21 @@ export function rosterHud(sc: GameScene, s: any, myTeam: number, sinceSnap: numb
   $(`.r${myTeam}`).querySelectorAll<HTMLElement>('.rs').forEach((e, i) => setText(e, rs[i] ?? ''));
 }
 
+const fxName = (name: string, fx: string) => (!fx ? name : name.endsWith('）') ? `${name.slice(0, -1)}・${fx}）` : `${name}（${fx}）`); // 名前（効き目の概算）。名前が括弧で終わる時は括弧の中に足す
+
 // バフ／デバフ欄（自キャラだけ。常に左上の組のアイコン列の下）: 時間制限つきの状態を名前＋残り秒数で。良い効果は緑、悪い効果は赤。指名手配中は悪行ポイント
 export function buffHud(sc: GameScene, s: any, mine: any, myTeam: number, sinceSnap: number) {
-  const items: [string, string, boolean][] = []; // 名前, 値, 良い効果か
+  const items: [string, string, boolean][] = []; // 名前（効き目の概算つき）, 値, 良い効果か
   const seen = new Set<string>(), sec = (key: string, left: number) => (seen.add(key), buffSec(sc.buffSecs, key, left)); // 秒は一度下がったら掛け直し以外で上げない（buff1）
   if (mine?.alive && s.phase === 'playing') {
     for (const [k, v] of Object.entries((s.buffs ?? {}) as Record<string, number>)) {
       const b = BUFF[k], n = b ? sec(k, v - sinceSnap) : 0; // 終わり際も、一度 0 になったら延びた時以外は出し直さない（tick1）
-      if (n > 0) items.push([b[0], `${n}`, b[1]]);
+      if (n > 0) items.push([fxName(b[0], buffFx(k)), `${n}`, b[1]]);
     }
-    if (mine.ult && mine.ult.left !== null) { const name = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, n = sec(name, mine.ult.left - sinceSnap); if (n > 0) items.push([name, `${n}`, true]); }
-    if (mine.gr) items.push(['奮戦', '', true]); // 全キャラ共通の仕組み（時間では消えないので秒は出さない。role1）
-    if (mine.fo > 0) items.push([mine.fo >= 1 ? '集中！' : '集中', '', true]); // 数字は出さない。溜まりきったら「集中！」（書き換えは2回だけ。live-20261206 の関門）
-    if (mine.sr) items.push(['疾走', '', true]);
+    if (mine.ult && mine.ult.left !== null) { const name = `パワーアップ${powerText(C.SLOT_MODERN, mine.ult.tier + 1)}`, n = sec(name, mine.ult.left - sinceSnap); const lv = (a: number[]) => pct(mine.ult.tier < a.length ? a[mine.ult.tier] : a[a.length - 1] * (1 + C.SLOT_MODERN.game.lvStep * (mine.ult.tier - a.length + 1))); /* GameRoom の lvMult と同じ */ if (n > 0) items.push([fxName(name, `攻撃${lv(C.POWER_UP.atk)} HP${lv(C.POWER_UP.hp)} 射程${pct(C.POWER_UP.range)} 攻撃間隔${pct(C.POWER_UP.cd)}`), `${n}`, true]); }
+    if (mine.gr) items.push([fxName('奮戦', `被ダメ${pct(1 - C.GRIT.cut)}`), '', true]); // 全キャラ共通の仕組み（時間では消えないので秒は出さない。role1）
+    if (mine.fo > 0) items.push([mine.fo >= 1 ? fxName('集中！', `攻撃・射程・視界${pct(C.FOCUS.max)}`) : fxName('集中', `攻撃・射程・視界 最大${pct(C.FOCUS.max)}`), '', true]); // 数字は出さない。溜まりきったら「集中！」（書き換えは2回だけ。live-20261206 の関門）
+    if (mine.sr) items.push([fxName('疾走', `移動${pct(C.SPRINT.mult)}`), '', true]);
     if (mine.def === true) items.push(['防衛', '', true]); // 防衛（範囲の中は時間では消えないので秒は出さない。tune8b R4）
     else if (mine.def) { const n = sec('防衛', mine.def - sinceSnap); if (n > 0) items.push(['防衛', `${n}`, true]); } // 範囲を出た後の残り秒（guard2）
     if (s.teams?.[myTeam]?.wanted === s.me) items.push(['指名手配', `悪行${(mine.bad ?? 0).toFixed(1)}`, false]);

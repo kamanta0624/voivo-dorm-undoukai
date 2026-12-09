@@ -100,7 +100,7 @@ export const CONFIG = {
   MATCHLOG: { bossBig: 0.05, maxBytes: 2 * 2 ** 30 },
   // 誰もいない時の Bot 戦（tools/botsim.ts）。intervalSec: 前回の開始からこの秒数が経つまで始めない（launchd は短い間隔で起こすだけ）。matches: 1回の本数。maxMin: 1回の上限（分）。値は仮置き
   RESULT: { bucketSec: 60, toku: 20 }, // 試合結果画面（src/client/result.ts）の下半分の時間帯の幅（秒、仮置き）。割り切れない最後の列は端数。toku: 徳のグラフの縦軸 -toku〜+toku（超えた分は枠の端で横ばい。右の数字は本当の値。fb1130 N1）
-  BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30, kobako: 0.5 }, // kobako: 誰もいない時の Bot 戦で各陣営がマクロ kobako になる確率（それ以外は std。kobako1）
+  BOTSIM: { intervalSec: 3600, matches: 20, maxMin: 30, kobako: 0.5, core: 0.5 }, // kobako: 誰もいない時の Bot 戦で各陣営がマクロ kobako になる確率（それ以外は std。kobako1）。core: その試合がコアブレイクになる確率（それ以外は大将戦。handoff_core1）
   // 開始と終了の演出
   INTRO_SPEED,
   INTRO_MODE: 'new' as 'new' | 'old', // 開幕演出: new=カメラが敵大将→味方大将→散らかった一角→味方全員→準備してね→3,2,1,0 / old=旧（横並び万歳→味方カットイン→3,2,1→GAME START）
@@ -201,8 +201,26 @@ export const CONFIG = {
   TOKU_MIN: 0,
   TOKU_MAX: 10,
   TOKU_INIT: 5,
-  TOKU: { material: 0.2, materialBack: 0.4, materialBig: 0.4, wantedKo: 1.5, hit: -0.06, ko: -1.5, wall: -0.9, eat: -0.9, courier: -1.5 } as Record<string, number>,
-  TOKU_TEXT: { hit: '攻撃した', ko: 'KOした', wantedKo: '手配犯を倒した', wall: '壁を壊した', eat: '盗み食い', courier: 'コバコを攻撃した' } as Record<string, string>,
+  TOKU: { material: 0.2, materialBack: 0.4, materialBig: 0.4, wantedKo: 1.5, hit: -0.06, ko: -1.5, wall: -0.9, eat: -0.9, courier: -1.5, core: -0.005 } as Record<string, number>,
+  TOKU_TEXT: { hit: '攻撃した', ko: 'KOした', wantedKo: '手配犯を倒した', wall: '壁を壊した', eat: '盗み食い', courier: 'コバコを攻撃した', core: 'コアを攻撃した' } as Record<string, string>,
+  // コアブレイク（handoff_core1）: 部屋のモードが core の時だけ効く。大将戦（boss）では使わない。値はすべて仮
+  // コアは給湯室の中心に置き、動かない・反撃しない・移動しない。HP は BOSS_HP。TOKU.core は相手コアに与えたダメージ1あたりの徳
+  CORE: {
+    rooms: 1, // コアブレイクの常設の部屋の数（部屋の一覧では先頭に出す）
+    cores: ['library', 'kitchen', 'svcA'], // コアを置く部屋（上・中・下。左右で同じ部屋）。HP は BOSS_HP を等分。全部壊すと勝ち（陣営の HP の合計は room.bosses[陣営].hp）。守り手は中（cores[mid]）のコアの横
+    mid: 1,
+    scale: 2, // コアの表示倍率（大将は2。水晶の絵 78x84 は、この半分の倍率で描く）
+    door: { x: [46, 50], y: 52 }, // 給湯室の下の壁に開ける出入口（タイル。陣営0の側。陣営1は左右対称）
+    erosion: { r: 110 }, // コアの部屋の侵食（見た目だけ。client/erosion.ts。仮の絵）: 核を中心にした楕円の半径(px)
+    shatter: { ms: 700, n: 28, size: 7, fly: 48 }, // コアが壊れた時に侵食ごと砕ける動き（見た目だけ。仮の絵）: 長さ(ms)・かけらの数・かけらの大きさ(px)・飛ぶ距離(px)
+    free: ['hit', 'ko', 'eat'], // 徳が減らなくなる行動（TOKU の key）。ko・eat の悪行ポイントは今の量のまま足す。hit は足さない
+    stars: [3, 6, 10, 15, 20], // 注目度の星: 悪行ポイントがこの値以上で ★1〜★5
+    // 物資イベント: 残り at 秒（±jitter 秒）に中立エリア（COURIER_ROUTE の部屋）のどこかへ物資。warn 秒前に予告。n＝個数（2個以上は 全員パワーアップ・アシスト assistMin 以上・通常 の順）
+    supply: { at: [180, 60], n: [1, 3], jitter: 15, warn: 15, assistMin: 2, gap: 64, box: { hp: 200, r: 16 } },
+    botDefend: { n: 2, sec: 5 }, // Bot: 自陣のコアが直近 sec 秒以内に削られたら、そのコアに近い順に n 人の Bot が守りに戻る（本人 12/9「最低限」）
+    botSupply: 2, // Bot: 物資（予告中・落ちた後）へ向かう人数（陣営ごと。近い順）
+    slot: { winToku: -6, costMult: 2 }, // スロットで使う徳（当選時・チャンスアップの消費の倍率）。徳＝コアのエネルギーなので当てるほど減る（本人 12/9「推奨」: 当選 -6・チャンスアップ2倍）
+  },
   DEFENSE: { r: 120, linger: 3 }, // 防衛（tune8b R4〜R6）: 自陣の大将から r 以内（壁越しに直線）か、大将が今居る部屋の内側に居る間と、そこから出て linger 秒の間だけ付く（guard2。プレイヤー・Bot。アシストは除く）。付いている間に倒した（弾・技で置く物は撃った時・置いた時に付いていた）撃破では、徳の減少と悪行の増加が無い
   WANTED_MIN: 3, // 悪行ポイント（徳を下げた量 × BAD_MULT の累計）がこれ以上で一番多い人に指名手配が付く（陣営ごとに1人）
   WALL_HITS: 3, // 壊せる壁は何段階で壊れるか（無傷→小破→中破→破壊）。1回の発動で1マス1段階。即破壊（花丸のパッシブ・そらのチャージ4分30秒超）はこの数だけ一度に進み（壊れきる）、徳・悪行は残っていた段階の分（無傷3・小破2・中破1回分。複数のマスなら一番多いマスの分）
@@ -433,6 +451,7 @@ export const CONFIG = {
   // 時間切れ: timeup（ゲームを止めて「時間切れ」を timeup 秒）→ win → ended。bossScale: 大将の爆発の大きさ（撃破の演出 KO_FX に対する倍率）
   FINALE: { slowRate: 0.25, slow: 2, cam: 0.8, boom: 2.2, killer: 2.6, win: 2.6, timeup: 2, bossScale: 2.5 },
   KO_CUTIN_GAP: 25, // 撃破した側のカットイン: 2人の立ち絵の中心どうしの間隔（画面幅の%）。画面中央を挟んで並べる
+  MAP_DULL: { sat: 0.3, light: 0.7, tint: [0.95, 1, 1.08] }, // 廃墟の背景（試作）: 彩度の残し方・明るさ・色の寄せ方（R,G,B。少し青へ）
   RANGE_ALPHA: 0.25, // 自キャラの射程円の不透明度
   SLASH_MS: 200, // 斬撃エフェクトの長さ
   SWEAT_MS: 500, // 通常攻撃が当たった側の汗のエフェクトの長さ
@@ -480,6 +499,8 @@ export const bossIntensity = (t: number, hpRatio: number) => {
   const kh = H.min + (H.max - H.min) * Math.max(0, 1 - hpRatio) ** H.curve;
   return kt * kh;
 };
+// コアブレイクの注目度の星（悪行ポイント → 0〜5。handoff_core1）
+export const coreStars = (bad: number) => CONFIG.CORE.stars.filter((v) => bad >= v).length;
 // 徳 → スロットのチャンスアップの当たる確率（SLOT.chance.rate の線形補間）
 export const chanceCost = (toku: number) => { const c = CONFIG.SLOT.chance.cost; return Math.min(c.max, Math.max(0, (toku - c.from) / c.div)); }; // 抽選に通った時に使う徳（fb1130 K2）
 export const chanceRate = (toku0: number) => {

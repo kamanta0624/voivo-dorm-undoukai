@@ -1,3 +1,4 @@
+import * as Core from './core';
 // スナップショット（'s'）の組み立てと送信（refac1 で GameRoom.ts から切り出し。中身は変えていない）。形は skills と同じ「関数(room, …)」
 import type { GameRoom, Player, Slot, CHold } from './GameRoom';
 import type { ModernSlot } from '../shared/slot_modern';
@@ -22,7 +23,7 @@ export function sendSnapshots(room: GameRoom) {
   }));
   const wanted = room.teams.map((t) => room.players.get(t.wanted ?? '')).filter((p) => p?.alive).map((p) => ({ id: p!.id, team: p!.team, x: p!.x, y: p!.y }));
   const all = { players: [...room.players.values()], bosses: room.bosses, ents: room.ents, shots: room.shots, fx: room.fx, warns: room.warns };
-  const roster = [...room.players.values()].filter((p) => !p.assist).map((p) => ({ id: p.id, team: p.team, bot: p.bot, char: p.char, alive: p.alive, ok: p.ok, name: p.name, ult: p.ult && !p.ult.pending ? p.ult.tier : null })); // ult: パワーアップ中の強さ（一覧の札。両陣営に送る）
+  const roster = [...room.players.values()].filter((p) => !p.assist).map((p) => ({ id: p.id, team: p.team, bot: p.bot, char: p.char, alive: p.alive, ok: p.ok, name: p.name, ult: p.ult && !p.ult.pending ? p.ult.tier : null, ...(room.core && p.wiped ? { skull: true } : {}) })); // skull: コアブレイクのドクロ（全滅ペナルティを受けて復活するまで）。ult: パワーアップ中の強さ（一覧の札。両陣営に送る）
   const keep: Record<string, string> = {}; // 変わった時だけ送る項目（全員に同じ値）の今の中身（sync2 1章）
   const keepSrc: Record<(typeof SNAP_KEEP)[number], unknown> = { roster, materials: room.materials, items: room.items, broken: room.broken, bossRooms: room.bossRooms };
   for (const k of SNAP_KEEP) keep[k] = JSON.stringify(keepSrc[k]);
@@ -39,6 +40,7 @@ export function sendSnapshots(room: GameRoom) {
     const snap: Snapshot = {
       ...(pr ? { practice: pr } : {}),
       ...(room.drill ? { drill: { human: room.drillHuman, foe: room.drillFoe } } : {}),
+      ...(room.core ? { mode: 'core', spawn: me ? Core.spawnCore(room, me)?.i : undefined, supply: room.supply && { left: room.supply.at - room.now, room: room.supply.room, spots: room.supply.spots } } : {}), // コアブレイク（大将戦では送らない）: モードと、予告中の物資
       ...(process.env.E2E_HOOKS && me ? { e2eFists: room.e2eFists.get(me.id) ?? 0 } : {}),
       ...(me ? {} : { spec: { view: sv, focus: room.cm.focus, abandon: room.abandonLeft === null ? null : Math.ceil(room.abandonLeft) } }), // 観戦者: 視点・実況のフォーカス・打ち切りまでの秒数
       netMeasure: room.measure ? room.measureId : 0, me: me?.id ?? null, t: room.elapsed, roster, buffs: me ? buffView(room, me) : null, ...(room.phase === 'intro' ? { introMess: room.introMess } : {}), back: room.phase === 'ended' ? room.backCount() : null, finale: room.finale, lobbyLeft: room.lobbyLeft, sortie: room.sortieLeft, phase: room.phase, phaseLeft: room.phaseLeft, timeLeft: room.timeLeft, winner: room.winner,
@@ -60,7 +62,7 @@ export function sendSnapshots(room: GameRoom) {
       })),
       bosses: v.bosses.map((b) => ({ team: b.team, x: b.x, y: b.y, hp: b.hp, base: b.base })),
       materials: room.materials.map((m) => ({ id: m.id, x: m.x, y: m.y, hi: m.hi, big: !!m.big })), items: room.items,
-      ents: v.ents.map((e) => ({ id: e.id, kind: e.kind, team: e.team, x: e.x, y: e.y, r: e.r, body: e.body, hp: e.hp, a: e.a, v: e.v })), // v: 技処理が渡す描画用の値
+      ents: v.ents.map((e) => ({ id: e.id, kind: e.kind, team: e.team, x: e.x, y: e.y, r: e.r, body: e.body, hp: e.hp, a: e.a, v: e.v, ...(e.i !== undefined ? { i: e.i } : {}) })), // v: 技処理が渡す描画用の値
       couriers: room.couriers.map((c) => ({ id: c.id, team: c.team, x: c.x, y: c.y, box: c.box })), // コバコは両陣営に見せる（ミニマップ）
       warns: v.warns.map((w) => ({ id: w.id, team: w.team, x: w.x, y: w.y, r: w.r, left: w.at - room.now, boss: !!w.boss })),
       shots: v.shots.map((s) => ({ id: s.id, kind: s.kind, team: s.team, x: s.x, y: s.y, vx: s.vx, vy: s.vy })),
