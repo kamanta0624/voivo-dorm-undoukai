@@ -211,9 +211,9 @@ export const CONFIG = {
     mid: 1,
     scale: 3, // コアの表示倍率（大将は2。仮絵の球体 64x84 は、この半分の倍率で同じ大きさになる）
     door: { x: [46, 50], y: 52 }, // 給湯室の下の壁に開ける出入口（タイル。陣営0の側。陣営1は左右対称）
-    // 守り手（コアの横に立つ自陣の大将キャラ。場の物 guard）: off＝コアからの横の距離(px。マップ中央の側)、hp が0で down 秒の行動不能のあと満タンで戻る
-    // 攻撃は大将の反撃と同じ値（BOSS_RANGE・BOSS_DAMAGE×BOSS_DAMAGE_MULT・BOSS_COOLDOWN、弾は BOSS_SHOT）。弾はコアの HP の割合が shotFrom 以下から。激しさは BOSS_INTENSITY の HP の係数だけ
-    guard: { off: 64, hp: 300, down: 10, shotFrom: 0.5 },
+    // タレット（各コアの左右に n/2 基ずつ。場の物 turret。壊せる）: off＝コアからの横の距離(px)、hp が0で down 秒の停止のあと満タンで戻る。コアが削れると復活が早まる（ダメージ1あたり perDmg 秒）
+    // 攻撃は大将の反撃と同じ値（BOSS_RANGE・BOSS_DAMAGE×BOSS_DAMAGE_MULT・BOSS_COOLDOWN）。そのコアの HP が減るほど強くなる（BOSS_INTENSITY の HP の係数）。コアが壊れるとタレットも無くなり、爆発（BOSS_BLAST の半径・ダメージ。予告なし）が起きる
+    turret: { n: 2, off: 56, hp: 150, down: 20, perDmg: 0.05 },
     free: ['hit', 'ko', 'eat'], // 徳が減らなくなる行動（TOKU の key）。ko・eat の悪行ポイントは今の量のまま足す。hit は足さない
     stars: [3, 6, 10, 15, 20], // 注目度の星: 悪行ポイントがこの値以上で ★1〜★5
     // 物資イベント: 残り at 秒（±jitter 秒）に中立エリア（COURIER_ROUTE の部屋）のどこかへ物資。warn 秒前に予告。n＝個数（2個以上は 全員パワーアップ・アシスト assistMin 以上・通常 の順）

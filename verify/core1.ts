@@ -1,6 +1,6 @@
 // コアブレイク（handoff_core1）の画面の確認: 実クライアントを Playwright で操作し、スクショと録画を verify/evidence/<日時>/ に残す
 // 前提: E2E_HOOKS=1 で dev を起動（GAME_PORT・CLIENT_PORT を合わせる）。実行: GAME_PORT=… CLIENT_PORT=… npx tsx verify/core1.ts
-// 試合1: 待機画面でモードを選ぶ → コア・守り手・出入口 → 相手コアへの攻撃（徳・ばら撒き）→ 注目度の星 → 全滅のドクロ → 物資（予告・3個）→ 時間切れ
+// 試合1: 待機画面でモードを選ぶ → コア・タレット・出入口 → 相手コアへの攻撃（徳・ばら撒き）→ 注目度の星 → 全滅のドクロ → 物資（予告・3個）→ 時間切れ
 // 試合2: 相手コアを倒して決着（録画）
 import { chromium, Page } from 'playwright-core';
 import { CONFIG as C, coreStars } from '../src/shared/config';
@@ -27,7 +27,7 @@ async function open(b: any, room: string, video = false) {
 // 待機画面でコアブレイクを選び、出撃して GAME START まで
 async function start(p: Page, char: string) {
   await send(p, 'mode', { mode: 'core' });
-  await send(p, 'e2eBossGuard', { on: true }); // Bot はコアを削らない（確認の途中で中のコアが壊れて守り手がいなくならないように）
+  await send(p, 'e2eBossGuard', { on: true }); // Bot はコアを削らない（確認の途中で中のコアが壊れてタレットがいなくならないように）
   check('e2e の部屋をコアブレイクにできる', await until(p, (s) => s.mode === 'core', 3000));
   await sleep(300); await shot(p, `c02_lobby_core_${char}`);
   await p.click(`.card[data-k="${char}"]`); await p.click('#okbtn'); await p.click('#okbtn');
@@ -35,7 +35,7 @@ async function start(p: Page, char: string) {
 
 const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true });
 {
-  log('=== 試合1: モード選択・コア・守り手・徳・星・ドクロ・物資・時間切れ');
+  log('=== 試合1: モード選択・コア・タレット・徳・星・ドクロ・物資・時間切れ');
   const A = await open(b, 'a');
   await shot(A, 'c01_lobby_boss');
   await start(A, 'aru');
@@ -49,35 +49,58 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
   const my = (await me(A)).team, own = s.bosses.find((x: any) => x.team === my);
   const owns = s.bosses.filter((x: any) => x.team === my);
   check('コアは上・中・下の3つ・HP は3等分で満タン', owns.length === 3 && owns.every((x: any) => Math.abs(x.hp - C.BOSS_HP / 3) < 0.01) && s.bossRooms.join() === C.CORE.cores.join() && s.teams[my].bossHpRatio === 1);
-  check('守り手が両陣営に1体ずつ（自陣は見える）', s.ents.filter((e: any) => e.kind === 'guard' && e.team === my).length === 1);
-  // 自陣のコア・守り手・出入口
+  check('タレットが各コアの左右に1基ずつ（自陣は見える）', s.ents.filter((e: any) => e.kind === 'turret' && e.team === my).length === 3 * C.CORE.turret.n && owns.every((o: any) => s.ents.filter((e: any) => e.kind === 'turret' && e.team === my && e.i === o.base).length === C.CORE.turret.n));
+  // 自陣のコア・タレット・出入口
   await send(A, 'e2eTeleport', { x: own.x - 90 * (my === 0 ? 1 : -1), y: own.y + 40 }); await sleep(900);
-  await shot(A, 'c05_own_core_guard');
+  await shot(A, 'c05_own_core_turret');
   const dx = ((my === 0 ? C.CORE.door.x[0] + C.CORE.door.x[1] : 2 * 193 - C.CORE.door.x[0] - C.CORE.door.x[1]) / 2 + 0.5) * C.TILE, dy = C.CORE.door.y * C.TILE;
   await send(A, 'e2eTeleport', { x: dx, y: dy - 30 }); await sleep(500);
   await A.keyboard.down('s'); await sleep(900); await A.keyboard.up('s'); await sleep(200);
   check('出入口を歩いて通れる（給湯室からサービス室へ）', (await me(A)).y > dy + C.TILE, { y: (await me(A)).y, door: dy });
   await shot(A, 'c06_door');
-  // 相手コア: 守り手の攻撃を受ける・コアへの攻撃で徳が減り、相手の陣に資材が増える
+  // 相手コア: タレットの攻撃を受ける・コアへの攻撃で徳が減り、相手の陣に資材が増える
   await send(A, 'e2eReveal', { on: true }); await sleep(200);
   s = await snap(A);
-  const foe = s.bosses.find((x: any) => x.team !== my), fg = s.ents.find((e: any) => e.kind === 'guard' && e.team !== my);
+  const foe = s.bosses.find((x: any) => x.team !== my), fg = s.ents.filter((e: any) => e.kind === 'turret' && e.team !== my && e.i === foe.base).sort((u: any, v: any) => (u.x - v.x) * (my === 0 ? 1 : -1))[0]; // 中のコアの、マップ中央の側のタレット
   const maxId0: number = await A.evaluate(() => Math.max(...(window as any).matIds.keys())); await A.evaluate(() => ((window as any).tokuFx = []));
   await send(A, 'e2eChar', { char: 'aru' }); await send(A, 'e2eTeleport', { x: fg.x + 30 * (my === 0 ? -1 : 1), y: fg.y + 30 }); await sleep(200);
   const hp0 = (await me(A)).hp;
   await sleep(1300);
-  check('守り手が近づいた敵を攻撃する', (await me(A)).hp < hp0, { before: hp0, after: (await me(A)).hp });
-  await shot(A, 'c07_guard_attack');
-  // 守り手を倒す: 行動不能 → 満タンで戻る
+  check('タレットが近づいた敵を攻撃する', (await me(A)).hp < hp0, { before: hp0, after: (await me(A)).hp });
+  await shot(A, 'c07_turret_attack');
+  // タレットを倒す: 行動不能 → 満タンで戻る
   const gx = fg.x + 45 * (my === 0 ? -1 : 1); // コアと反対側・コアが射程に入らない距離（コアは体が大きく、近いと照準がコアへ行く）
   await stay(A, gx, fg.y); await send(A, 'e2eTeleport', { x: gx, y: fg.y }); await send(A, 'aim', { mode: 'nearest' }); await send(A, 'e2eNoAuto', { on: false });
   let downed = false;
-  for (let i = 0; i < 400 && !downed; i++) { await sleep(250); await stay(A, gx, fg.y); downed = (await snap(A)).ents.some((e: any) => e.kind === 'guardDown' && e.team !== my); }
+  for (let i = 0; i < 400 && !downed; i++) { await sleep(250); await stay(A, gx, fg.y); downed = (await snap(A)).ents.some((e: any) => e.id === fg.id && e.kind === 'turretDown'); }
   await send(A, 'e2eNoAuto', { on: true });
-  check('守り手は HP 0 で行動不能になる', downed, await A.evaluate(() => { const x = (window as any).snap; return { ents: x.ents.filter((e: any) => e.kind !== 'core').map((e: any) => [e.kind, e.team, Math.round(e.hp ?? -1)]), cores: x.bosses.map((b: any) => [b.team, b.base, Math.round(b.hp)]), me: x.players.filter((q: any) => q.id === x.me).map((q: any) => [Math.round(q.x), Math.round(q.y), q.alive, q.aim]) }; }));
-  await sleep(300); await shot(A, 'c09_guard_down');
-  check('行動不能の守り手は guard.down 秒で HP 満タンで戻る', await until(A, (x) => x.ents.some((e: any) => e.kind === 'guard' && e.team !== my && e.hp === C.CORE.guard.hp), (C.CORE.guard.down + 3) * 1000));
-  await A.evaluate(() => ((window as any).tokuFx = [])); s = await snap(A); const hpB = s.bosses.filter((x: any) => x.team !== my).reduce((a: number, x: any) => a + x.hp, 0); // 守り手を倒す間の巻き添えの分を除いて測る
+  check('タレットは HP 0 で止まる', downed, await A.evaluate(() => { const x = (window as any).snap; return { ents: x.ents.filter((e: any) => e.kind !== 'core').map((e: any) => [e.kind, e.team, Math.round(e.hp ?? -1)]), cores: x.bosses.map((b: any) => [b.team, b.base, Math.round(b.hp)]), me: x.players.filter((q: any) => q.id === x.me).map((q: any) => [Math.round(q.x), Math.round(q.y), q.alive, q.aim]) }; }));
+  await sleep(300); await shot(A, 'c09_turret_down');
+  check('止まったタレットは turret.down 秒で HP 満タンで戻る', await until(A, (x) => x.ents.some((e: any) => e.id === fg.id && e.kind === 'turret' && e.hp === C.CORE.turret.hp), (C.CORE.turret.down + 3) * 1000));
+  // 復活する場所: ミニマップを押すと拡大、自陣のコアを押すと選べる。倒されるとそのコアの横に復活する
+  check('復活する場所の既定は中のコア', (await snap(A)).spawn === C.CORE.mid);
+  const mmBox = async () => (await A.locator('.mm').boundingBox())!;
+  let bb = await mmBox(); await A.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); await sleep(300);
+  const bb2 = await mmBox(), vp = A.viewportSize()!;
+  check('ミニマップを押すと画面の半分ほどに拡大する', bb2.width > bb.width * 2 && Math.abs(bb2.width - vp.width / 2) < vp.width * 0.1, { before: bb.width, after: bb2.width, vp: vp.width });
+  const up = owns.find((o: any) => o.base === 0);
+  await A.mouse.click(bb2.x + (up.x / C.MAP_W) * bb2.width, bb2.y + ((up.y - 30) / C.MAP_H) * bb2.height);
+  check('拡大したミニマップで自陣のコアを押すと復活する場所になる', await until(A, (x) => x.spawn === 0, 3000), { spawn: (await snap(A)).spawn });
+  await sleep(300); await shot(A, 'c10_minimap_big');
+  { const q = { x: bb2.x + bb2.width * 0.5, y: bb2.y + bb2.height * 0.5 }; await A.mouse.move(q.x, q.y); await A.mouse.down(); await sleep(400);
+    const cam = await A.evaluate(() => { const c = (window as any).game.scene.scenes[0].cameras.main.worldView; return { x: c.centerX, y: c.centerY }; });
+    check('拡大したミニマップを押している間は視点がそこへ動く', Math.hypot(cam.x - C.MAP_W / 2, cam.y - C.MAP_H / 2) < 40, cam);
+    await A.mouse.up(); await sleep(400);
+    const cam2 = await A.evaluate(() => { const c = (window as any).game.scene.scenes[0].cameras.main.worldView; return { x: c.centerX, y: c.centerY }; }), m2 = await me(A);
+    check('生きている間は離すと自キャラへ戻る', Math.hypot(cam2.x - m2.x, cam2.y - m2.y) < 200, { cam2, me: [m2.x, m2.y] }); }
+  await send(A, 'e2eBad', { v: 80 }); await send(A, 'e2eKill'); await sleep(C.RESPAWN_BASE * 1000 + 500); // 悪行を足して反省を長くする（撃破の演出の後に視点を動かせる時間を作る）
+  { const q = { x: bb2.x + bb2.width * 0.5, y: bb2.y + bb2.height * 0.5 }; await A.mouse.move(q.x, q.y); await A.mouse.down(); await sleep(300); await A.mouse.up(); await sleep(500);
+    const cam = await A.evaluate(() => { const c = (window as any).game.scene.scenes[0].cameras.main.worldView; return { x: c.centerX, y: c.centerY }; });
+    check('反省中は離しても動かした先のまま', Math.hypot(cam.x - C.MAP_W / 2, cam.y - C.MAP_H / 2) < 40 && !(await me(A)).alive, cam); }
+  await A.mouse.click(5, vp.height - 5); await sleep(200);
+  check('外を押すと拡大を閉じる', (await mmBox()).width < bb2.width / 2);
+  check('選んだコアの横に復活する', await until(A, (x) => { const q = x.players.find((p: any) => p.id === x.me); return q.alive && Math.hypot(q.x - up.x, q.y - up.y) < 120; }, 60000), { me: await me(A), up });
+  await A.evaluate(() => ((window as any).tokuFx = [])); s = await snap(A); const hpB = s.bosses.filter((x: any) => x.team !== my).reduce((a: number, x: any) => a + x.hp, 0); // タレットを倒す間の巻き添えの分を除いて測る
   const cx = foe.x - 60 * (my === 0 ? 1 : -1), cy = foe.y + 10;
   await stay(A, cx, cy); await send(A, 'e2eTeleport', { x: cx, y: cy }); await send(A, 'aim', { mode: 'boss' }); await send(A, 'e2eNoAuto', { on: false });
   for (let i = 0; i < 30; i++) { await sleep(250); await stay(A, cx, cy); } // HP を戻しながらコアを殴る（壊しきらない長さ）

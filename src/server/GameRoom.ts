@@ -95,6 +95,7 @@ export type Player = {
   stillAt: number; // 最後に移動した時刻（集中。role1）
   lowFight: boolean; lowUntil: number; // Bot: 低HPで脅威ありのときの攻撃(true)／逃亡(false)と、その決定を維持する時刻
   wiped: boolean; // 全滅で反省時間を足された（復活まで。fb1128）
+  spawn?: number; // コアブレイク: 復活する場所に選んだコアの番号
   towerDmg: number; towerHits: number; // アシスト: 大将に与えたダメージの合計と、補正が始まってからの大将の反撃の回数（TOWER_COUNTER。fb1128）
   recallBreaks: number; recallBanUntil: number; // Bot: リコールの溜め中に中断された回数と、リコールを始めない時刻（BOT_RECALL_BREAKS・BOT_RECALL_BAN）
   name?: string; ip?: string; bid?: string; // 人間: プレイヤー名（自動）、IP・ブラウザ保存ID（管理ページの表示と BAN）
@@ -850,7 +851,7 @@ export class GameRoom extends Room {
   }
 
   respawn(p: Player) {
-    const s = C.SPAWNS[p.team];
+    const s = this.core ? Core.spawnAt(this, p) : C.SPAWNS[p.team];
     if (p.ult?.pending) Object.assign(p.ult, { pending: false, until: this.now + (p.ult.dur ?? C.ULT_DURATION) }); // 撤退中に選ばれたウルトは復活後に始まる
     this.noteJump(`p:${p.id}`, p, s);
     Object.assign(p, { alive: true, x: s.x, y: s.y, eating: false, stunUntil: 0, st: {}, recallAt: null, boostUntil: 0, wiped: false, stillAt: this.now });
@@ -921,7 +922,7 @@ export class GameRoom extends Room {
       this.addFx(a, 'aura', { r: 40, color: 'assist' });
       return a;
     }
-    const boss = this.bosses[team];
+    const boss = this.core ? Core.assistFrom(this, team) : this.bosses[team];
     const a = this.addPlayer(`assist${this.nextId++}`, team, true);
     const before = { x: a.x, y: a.y };
     Object.assign(a, { char, assist: true, tier, role: 'raid', aim: C.BOT_AIM, x: boss.x + C.BOSS_RADIUS + C.PLAYER_RADIUS + 4, y: boss.y, skillReadyAt: this.now + C.ASSIST.units[char].every });
@@ -1269,7 +1270,7 @@ export class GameRoom extends Room {
   }
 
   // how: 手段（KOの表示用。attacker なしは 大将の攻撃／スロットの罰）
-  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : this.core ? '守り手の攻撃' : '大将の攻撃') {
+  damagePlayer(v: Player, dmg: number, attacker: string | null, raw = false, how = raw ? 'スロットの罰' : this.core ? 'タレットの攻撃' : '大将の攻撃') {
     if (!v.alive || this.phase !== 'playing' || this.effect(v, 'invincible')) return; // 無敵の状態
     if (this.effect(v, 'fragile')) dmg = 1e9; // 被弾で即死の状態
     dmg = this.cutDmg(v, dmg, raw); // 被ダメ軽減
@@ -1374,7 +1375,7 @@ export class GameRoom extends Room {
   }
 
   updateBosses() {
-    if (this.core) return; // コアは反撃しない（守り手は場の物 guard。core.ts）
+    if (this.core) return; // コアは反撃しない（タレットは場の物 turret。core.ts）
     const obs = this.obstacles();
     for (const b of this.bosses) {
       const k = b.moved ? bossIntensity(this.now, b.hp / C.BOSS_HP) : 1; // 攻撃の激しさ（第2形態だけ）

@@ -101,6 +101,7 @@ export const HANDLERS = {
     if (m.op === 'foe' && typeof m.macro === 'string' && Object.hasOwn(C.DRILL_MACROS, m.macro)) room.drillFoe = m.macro;
   },
   // 部屋のモード（handoff_core1）: 常設の部屋は作った時に決まる。これは e2e の部屋だけ（検証用）
+  spawn: (room: GameRoom, client: Client, m: { i: number }) => { const p = room.players.get(room.owners.get(client.sessionId) ?? ''); if (p && room.core && room.ents.some((e) => e.kind === 'core' && e.team === p.team && e.i === m.i)) p.spawn = m.i; },
   mode: (room: GameRoom, client: Client, m: { mode: 'boss' | 'core' }) => {
     if (room.pub || room.practice || room.phase !== 'waiting' || room.sortieLeft !== null) return;
     if (m.mode === 'boss' || m.mode === 'core') room.setMode(m.mode);

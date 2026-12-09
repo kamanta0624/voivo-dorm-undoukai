@@ -79,6 +79,7 @@ export const PENALTY_LABEL: Record<string, string> = { dmg: `全員にダメー�
 export const HIT_FX_KIND = (f: any, me: string | null) => f.kind === 'sweat' || (f.kind === 'slash' && f.who !== me) || (f.kind === 'aura' && f.color === 'dash');
 const T = MAP.tileSize;
 const MINI = 0.6; // ミニマップ: 1タイルあたりのpx
+const MM_W = MAP.width * MINI, MM_H = MAP.height * MINI, MM_BIG = Math.min((C.VIEW_W * 0.5) / MM_W, (C.VIEW_H * 0.85) / MM_H), MM_BX = (C.VIEW_W - MM_BIG * MM_W) / 2, MM_BY = (C.VIEW_H - MM_BIG * MM_H) / 2; // 拡大したミニマップ（コアブレイク）: 画面の半分ほど・中央
 const MM_TOP = 86; // ミニマップの上端（論理座標）。右上の顔パネル（みどり組の側）の下
 // 防衛の範囲の床（guard2）: 自陣営のプレイヤーだけに、自陣の大将の部屋＋大将から DEFENSE.r の円を組の色で薄く塗る（本人が案B を選んだ 2026-12-03）
 const DEF_FLOOR_ALPHA = 0.3;
@@ -278,6 +279,7 @@ html.touch #fx .skill span:last-child{display:none}
 #fx .me .bd span{position:absolute;left:calc(var(--z) * 2px);top:50%;transform:translateY(-50%);font:bold calc(var(--z) * 5px) sans-serif;text-shadow:0 0 2px #000}
 #fx .me .nm{margin-top:calc(var(--z) * 3px);font:bold calc(var(--z) * 7px) sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #fx .mm{position:absolute;right:calc(var(--z) * 4px);top:calc(var(--z) * ${MM_TOP}px);width:calc(var(--z) * ${MAP.width * MINI}px);height:calc(var(--z) * ${MAP.height * MINI}px);pointer-events:auto;touch-action:none}
+#fx .mm.big{right:calc(var(--z) * ${MM_BX}px);top:calc(var(--z) * ${MM_BY}px);width:calc(var(--z) * ${MM_BIG * MM_W}px);height:calc(var(--z) * ${MM_BIG * MM_H}px)}
 #fx .killer{position:absolute;left:${50 + C.KO_CUTIN_GAP / 2}%;transform:translateX(-50%);bottom:22%;height:62%;display:none}
 #fx .killer img{height:100%}
 #fx .kohow,#fx .cut .how{position:absolute;right:0;top:4%;white-space:nowrap;color:#fff;font:900 calc(var(--z) * 14px) sans-serif;-webkit-text-stroke:calc(var(--z) * .5px) #000;text-shadow:0 0 4px #000,0 0 4px #000}
@@ -512,6 +514,7 @@ export class GameScene extends Phaser.Scene {
   mmCam: { x: number; y: number } | null = null; // ミニマップを押している間のカメラの位置（ワールド座標）
   mouseAt: { x: number; y: number } | null = null; // マウスの位置（画面の clientX/Y）
   aimFrom: { mouse: { x: number; y: number } | null; touch: { id: number; x: number; y: number; nx: number; ny: number } | null } | null = null; // 技の矢印を出した時のマウスの位置・技ボタンに触れた指（nx,ny: 今の位置）
+  mmBig = false; // コアブレイク: ミニマップを拡大している（押すと拡大。コアを押すと復活する場所に選ぶ。ほかの所を押している間は視点を動かす。外を押すと閉じる）
   mmHeld = false; // 直前のフレームでミニマップの視点だった（離したら即座に自キャラへ戻す）
   koedBy: { kc: string | null; how: string } | null = null; // 自分を倒した相手と手段
   badSt = { s: null as string | null, at: 0 }; // 自分の欄の悪行の数字に最後に書いた文字と時刻（fb1130 N16）
@@ -890,7 +893,17 @@ export class GameScene extends Phaser.Scene {
     let held: number | null = null;
     const at = (e: PointerEvent) => { const b = mm.getBoundingClientRect(); this.mmCam = { x: Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)) * C.MAP_W, y: Math.max(0, Math.min(1, (e.clientY - b.top) / b.height)) * C.MAP_H }; };
     mm.addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('pointerdown', (e) => { if (this.mmBig && !mm.contains(e.target as Node)) this.mmBig = false; }, true);
     mm.addEventListener('pointerdown', (e) => {
+      if (this.snap?.mode === 'core') {
+        if (held !== null || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        e.preventDefault();
+        if (!this.mmBig) { this.mmBig = true; return; }
+        const b = mm.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * C.MAP_W, y = ((e.clientY - b.top) / b.height) * C.MAP_H, sn = this.snap, my = sn.players.find((p: any) => p.id === sn.me)?.team;
+        const c = sn.bosses.find((o: any) => o.team === my && Math.hypot(o.x - x, o.y - 30 - y) <= (14 * T) / (MINI * MM_BIG));
+        if (c) { sendC2S(this.room, 'spawn', { i: c.base }); return; }
+        held = e.pointerId; mm.setPointerCapture(e.pointerId); at(e); return;
+      }
       if (held !== null || (e.pointerType === 'mouse' && e.button !== 2)) return; // PCは右クリックだけ
       e.preventDefault(); held = e.pointerId; mm.setPointerCapture(e.pointerId); at(e);
     });
@@ -1472,6 +1485,11 @@ export class GameScene extends Phaser.Scene {
     c.beginPath(); c.arc(cx, cy, R + 3, Math.PI * 0.62, Math.PI * 1.38); c.stroke(); c.beginPath(); c.arc(cx, cy, R + 3, -Math.PI * 0.38, Math.PI * 0.38); c.stroke();
     c.fillStyle = '#23262b'; c.fillRect(22, 4, 20, 5); c.fillRect(24, 57, 16, 5);
     t.refresh();
+    const u = this.textures.createCanvas('turret_idle', 32, 42)!, d = u.context; // タレットの仮絵（台座・胴・砲身）
+    d.fillStyle = '#23262b'; d.beginPath(); d.moveTo(4, 42); d.lineTo(9, 30); d.lineTo(23, 30); d.lineTo(28, 42); d.fill();
+    d.fillStyle = '#4a515c'; d.fillRect(8, 14, 16, 17); d.fillStyle = '#23262b'; d.fillRect(13, 2, 6, 14); d.fillRect(11, 0, 10, 4);
+    d.fillStyle = '#7dffb0'; d.fillRect(12, 19, 8, 6);
+    u.refresh(); this.anims.create({ key: 'turret_blink', frames: [{ key: 'turret_idle' }], frameRate: 1 });
     this.anims.create({ key: 'core_blink', frames: [{ key: 'core_idle' }], frameRate: 1 }); // draw の瞬きの呼び出しに合わせる（絵は変わらない）
     const h = this.textures.createCanvas('core_glow', 96, 96)!, gr = h.context.createRadialGradient(48, 48, 14, 48, 48, 48); // 球体の後ろの光（加算にしない: 描画命令を増やさない）
     gr.addColorStop(0, 'rgba(110,255,170,.6)'); gr.addColorStop(1, 'rgba(110,255,170,0)');
@@ -1704,14 +1722,15 @@ export class GameScene extends Phaser.Scene {
       if (s.mode === 'core') { this.coreTex(); draw('boss' + b.key, 'core', b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP / C.CORE.cores.length, 1, C.CORE.scale / 2); } // コアブレイク: 球体のコア（上・中・下。net.ts が場の物 core を s.bosses に入れ替えている）
       else draw('boss' + b.team, BOSS_CHAR[b.team], b.team, q.x + bx, q.y, b.team === 0 ? 0 : Math.PI, b.hp, C.BOSS_HP, 1, C.DOT_SCALE * 2);
     }
-    // コアブレイク: コアの光と、守り手（コアの横の大将キャラ。行動不能の間は半透明で戻るまでの秒）
+    // コアブレイク: コアの光と、タレット（止まっている間は半透明で戻るまでの秒）、復活する場所の印
     if (s.mode === 'core') {
       { const on = new Set<string>(); for (const b of s.bosses) { on.add(b.key); this.coreFx(b.key, s.phase !== 'ended' && this.inView(b.x, b.y - 60, 120) ? b : null); } for (const [k, f] of this.coreFxs) if (!on.has(k)) { f.destroy(); this.coreFxs.delete(k); } } // 壊れたコアの光は消す
-      for (const e of s.ents) if (e.kind === 'guard' || e.kind === 'guardDown') {
-        const down = e.kind === 'guardDown';
-        draw('e' + e.id, BOSS_CHAR[e.team], e.team, e.x, e.y, e.team === 0 ? 0 : Math.PI, down ? 0 : e.hp, C.CORE.guard.hp, down ? 0.45 : 1, C.DOT_SCALE);
-        this.label(`guard${e.id}`, down ? `行動不能 ${Math.max(0, e.v ?? 0)}` : '守り手', e.x, e.y - 52, '', labelSeen);
+      for (const e of s.ents) if (e.kind === 'turret' || e.kind === 'turretDown') {
+        const down = e.kind === 'turretDown';
+        draw('e' + e.id, 'turret', e.team, e.x, e.y, 0, down ? 0 : e.hp, C.CORE.turret.hp, down ? 0.45 : 1, 1);
+        if (down) this.label(`turret${e.id}`, `復活 ${Math.max(0, e.v ?? 0)}`, e.x, e.y - 44, '', labelSeen);
       }
+      { const mt = s.players.find((p: any) => p.id === s.me)?.team; for (const b of s.bosses) if (b.team === mt && b.base === s.spawn) this.label('spawnAt', '復活地点', b.x, b.y + 16, '', labelSeen); }
     }
     // ブイブイ・コバコ（中立）: 進む向きを見て、頭上に荷物の中身のアイコン
     for (const c of s.couriers) {
@@ -1741,7 +1760,7 @@ export class GameScene extends Phaser.Scene {
     setCss($('.mm'), 'display', this.introCam || s.phase === 'waiting' ? 'none' : 'block');
     if (mmOn) camera.stopFollow();
     else if (this.mmHeld && meUnit && !freeCam && !fcam) { camera.centerOn(meUnit.s.x, meUnit.s.y); camera.startFollow(meUnit.s, true, C.CAM_LERP, C.CAM_LERP); }
-    else if (this.mmHeld && freeCam) camera.centerOn(this.me.x, this.me.y);
+    else if (this.mmHeld && freeCam && s.mode !== 'core') camera.centerOn(this.me.x, this.me.y); // コアブレイク: 反省中は離しても動かした先のまま
     this.mmHeld = mmOn;
     if (mmOn) camera.centerOn(this.mmCam!.x, this.mmCam!.y);
     else if (freeCam) {
@@ -1999,12 +2018,15 @@ export class GameScene extends Phaser.Scene {
     { const am = mine?.aim ?? C.AIM_MODES[this.ctl.aimMode], t = `照準<br>${s.mode === 'core' && am === 'boss' ? 'コア' : AIM_SHORT[am]}`; if ($('.aimb').innerHTML !== t) $('.aimb').innerHTML = t; }
     // ミニマップ
     const ui = this.ui.clear();
+    if (s.phase !== 'playing' || s.mode !== 'core') this.mmBig = false;
+    { const B = this.mmBig ? MM_BIG : 1, mx0 = C.VIEW_W - 4 - MM_W; setCls($('.mm'), 'big', this.mmBig); this.miniImg.setScale(B).setPosition(this.mmBig ? MM_BX + MM_BIG * MM_W : C.VIEW_W - 4, this.mmBig ? MM_BY : MM_TOP); ui.setScale(B).setPosition(this.mmBig ? MM_BX - B * mx0 : 0, this.mmBig ? MM_BY - B * MM_TOP : 0); }
     const mx = C.VIEW_W - 4 - MAP.width * MINI, my = MM_TOP, ms = MINI / T;
     for (const p of s.players) if (p.alive && (p.team === myTeam || !views(p).some((v) => v.bare))) ui.fillStyle(p.id === s.me ? 0xffffff : TEAM_COLOR[p.team]).fillRect(mx + (p.id === s.me ? this.me.x : p.x) * ms - 1, my + (p.id === s.me ? this.me.y : p.y) * ms - 1, 3, 3);
     // 大将: 味方は常時、敵は見えている間は塗り、見えていなければ最後に見た位置を枠だけ
     const foeBoss = s.bosses.find((x: any) => x.team !== myTeam);
     if (foeBoss) this.lastSeenBoss = { x: foeBoss.x, y: foeBoss.y };
     for (const bo of s.bosses) ui.fillStyle(TEAM_COLOR[bo.team]).fillRect(mx + bo.x * ms - 2, my + bo.y * ms - 2, 5, 5).lineStyle(1, 0xffffff).strokeRect(mx + bo.x * ms - 2, my + bo.y * ms - 2, 5, 5);
+    if (s.mode === 'core') for (const bo of s.bosses) if (bo.team === myTeam && bo.base === s.spawn) ui.lineStyle(1, 0xffffff).strokeCircle(mx + bo.x * ms + 0.5, my + bo.y * ms + 0.5, 6); // 復活する場所に選んでいるコア
     if (mine && !foeBoss && this.lastSeenBoss) ui.lineStyle(1, TEAM_COLOR[1 - myTeam]).strokeRect(mx + this.lastSeenBoss.x * ms - 3, my + this.lastSeenBoss.y * ms - 3, 7, 7);
     // ブイブイ・コバコ（両陣営）: 荷物の色の四角に白い縁
     for (const c of s.couriers) ui.fillStyle(ITEM_COLOR[`box_${c.box}`]).fillRect(mx + c.x * ms - 2, my + c.y * ms - 2, 5, 5).lineStyle(1, 0xffffff).strokeRect(mx + c.x * ms - 2, my + c.y * ms - 2, 5, 5);
