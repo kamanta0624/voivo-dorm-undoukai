@@ -600,7 +600,6 @@ export class GameScene extends Phaser.Scene {
 
   preload() {
     for (const k of DOT_KEYS) for (const f of DOT_FRAMES) this.load.image(`${k}_${f}`, `assets/gen/dot/${k}/${f}.png`);
-    this.load.image('crystal', CRYSTAL.src);
     for (const [k, f] of DOT_EXTRA) this.load.image(`${k}_${f}`, `assets/gen/dot/${k}/${f}.png`); // 技の見た目用のコマ（client/skills）
     // マップチップ: 包み（public/assets/mapchip.bin、管理外。mapcrypt1）を読み、戻した PNG を読み込みに足す（元の PNG は配らない）
     this.load.binary('chippack', CHIP_PACK);
@@ -1532,20 +1531,35 @@ export class GameScene extends Phaser.Scene {
   // 1枚にコア（左上＝既定のコマ）・光（glow）を並べる: 画像の種類を増やさない（種類が多く映ると描画命令が増える。render_policy の core1）
   coreTex() {
     if (this.textures.exists('core0_idle')) return;
-    const W = CRYSTAL.w, H = CRYSTAL.h, n = SHADOW.length, gx = W * n + 2, SP = 3; // SP: 影の1ドット(px)
+    const W = CRYSTAL.w, H = CRYSTAL.h, n = SHADOW.length, gx = W * n + 2;
     TEAM_COLOR.forEach((col, team) => {
       const t = this.textures.createCanvas(`core${team}_idle`, gx + 96, 96)!, c = t.context, rgb = [(col >> 16) & 255, (col >> 8) & 255, col & 255], css = (a: number) => `rgba(${rgb.join(',')},${a})`;
-      c.drawImage(this.textures.get('crystal').getSourceImage() as HTMLImageElement, 0, 0);
-      const d = c.getImageData(0, 0, W, H), a = d.data;
-      for (let i = 0; i < a.length; i += 4) { const l = Math.round(Math.max(0, Math.min(1, (a[i] / 255 - 0.4) / 0.55)) * 5) / 5, hi = Math.max(0, l - 0.8) * 5; for (let k = 0; k < 3; k++) a[i + k] = Math.min(255, rgb[k] * (0.18 + 0.82 * l ** 1.6) + 200 * hi * hi); } // 暗い所は組の色を濃く、明るい所は白く光らせる
-      c.putImageData(d, 0, 0);
-      for (let m = 1; m < n; m++) c.drawImage(t.getSourceImage() as HTMLCanvasElement, 0, 0, W, H, m * W, 0, W, H); // 影の種類ごとにコマを並べる
-      const dark = `rgb(${rgb.map((v) => Math.round(v * 0.3)).join(',')})`;
-      SHADOW.forEach((mk, m) => { // 閉じ込められた物の影（水晶の中央。水晶の外にははみ出さない）
-        const ox = m * W + Math.round(W / 2 - (mk[0].length * SP) / 2), oy = Math.round(H * 0.55 - (mk.length * SP) / 2);
-        c.save(); c.beginPath(); c.rect(m * W, 0, W, H); c.clip(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = dark;
-        mk.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { c.globalAlpha = row[i] === 'x' ? 0.9 : 0.7; c.fillRect(ox + i * SP, oy + j * SP, SP, SP); } });
-        c.restore();
+      // コアの絵: 忘れられた物（影）を核に結晶化した塊。39x42 のドットに結晶の柱を描き（後ろの小さな柱 → 影の入った大きな柱 → 足もとの塊）、2倍で並べる
+      const mix = (k: number, wt = 0) => `rgb(${rgb.map((v) => Math.round(v * k + 255 * wt)).join(',')})`, lite = mix(0.6, 0.42), body = mix(0.95), deep = mix(0.62), line = mix(0.32), dark = mix(0.25);
+      const DW = W / 2, DH = H / 2;
+      const prism = (g: CanvasRenderingContext2D, bx: number, by: number, deg: number, w: number, L: number, clipOnly = false) => {
+        const a = (deg * Math.PI) / 180, ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux, sh = L - w * 0.6;
+        const P0 = [bx - vx * w / 2, by - vy * w / 2], P1 = [bx + vx * w / 2, by + vy * w / 2], P2 = [P1[0] + ux * sh, P1[1] + uy * sh], TIP = [bx + ux * L, by + uy * L], P4 = [P0[0] + ux * sh, P0[1] + uy * sh];
+        const poly = (pts: number[][]) => { g.beginPath(); g.moveTo(pts[0][0], pts[0][1]); for (const q of pts.slice(1)) g.lineTo(q[0], q[1]); g.closePath(); };
+        poly([P0, P1, P2, TIP, P4]); if (clipOnly) return;
+        g.fillStyle = line; g.fill(); g.lineWidth = 1; g.strokeStyle = line; g.stroke();
+        const m0 = [bx, by], mid = (p: number[], q: number[], k: number) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k];
+        poly([mid(P0, m0, 0.12), m0, TIP, mid(P4, TIP, 0.12)]); g.fillStyle = vx < 0 ? body : lite; g.fill(); // 左の面
+        poly([m0, mid(P1, m0, 0.12), mid(P2, TIP, 0.12), TIP]); g.fillStyle = vx < 0 ? lite : deep; g.fill(); // 右の面
+      };
+      SHADOW.forEach((mk, m) => {
+        const o = document.createElement('canvas'); o.width = DW; o.height = DH;
+        const g = o.getContext('2d')!;
+        for (const [x, y, d, w, L] of [[11, 39, -118, 8, 21], [28, 39, -62, 9, 24], [5, 41, -148, 6, 12], [34, 41, -32, 6, 13]]) prism(g, x, y, d, w, L); // 後ろの小さな柱
+        prism(g, 19.5, 40, -90, 17, 38); // 影の入った大きな柱
+        g.save(); prism(g, 19.5, 40, -90, 17, 38, true); g.clip(); g.fillStyle = dark; // 閉じ込められた物の影（大きな柱の中だけ）
+        const ox = Math.round(19.5 - mk[0].length / 2), oy = Math.round(22 - mk.length / 2);
+        mk.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { g.globalAlpha = row[i] === 'x' ? 0.85 : 0.6; g.fillRect(ox + i, oy + j, 1, 1); } });
+        g.restore();
+        for (const [x, y, d, w, L] of [[14, 42, -100, 6, 9], [25, 42, -75, 6, 10]]) prism(g, x, y, d, w, L); // 足もとの小さな柱（床の根と融合する所）
+        g.fillStyle = '#ffffff'; g.fillRect(14, 8, 1, 6); g.fillRect(15, 6, 1, 2); // つや
+        const id = g.getImageData(0, 0, DW, DH), px = id.data; for (let i = 3; i < px.length; i += 4) px[i] = px[i] > 110 ? 255 : 0; g.putImageData(id, 0, 0); // ドットの縁をぼかさない
+        c.imageSmoothingEnabled = false; c.drawImage(o, m * W, 0, W, H);
       });
       { const gr = c.createRadialGradient(gx + 48, 48, 14, gx + 48, 48, 48); gr.addColorStop(0, css(0.6)); gr.addColorStop(1, css(0)); c.fillStyle = gr; c.fillRect(gx, 0, 96, 96); } // 水晶の後ろの光（加算にしない: 描画命令を増やさない）
       t.refresh();
