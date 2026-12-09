@@ -65,6 +65,7 @@ async function run(engine: 'chromium' | 'webkit') {
     await send('e2eSupplyAt', { at: [170, 60] }); await send('e2eTimeLeft', { sec: 184 }); await page.waitForFunction(() => !!(window as any).snap.supply, null, { timeout: 10000 });
     const q = await snap('s.supply.spots[0]'); await send('e2eTeleport', { x: q.x - 40, y: q.y + 30 }); await sleep(500);
     await measure('物資の予告');
+    await send('e2eSupplyAt', { at: [] }); // 以後の場面は大将戦と同じ条件で比べる（物資でパワーアップ・アシストが出ると、スロットを外して測っている基準と揃わない）
     await send('e2eTeleport', home); await sleep(500);
   }
   await measure('歩く', async () => { for (const k of ['d', 's', 'a', 'w', 'd']) await keys(k, 1000); });

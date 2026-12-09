@@ -207,6 +207,8 @@ export const CONFIG = {
   // コアは給湯室の中心に置き、動かない・反撃しない・移動しない。HP は BOSS_HP。TOKU.core は相手コアに与えたダメージ1あたりの徳
   CORE: {
     rooms: 1, // コアブレイクの常設の部屋の数（部屋の一覧では先頭に出す）
+    cores: ['library', 'kitchen', 'svcC'], // コアを置く部屋（上・中・下。左右で同じ部屋）。HP は BOSS_HP を等分。全部壊すと勝ち（陣営の HP の合計は room.bosses[陣営].hp）。守り手は中（cores[mid]）のコアの横
+    mid: 1,
     scale: 3, // コアの表示倍率（大将は2。仮絵の球体 64x84 は、この半分の倍率で同じ大きさになる）
     door: { x: [46, 50], y: 52 }, // 給湯室の下の壁に開ける出入口（タイル。陣営0の側。陣営1は左右対称）
     // 守り手（コアの横に立つ自陣の大将キャラ。場の物 guard）: off＝コアからの横の距離(px。マップ中央の側)、hp が0で down 秒の行動不能のあと満タンで戻る
@@ -214,7 +216,6 @@ export const CONFIG = {
     guard: { off: 64, hp: 300, down: 10, shotFrom: 0.5 },
     free: ['hit', 'ko', 'eat'], // 徳が減らなくなる行動（TOKU の key）。ko・eat の悪行ポイントは今の量のまま足す。hit は足さない
     stars: [3, 6, 10, 15, 20], // 注目度の星: 悪行ポイントがこの値以上で ★1〜★5
-    courierBox: 0.05, // コバコを倒した時に荷物を落とす確率
     // 物資イベント: 残り at 秒（±jitter 秒）に中立エリア（COURIER_ROUTE の部屋）のどこかへ物資。warn 秒前に予告。n＝個数（2個以上は 全員パワーアップ・アシスト assistMin 以上・通常 の順）
     supply: { at: [180, 60], n: [1, 3], jitter: 15, warn: 15, assistMin: 2, gap: 64, box: { hp: 200, r: 16 } },
     botSupply: 2, // Bot: 物資（予告中・落ちた後）へ向かう人数（陣営ごと。近い順）

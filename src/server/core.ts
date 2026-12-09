@@ -1,9 +1,10 @@
 // コアブレイク（handoff_core1）: 部屋のモードが core の時だけ動く処理。大将戦（boss）からは呼ばれない。形は skills と同じ「関数(room, …)」
-// コアは room.bosses をそのまま使う（給湯室の中心・動かない・反撃しない・移動しない）。守り手は場の物（guard）
+// コアは場の物（core。上・中・下の部屋に1つずつ・動かない・反撃しない）。room.bosses は陣営のコアの HP の合計。守り手は場の物（guard）
 import type { GameRoom, Player, Boss, Ent } from './GameRoom';
 import { CONFIG as C, Pt, wallRects, seeRects, roomKindAt } from '../shared/config';
 import { lineOfSight, inRect } from '../shared/geom';
 import { ENTS } from './skills';
+import { visionRadius } from '../shared/chars';
 import MAP from '../shared/map.json';
 
 const T = C.TILE, K = C.CORE;
@@ -13,17 +14,41 @@ for (let x = K.door.x[0]; x <= K.door.x[1]; x++) DOORS.push([x, K.door.y], [MAP.
 const TILES = MAP.tiles.map((row, y) => DOORS.reduce((r, [dx, dy]) => (dy === y ? r.slice(0, dx) + '.' + r.slice(dx + 1) : r), row));
 const WALLS = wallRects(TILES), SEE = seeRects(TILES);
 
-// 試合の初期状態（GameRoom.setup の後）: 出入口を開け、コアを給湯室の中心へ、守り手を横に置く。出入口は「壊れた壁」として送る（クライアントは壁破壊と同じ経路で描き直す）
+// 試合の初期状態（GameRoom.setup の後）: 出入口を開け、コアを上・中・下の部屋に置き（場の物 core）、守り手を中のコアの横に置く。出入口は「壊れた壁」として送る（クライアントは壁破壊と同じ経路で描き直す）
+// room.bosses[陣営] は「陣営のコアの HP の合計」として使う（HUD・時間切れの判定・実況・決着はそのまま）。位置は中のコア。攻撃の対象にはならない
 export function setup(room: GameRoom) {
   Object.assign(room, { tiles: [...TILES], walls: WALLS, seeWalls: SEE, broken: DOORS.map((d) => [...d]), coreDrop: [0, 0], supply: null, supplyN: 0, supplyLog: [] });
   room.supplyAt = K.supply.at.map((a) => a + (Math.random() * 2 - 1) * K.supply.jitter);
-  room.setBossRooms(['kitchen']);
+  room.setBossRooms(K.cores);
   for (const b of room.bosses) {
-    const c = room.bases[b.team][0];
-    Object.assign(b, { base: 0, x: c.x, y: c.y + 30 }); // 30: 大きいドットが部屋の真ん中に見えるように足元を下げる
+    room.bases[b.team].forEach((c, i) => room.ents.push({ id: room.nextId++, kind: 'core', team: b.team, owner: '', x: c.x, y: c.y + 30, hx: c.x, hy: c.y + 30, r: C.BOSS_RADIUS, hp: C.BOSS_HP / K.cores.length, body: 'unit', dot: K.scale, i })); // 30: 大きい絵が部屋の真ん中に見えるように足元を下げる
+    const c = room.bases[b.team][K.mid];
+    Object.assign(b, { base: K.mid, x: c.x, y: c.y + 30 });
     const gx = c.x + (b.team === 0 ? 1 : -1) * K.guard.off;
     room.ents.push({ id: room.nextId++, kind: 'guard', team: b.team, owner: '', x: gx, y: b.y, hx: gx, hy: b.y, r: C.PLAYER_RADIUS, hp: K.guard.hp, body: 'unit', dot: 1, cooldownUntil: 0, shotAt: 0 });
   }
+}
+
+// 陣営の残っているコア
+export const cores = (room: GameRoom, team: number) => room.ents.filter((e) => e.kind === 'core' && e.team === team);
+// コア: 動かない。自陣の視界を持つ。どこにあるかは両陣営に見える
+ENTS.core = { fog: false, update(_room: GameRoom, e: Ent) { e.x = e.hx; e.y = e.hy; }, eye: () => visionRadius() }; // はじかれても戻る
+// コアに当てた: コアの HP と陣営の合計（room.bosses）を同じだけ減らす。最後の1つが壊れたら合計を0にして決着
+export function hitCore(room: GameRoom, e: Ent, dmg: number, p: Player) {
+  const pool = room.bosses[e.team];
+  if (room.phase !== 'playing' || (room.bossGuard && p.bot)) return;
+  const d = Math.min(dmg, e.hp!);
+  e.hp! -= d;
+  if (e.hp! <= 0) { room.removeEnt(e); Object.assign(pool, { x: e.x, y: e.y }); room.addFx({ x: e.x, y: e.y, team: e.team }, 'aura', { r: 60, color: 'ult' }); } // 合計の位置＝最後に壊れたコア（決着演出の場所）
+  room.damageBoss(pool, cores(room, e.team).length ? d : pool.hp, p);
+}
+// Bot の担当のコア: 外側（上・下）から。陣営の中の順番で振り分ける（アシストは一番近いコア）。返すのは合計（room.bosses）にコアの位置を載せたもの
+export function pick(room: GameRoom, team: number, p: Player): Boss {
+  const pool = room.bosses[team], cs = cores(room, team).sort((u, v) => Number(u.i === K.mid) - Number(v.i === K.mid) || u.i - v.i);
+  if (!cs.length) return pool;
+  const mates = [...room.players.values()].filter((q) => q.team === p.team && !q.assist).map((q) => q.id).sort();
+  const c = p.assist || !mates.includes(p.id) ? [...cs].sort((u, v) => Math.hypot(u.x - p.x, u.y - p.y) - Math.hypot(v.x - p.x, v.y - p.y))[0] : cs[mates.indexOf(p.id) % cs.length];
+  return { ...pool, x: c.x, y: c.y };
 }
 
 // 守り手の攻撃の激しさ: コアの HP の係数だけ（BOSS_INTENSITY.hp。時間の係数は使わない）
@@ -33,6 +58,7 @@ const intensity = (room: GameRoom, team: number) => { const H = C.BOSS_INTENSITY
 ENTS.guard = {
   fog: true,
   update(room: GameRoom, e: Ent) {
+    if (!cores(room, e.team).some((c) => c.i === K.mid)) return room.removeEnt(e); // 中のコアが壊れたら守り手もいなくなる
     e.x = e.hx; e.y = e.hy;
     const obs = room.obstacles(), k = intensity(room, e.team);
     if (room.bosses[e.team].hp / C.BOSS_HP <= K.guard.shotFrom && room.now >= e.shotAt) room.bossShots(e as any, k, obs);
@@ -49,6 +75,7 @@ ENTS.guard = {
 ENTS.guardDown = {
   fog: true,
   update(room: GameRoom, e: Ent) {
+    if (!cores(room, e.team).some((c) => c.i === K.mid)) return room.removeEnt(e);
     e.v = Math.ceil(e.until - room.now); // 描画用: 戻るまでの秒
     if (room.now >= e.until) Object.assign(e, { kind: 'guard', body: 'unit', hp: K.guard.hp, v: undefined, cooldownUntil: 0 });
   },

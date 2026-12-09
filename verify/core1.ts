@@ -27,6 +27,7 @@ async function open(b: any, room: string, video = false) {
 // 待機画面でコアブレイクを選び、出撃して GAME START まで
 async function start(p: Page, char: string) {
   await send(p, 'mode', { mode: 'core' });
+  await send(p, 'e2eBossGuard', { on: true }); // Bot はコアを削らない（確認の途中で中のコアが壊れて守り手がいなくならないように）
   check('e2e の部屋をコアブレイクにできる', await until(p, (s) => s.mode === 'core', 3000));
   await sleep(300); await shot(p, `c02_lobby_core_${char}`);
   await p.click(`.card[data-k="${char}"]`); await p.click('#okbtn'); await p.click('#okbtn');
@@ -46,7 +47,8 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
   await send(A, 'e2eBossGuard', { on: true }); await send(A, 'e2eNoAuto', { on: true }); await send(A, 'e2eSlotMiss', { on: true });
   let s = await snap(A);
   const my = (await me(A)).team, own = s.bosses.find((x: any) => x.team === my);
-  check('コアは給湯室・HP 満タン', !!own && own.hp === C.BOSS_HP && s.bossRooms.join() === 'kitchen');
+  const owns = s.bosses.filter((x: any) => x.team === my);
+  check('コアは上・中・下の3つ・HP は3等分で満タン', owns.length === 3 && owns.every((x: any) => Math.abs(x.hp - C.BOSS_HP / 3) < 0.01) && s.bossRooms.join() === C.CORE.cores.join() && s.teams[my].bossHpRatio === 1);
   check('守り手が両陣営に1体ずつ（自陣は見える）', s.ents.filter((e: any) => e.kind === 'guard' && e.team === my).length === 1);
   // 自陣のコア・守り手・出入口
   await send(A, 'e2eTeleport', { x: own.x - 90 * (my === 0 ? 1 : -1), y: own.y + 40 }); await sleep(900);
@@ -66,29 +68,30 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
   await sleep(1300);
   check('守り手が近づいた敵を攻撃する', (await me(A)).hp < hp0, { before: hp0, after: (await me(A)).hp });
   await shot(A, 'c07_guard_attack');
+  // 守り手を倒す: 行動不能 → 満タンで戻る
+  const gx = fg.x + 45 * (my === 0 ? -1 : 1); // コアと反対側・コアが射程に入らない距離（コアは体が大きく、近いと照準がコアへ行く）
+  await stay(A, gx, fg.y); await send(A, 'e2eTeleport', { x: gx, y: fg.y }); await send(A, 'aim', { mode: 'nearest' }); await send(A, 'e2eNoAuto', { on: false });
+  let downed = false;
+  for (let i = 0; i < 400 && !downed; i++) { await sleep(250); await stay(A, gx, fg.y); downed = (await snap(A)).ents.some((e: any) => e.kind === 'guardDown' && e.team !== my); }
+  await send(A, 'e2eNoAuto', { on: true });
+  check('守り手は HP 0 で行動不能になる', downed, await A.evaluate(() => { const x = (window as any).snap; return { ents: x.ents.filter((e: any) => e.kind !== 'core').map((e: any) => [e.kind, e.team, Math.round(e.hp ?? -1)]), cores: x.bosses.map((b: any) => [b.team, b.base, Math.round(b.hp)]), me: x.players.filter((q: any) => q.id === x.me).map((q: any) => [Math.round(q.x), Math.round(q.y), q.alive, q.aim]) }; }));
+  await sleep(300); await shot(A, 'c09_guard_down');
+  check('行動不能の守り手は guard.down 秒で HP 満タンで戻る', await until(A, (x) => x.ents.some((e: any) => e.kind === 'guard' && e.team !== my && e.hp === C.CORE.guard.hp), (C.CORE.guard.down + 3) * 1000));
+  await A.evaluate(() => ((window as any).tokuFx = [])); s = await snap(A); const hpB = s.bosses.filter((x: any) => x.team !== my).reduce((a: number, x: any) => a + x.hp, 0); // 守り手を倒す間の巻き添えの分を除いて測る
   const cx = foe.x - 60 * (my === 0 ? 1 : -1), cy = foe.y + 10;
   await stay(A, cx, cy); await send(A, 'e2eTeleport', { x: cx, y: cy }); await send(A, 'aim', { mode: 'boss' }); await send(A, 'e2eNoAuto', { on: false });
-  for (let i = 0; i < 80; i++) { await sleep(250); await stay(A, cx, cy); } // HP を戻しながらコアを殴る
+  for (let i = 0; i < 30; i++) { await sleep(250); await stay(A, cx, cy); } // HP を戻しながらコアを殴る（壊しきらない長さ）
   await send(A, 'e2eNoAuto', { on: true });
   s = await snap(A);
-  const foe2 = s.bosses.find((x: any) => x.team !== my), lost = C.BOSS_HP - foe2.hp;
+  const lost = hpB - s.bosses.filter((x: any) => x.team !== my).reduce((a: number, x: any) => a + x.hp, 0);
   check('コアを殴ると HP が減る', lost > 0, { lost });
   const tfx: [string, number][] = await A.evaluate(() => (window as any).tokuFx), coreD = tfx.filter(([t]) => t === C_TEXT).reduce((a, [, d]) => a + d, 0);
   check('コアへの攻撃で徳が減る（ダメージ1あたり TOKU.core）', Math.abs(coreD - C.TOKU.core * lost) < 0.02, { shown: coreD, want: C.TOKU.core * lost });
   check('攻撃が当たるだけの徳の減りは無い', !tfx.some(([t]) => t === C.TOKU_TEXT.hit), tfx.slice(0, 3));
   const newMats: number = await A.evaluate(([id, mine]) => [...(window as any).matIds].filter(([k, x]: [number, number]) => k > id && (mine === 0 ? x > 1552 : x < 1552)).length, [maxId0, my] as const);
   check('減らした徳と同じ量の資材が相手の陣に出る', newMats >= Math.floor((-C.TOKU.core * lost) / C.TOKU.material) && newMats > 0, { newMats, want: (-C.TOKU.core * lost) / C.TOKU.material });
-  check('コアは反撃しない・動かない', foe2.x === foe.x && foe2.y === foe.y);
+  { const f2 = s.bosses.find((x: any) => x.key === foe.key); check('コアは動かない', !!f2 && f2.x === foe.x && f2.y === foe.y); }
   await shot(A, 'c08_core_attack');
-  // 守り手を倒す: 行動不能 → 満タンで戻る
-  const gx = fg.x + 26 * (my === 0 ? -1 : 1);
-  await stay(A, gx, fg.y); await send(A, 'e2eTeleport', { x: gx, y: fg.y }); await send(A, 'aim', { mode: 'nearest' }); await send(A, 'e2eNoAuto', { on: false });
-  let downed = false;
-  for (let i = 0; i < 400 && !downed; i++) { await sleep(250); await stay(A, gx, fg.y); downed = (await snap(A)).ents.some((e: any) => e.kind === 'guardDown' && e.team !== my); }
-  await send(A, 'e2eNoAuto', { on: true });
-  check('守り手は HP 0 で行動不能になる', downed);
-  await sleep(300); await shot(A, 'c09_guard_down');
-  check('行動不能の守り手は guard.down 秒で HP 満タンで戻る', await until(A, (x) => x.ents.some((e: any) => e.kind === 'guard' && e.team !== my && e.hp === C.CORE.guard.hp), (C.CORE.guard.down + 3) * 1000));
   await send(A, 'e2eReveal', { on: false });
   // 注目度の星
   await send(A, 'e2eTeleport', { x: own.x, y: own.y + 70 }); await send(A, 'e2eChar', { char: 'aru' });
@@ -148,15 +151,25 @@ const b = await chromium.launch({ executablePath: '/Applications/Google Chrome.a
   await until(A, (s) => s.phase === 'intro', 8000);
   await until(A, (s) => s.phase === 'playing', 30000); // 開幕演出も録画に入れる
   await send(A, 'e2eReveal', { on: true }); await sleep(200);
-  const s = await snap(A), my = (await me(A)).team, foe = s.bosses.find((x: any) => x.team !== my);
-  await send(A, 'e2eTeleport', { x: foe.x - 60 * (my === 0 ? 1 : -1), y: foe.y + 10 }); await send(A, 'aim', { mode: 'boss' });
-  await send(A, 'e2eSpeed', { k: 3 });
-  let done = false;
-  for (let i = 0; i < 400 && !done; i++) { await sleep(300); await send(A, 'e2eChar', { char: 'aru' }); const x = await snap(A); if (!x.players.find((q: any) => q.id === x.me)?.alive) { await until(A, (y) => y.players.find((q: any) => q.id === y.me)?.alive, 30000); await send(A, 'e2eTeleport', { x: foe.x - 60 * (my === 0 ? 1 : -1), y: foe.y + 10 }); } done = x.phase !== 'playing'; }
+  const my = (await me(A)).team;
+  await send(A, 'aim', { mode: 'boss' }); await send(A, 'e2eSpeed', { k: 3 });
+  // 残っている相手コアを1つずつ壊す（中 → 上 → 下）。1つ・2つ壊しただけでは決着しない
+  let done = false, at = '', left = 3, early = false;
+  for (let i = 0; i < 900 && !done; i++) {
+    await sleep(300); await send(A, 'e2eChar', { char: 'aru' });
+    const x = await snap(A), foe = x.bosses.find((q: any) => q.team !== my), alive = x.players.find((q: any) => q.id === x.me)?.alive;
+    done = x.phase !== 'playing';
+    const n = x.bosses.filter((q: any) => q.team !== my).length;
+    if (n < left) { left = n; if (n > 0 && done) early = true; if (n === 2) { await send(A, 'e2eSpeed', { k: 1 }); await sleep(400); await shot(A, 'c19_core_1_down'); await send(A, 'e2eSpeed', { k: 3 }); } }
+    if (done || !foe) continue;
+    if (!alive) { await until(A, (y) => y.players.find((q: any) => q.id === y.me)?.alive, 30000); at = ''; }
+    if (at !== foe.key) { at = foe.key; await send(A, 'e2eTeleport', { x: foe.x - 60 * (my === 0 ? 1 : -1), y: foe.y + 10 }); }
+  }
+  check('コアを1つ・2つ壊しただけでは決着しない', !early && left === 0, { left });
   await send(A, 'e2eSpeed', { k: 1 });
   check('相手コアを倒すと決着の演出に入る', done);
   check('コア撃破で試合が終わる（倒した側の勝ち）', await until(A, (x) => x.phase === 'ended' && x.teams[1 - x.winner]?.bossHpRatio === 0, 30000), (await snap(A)).teams.map((t: any) => t.bossHpRatio));
-  await sleep(1500); await shot(A, 'c19_corekill_result');
+  await sleep(1500); await shot(A, 'c20_corekill_result');
   const v = A.video();
   await A.context().close();
   if (v) log(`  video: ${await v.path()}`);

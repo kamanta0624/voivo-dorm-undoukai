@@ -124,6 +124,7 @@ export type Thing =
   | { k: 'e'; o: Ent; x: number; y: number; r: number }
   | { k: 'c'; o: Courier; x: number; y: number; r: number };
 export const thingId = (t: Thing) => (t.k === 'p' ? `p:${t.o.id}` : t.k === 'boss' ? `boss:${t.o.team}` : `${t.k}:${t.o.id}`);
+export const isBossThing = (t: Thing) => t.k === 'boss' || (t.k === 'e' && t.o.kind === 'core'); // 大将、またはコアブレイクのコア
 export const isUnit = (t: Thing) => t.k === 'p' || t.k === 'boss' || (t.k === 'e' && t.o.body === 'unit'); // ユニット（プレイヤー・大将・ユニット扱いの場の物）
 
 export class GameRoom extends Room {
@@ -251,6 +252,8 @@ export class GameRoom extends Room {
   }
 
   // 大将の部屋を決める（その試合の出現・逃亡先と自宅）
+  // Bot が向かう・守る大将。コアブレイクでは、その陣営の残っているコアのうち p の担当（Core.pick）の位置
+  bossFor(team: number, p: Player): Boss { return this.core ? Core.pick(this, team, p) : this.bosses[team]; }
   setBossRooms(names: string[]) {
     this.bossRooms = names;
     ({ bases: this.bases, homes: this.homes } = roomLayout(names));
@@ -593,6 +596,7 @@ export class GameRoom extends Room {
   inDefense(p: Player) {
     const b = this.bosses[p.team];
     if (p.assist || !p.alive || !b) return false;
+    if (this.core) return Core.cores(this, p.team).some((c) => Math.hypot(p.x - c.x, p.y - c.y) <= C.DEFENSE.r || inRect(p.x, p.y, this.homes[p.team][c.i]));
     return Math.hypot(p.x - b.x, p.y - b.y) <= C.DEFENSE.r || inRect(p.x, p.y, this.homes[p.team][b.base]);
   }
   // 防衛が付いている: 範囲に居るか、範囲を出て DEFENSE.linger 秒以内（guard2）
@@ -997,7 +1001,6 @@ export class GameRoom extends Room {
     this.couriers = [];
     this.courierKo = { x: c.x, y: c.y };
     this.courierAt = this.now + C.COURIER.respawn;
-    if (this.core && Math.random() >= C.CORE.courierBox) return void this.addFx({ x: c.x, y: c.y, team: -1 }, 'aura', { r: 30, color: 'ult' }); // コアブレイク: 基本は徳だけ。荷物（モダンは高確率保留）はまれ
     if (this.modern) { const m = this.teams[team]?.m; if (m) m.nextHigh = true; this.addFx({ x: c.x, y: c.y, team: -1 }, 'aura', { r: 30, color: 'ult' }); return; }
     this.items.push({ id: this.nextId++, kind: `box_${c.box}`, team: -1, x: c.x, y: c.y });
     this.addFx({ x: c.x, y: c.y, team: -1 }, 'aura', { r: 30, color: c.box });
@@ -1013,7 +1016,7 @@ export class GameRoom extends Room {
     const out: Thing[] = [];
     for (const e of this.players.values()) if (e.team !== team && e.alive) out.push({ k: 'p', o: e, x: e.x, y: e.y, r: C.PLAYER_RADIUS });
     const b = this.bosses[1 - team];
-    out.push({ k: 'boss', o: b, x: b.x, y: b.y, r: C.BOSS_RADIUS });
+    if (!this.core) out.push({ k: 'boss', o: b, x: b.x, y: b.y, r: C.BOSS_RADIUS }); // コアブレイクのコアは場の物（core）
     for (const o of this.ents) if (o.body === 'unit' && o.team !== team) out.push({ k: 'e', o, x: o.x, y: o.y, r: o.r });
     for (const o of this.couriers) if (o.team !== team) out.push({ k: 'c', o, x: o.x, y: o.y, r: C.PLAYER_RADIUS });
     return out;
@@ -1102,12 +1105,12 @@ export class GameRoom extends Room {
     const units = inRange.filter(isUnit);
     const byDist = (a: Thing[]) => [...a].sort((u, v) => d(u) - d(v))[0] ?? null;
     const wanted = this.teams[1 - p.team]?.wanted;
-    if (p.assist && p.char === 'shirakami') return units.find((t) => t.k === 'boss') ?? null; // 白上虎太郎は大将だけを攻撃
+    if (p.assist && p.char === 'shirakami') return byDist(units.filter(isBossThing)); // 白上虎太郎は大将だけを攻撃
     if (p.assist) { const ea = units.find((t) => t.k === 'p' && t.o.assist); if (ea) return ea; } // アシストは相手のアシストを優先
     if (p.bot && !p.assist && wanted) { const w = units.find((t) => t.k === 'p' && t.o.id === wanted); if (w) return w; } // Bot は指名手配中の敵を優先
     if (units.length) {
       if (p.aim === 'lowhp') return [...units].sort((u, v) => (u.o as any).hp - (v.o as any).hp)[0];
-      if (p.aim === 'boss') return units.find((t) => t.k === 'boss') ?? byDist(units);
+      if (p.aim === 'boss') return byDist(units.filter(isBossThing)) ?? byDist(units);
       return byDist(units);
     }
     return byDist(inRange);
@@ -1240,6 +1243,7 @@ export class GameRoom extends Room {
     this.rec.aa = aa; // 試合の記録: 与ダメの内訳（通常攻撃／技。dmglog1）
     if (t.k === 'p') { this.killDef = this.src ? this.src.def : this.defending(p); try { this.damagePlayer(t.o, dmg, p.id, false, aa ? '通常攻撃' : p.assist ? '技' : CHARS[p.char]?.skill.name ?? '技'); } finally { this.killDef = null; } } // killDef: この当たりで倒した時の防衛
     else if (t.k === 'boss') this.damageBoss(t.o, dmg, p);
+    else if (t.k === 'e' && t.o.kind === 'core') Core.hitCore(this, t.o, dmg, p);
     else if (t.k === 'e') { const h = t.o.hp!; t.o.hp! -= dmg; this.rec.ent(p, this.players.get(t.o.owner), Math.min(dmg, Math.max(0, h)), t.o.hp! <= 0); if (t.o.hp! <= 0) { this.removeEnt(t.o); ENTS[t.o.kind]?.down?.(this, t.o); this.cm.entDown(p, t.o, aa); } }
     this.rec.aa = false;
   }
@@ -1456,7 +1460,7 @@ export class GameRoom extends Room {
   bodies() {
     return [
       ...[...this.players.values()].filter((p) => p.alive).map((p) => ({ x: p.x, y: p.y, r: C.PLAYER_RADIUS })),
-      ...this.bosses.map((b) => ({ x: b.x, y: b.y, r: C.BOSS_RADIUS })),
+      ...(this.core ? [] : this.bosses.map((b) => ({ x: b.x, y: b.y, r: C.BOSS_RADIUS }))),
       ...this.ents.filter((e) => e.body === 'unit').map((e) => ({ x: e.x, y: e.y, r: e.r })),
     ];
   }
@@ -1606,7 +1610,7 @@ export class GameRoom extends Room {
     for (const p of this.players.values()) {
       if (!p.assist || !p.alive || this.now < p.skillReadyAt) continue;
       const U = C.ASSIST.units[p.char], k = lvMult(C.POWER_MULT, p.tier), d = (o: Pt) => Math.hypot(o.x - p.x, o.y - p.y);
-      const foes = this.enemyThings(p.team).filter((t) => (t.k === 'p' || t.k === 'boss') && this.targetable(t) && d(t) <= U.sense);
+      const foes = this.enemyThings(p.team).filter((t) => (t.k === 'p' || isBossThing(t)) && this.targetable(t) && d(t) <= U.sense);
       if (p.char === 'kurono' && foes.length) {
         this.warns.push({ id: this.nextId++, team: p.team, owner: p.id, x: p.x, y: p.y, r: U.r, at: this.now + U.warn, dmg: U.dmg * k, follow: p.id }); // 自分中心（予告の間も付いていく）
       } else if (p.char === 'ritsu' && foes.length) {
@@ -1691,7 +1695,7 @@ export class GameRoom extends Room {
   }
   // soracannon の Bot の考え。扱ったら true（扱わない＝ふつうの流れ。守り役は p.role の guard）
   scThink(p: Player, obs: Rect[]) {
-    const t = p.team, sc = this.sc[t]!, S = C.BOT_SORA, sora = this.scSora(t), boss = this.bosses[1 - t];
+    const t = p.team, sc = this.sc[t]!, S = C.BOT_SORA, sora = this.scSora(t), boss = this.bossFor(1 - t, p);
     const go = (to: Pt, key: string) => { p.goal = key; Bots.botGoto(this, p, to, obs); };
     const dist = (o: Pt) => Math.hypot(o.x - p.x, o.y - p.y);
     if (p !== sora) { // 偵察役: 発射の準備の間（残り prep 秒）、そら役以外で最初の Bot が敵の大将を視界に入れに行く（大将は攻撃しない）
@@ -1752,7 +1756,7 @@ export class GameRoom extends Room {
   visibleTo(team: number, x: number, y: number, obs: Rect[]): boolean {
     const eyes = [...this.players.values()].filter((p) => p.team === team).map((p) => ({ x: p.x, y: p.y, r: eyeRadius(p.char, p.alive ? null : this.now - p.koAt, p.assist, p.alive && this.powered(p), this.focusMult(p)) }));
     const b = this.bosses[team];
-    eyes.push({ x: b.x, y: b.y, r: visionRadius() });
+    if (!this.core) eyes.push({ x: b.x, y: b.y, r: visionRadius() }); // コアブレイクはコア（場の物）が視界を持つ
     for (const e of this.ents) { const r = e.team === team && ENTS[e.kind].eye?.(e); if (r) eyes.push({ x: e.x, y: e.y, r }); } // 視界を持つ場の物
     return eyes.some((e) => e.r > 0 && Math.hypot(e.x - x, e.y - y) <= e.r && lineOfSight(e.x, e.y, x, y, obs));
   }

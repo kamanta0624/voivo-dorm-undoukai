@@ -1478,15 +1478,15 @@ export class GameScene extends Phaser.Scene {
     h.context.fillStyle = gr; h.context.fillRect(0, 0, 96, 96); h.refresh();
   }
   // コアの後ろの光: 置いた物を使い回す（毎フレーム描き直さない。render_policy 3）。b が null（見えない・画面外・倒れた）の間は隠す
-  coreFxs = new Map<number, Phaser.GameObjects.Image>();
+  coreFxs = new Map<string, Phaser.GameObjects.Image>();
   boxAt = new Map<number, number>(); // 物資の箱が出た時刻（降ってくる動き用）
-  coreFx(team: number, b: { x: number; y: number } | null) {
-    let f = this.coreFxs.get(team);
+  coreFx(key: string, b: { x: number; y: number } | null) {
+    let f = this.coreFxs.get(key);
     if (!f) {
       if (!b) return;
       f = this.add.image(b.x, b.y - 84 * (C.CORE.scale / 2) * 0.85 + 34 * (C.CORE.scale / 2), 'core_glow').setScale(C.CORE.scale * 0.75).setDepth(10 + b.y / 10000 - 0.002);
       this.tweens.add({ targets: f, alpha: { from: 0.5, to: 1 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-      this.coreFxs.set(team, f);
+      this.coreFxs.set(key, f);
     }
     if (f.visible !== !!b) f.setVisible(!!b);
   }
@@ -1700,13 +1700,13 @@ export class GameScene extends Phaser.Scene {
         if (ko >= K.shake) continue;
         if (ko >= 0) bx = K.amp * F.bossScale * (1 - ko / K.shake) * Math.sin(ko * K.hz * Math.PI * 2);
       }
-      const q = this.interp.at('boss' + b.team, now) ?? b;
-      if (s.mode === 'core') { this.coreTex(); draw('boss' + b.team, 'core', b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP, 1, C.CORE.scale / 2); } // コアブレイク: 球体のコア
+      const q = this.interp.at('boss' + (b.key ?? b.team), now) ?? b;
+      if (s.mode === 'core') { this.coreTex(); draw('boss' + b.key, 'core', b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP / C.CORE.cores.length, 1, C.CORE.scale / 2); } // コアブレイク: 球体のコア（上・中・下。net.ts が場の物 core を s.bosses に入れ替えている）
       else draw('boss' + b.team, BOSS_CHAR[b.team], b.team, q.x + bx, q.y, b.team === 0 ? 0 : Math.PI, b.hp, C.BOSS_HP, 1, C.DOT_SCALE * 2);
     }
     // コアブレイク: コアの光と、守り手（コアの横の大将キャラ。行動不能の間は半透明で戻るまでの秒）
     if (s.mode === 'core') {
-      for (const t of [0, 1]) { const b = s.bosses.find((b: any) => b.team === t); this.coreFx(t, b && b.hp > 0 && s.phase !== 'ended' && this.inView(b.x, b.y - 60, 120) ? b : null); }
+      { const on = new Set<string>(); for (const b of s.bosses) { on.add(b.key); this.coreFx(b.key, s.phase !== 'ended' && this.inView(b.x, b.y - 60, 120) ? b : null); } for (const [k, f] of this.coreFxs) if (!on.has(k)) { f.destroy(); this.coreFxs.delete(k); } } // 壊れたコアの光は消す
       for (const e of s.ents) if (e.kind === 'guard' || e.kind === 'guardDown') {
         const down = e.kind === 'guardDown';
         draw('e' + e.id, BOSS_CHAR[e.team], e.team, e.x, e.y, e.team === 0 ? 0 : Math.PI, down ? 0 : e.hp, C.CORE.guard.hp, down ? 0.45 : 1, C.DOT_SCALE);
