@@ -195,13 +195,15 @@ export class Director {
 
   // ---- 送信 ----
   // コアブレイクでは「大将」の語を文言に含むパターンを出さない（[大将] の部品は名前なので出す。handoff_core1）
-  private coreOk = (k: string, p: number) => !this.room.core || !patterns(k)[p].replace(/\[大将\]/g, '').includes('大将');
+  // あわせて「ボイボ寮」の入ったパターンも出さない（コアブレイクのマップは廃墟。coreblock_look）
+  private coreOk = (k: string, p: number) => !this.room.core || !/大将|ボイボ寮/.test(patterns(k)[p].replace(/\[大将\]/g, ''));
   private say(k: string, a: Args, allowed?: number[]): Say | null {
     const n = patterns(k).length;
     if (!n) return null;
     if (this.room.core) { allowed = (allowed ?? [...Array(n).keys()]).filter((p) => this.coreOk(k, p)); if (!allowed.length) return null; }
     const p = pickPattern(n, this.lastPat.get(k), this.rnd(), allowed);
     this.lastPat.set(k, p);
+    if (this.room.core && a.場所) a = { ...a, 場所: 'core:' + a.場所 }; // コアブレイクは廃墟の部屋名で読む（shared/commentary.ts の place）
     return { k, p, a };
   }
   // 発話を待ち行列に入れる。bt: 同じ戦闘の単発撃破、merge: この戦闘の待っている単発撃破を捨てて統合する（連続・まとめ）
@@ -299,7 +301,7 @@ export class Director {
   }
 
   // ---- 試合の進行 ----
-  intro() { this.emit([this.say('pre_match', { 組: [0, 1] })]); }
+  intro() { this.emit([this.say(this.room.core ? 'pre_match_core' : 'pre_match', { 組: [0, 1] })]); }
   play() { this.emit([this.say('start', {})]); }
   // 決着演出の段ごと（GameRoom の finale）: 決着の瞬間に待っているものを捨てる。大将撃破は 爆発（boss）で大将撃破 → 止め（killer）で止めのキャラ → WIN（win）で勝った組、
   // 時間切れは 時間切れ（timeup）→ WIN で勝った組（引き分けは引き分け）。捨てない種類なので、喋り終わる前に次の段が来たら順に続ける

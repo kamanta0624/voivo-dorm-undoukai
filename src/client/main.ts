@@ -68,7 +68,7 @@ const LOBBY_COLOR = { stat: '#ffe066', melee: '#ff7a3c', shot: '#3cb4ff', empty:
 const PICK_SEND_MS = 200; // 待機画面: 表示キャラの切り替えをサーバーへ送る間隔の下限（カーソルを動かすたびに送らない）
 const ITEM_COLOR: Record<string, number> = { heal: 0x66ff99, box_ult: 0xff66ff, box_assist: 0x66ccff, assist: 0x66ccff, box_all: 0xffd040, box_star: 0x8fffe0 }; // box_all・box_star: コアブレイクの物資
 const ITEM_LABEL: Record<string, string> = { heal: '回復', box_ult: 'パワーアップ箱', box_assist: 'アシスト箱', box_all: '全員パワーアップ箱', box_star: `アシスト${C.ASSIST_TAGS[C.CORE.supply.assistMin]}箱` };
-export const SUPPLY_ROOM: Record<string, string> = { entrance: '玄関', hall: 'ホール', smoking: 'ウッドデッキ' }; // 物資の予告の部屋の名前（コアブレイク）
+export const SUPPLY_ROOM: Record<string, string> = { entrance: 'ロビー', hall: 'アリーナ', smoking: '搬入口' }; // 物資の予告の部屋の名前（コアブレイク。廃墟の部屋名）
 const PAYOUT_LABEL: Record<string, string> = { ult: 'パワーアップ', assist: 'アシスト' };
 // バフ／デバフ欄: サーバーの buffs の key → [名前, 良い効果か]。技名は技名定義から。ここにない key は出さない
 export const BUFF: Record<string, [string, boolean]> = {

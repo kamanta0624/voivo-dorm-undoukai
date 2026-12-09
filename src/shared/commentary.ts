@@ -45,7 +45,7 @@ export const keep = (k: string) => /^(end_|rev_|mvp_|close|alldown|boss\d|kill_|
 
 // 話題カテゴリ（同じ話題のクールタイム CM.topicCd の単位）。イベントキーの先頭一致で決める。null は対象外（決着・試合後）
 const TOPICS: [string, RegExp][] = [
-  ['pre', /^pre_t[12]$/], ['match', /^pre_match$/], ['engage', /^(engage_|join$)/], ['chase', /^chase_/],
+  ['pre', /^pre_t[12]$/], ['match', /^pre_match(_core)?$/], ['engage', /^(engage_|join$)/], ['chase', /^chase_/],
   ['kill', /^(kill_|add_)/], ['streak', /^multi$/], ['sum', /^sum/], ['board', /^board_/],
   ['dodge', /^play_dodge$/], ['funnel', /^play_funnel$/], ['courier', /^(play_courier|play_box_|idle_courier)/], ['steal', /^play_steal$/], ['bossNear', /^play_boss_near$/],
   ['assist', /^(play_assist_|play_rampage|idle_assist)/], ['reflect', /^(alldown|idle_reflect)$/], ['bossHp', /^(boss\d|boss_warn|idle_bosshp)/], ['bossForm', /^(boss_form2|boss_move|idle_form)$/],
@@ -82,8 +82,10 @@ const who = (key: string): Clip[] => {
 };
 const gumi = (team: number): Clip => { const t = P.team[TEAM_GUMI[team]]; return { text: t, sub: t }; };
 // 場所: 左右で名前が違う部屋（台本で [左, 右]）と中央の部屋は名前だけ、左右で同じ名前の場所は「[組]側の[場所]」（1つの部品）。{字幕|読み} 可
+// コアブレイクの場所はサーバーが「core:」を付けて送る（廃墟の部屋名 place_core で読む。docs の coreblock_look）
 const place = (id: string): Clip[] => {
-  const m = id.match(/^(.*)_([LR])$/), v = P.place[m ? m[1] : id];
+  const core = id.startsWith('core:'); if (core) id = id.slice(5);
+  const m = id.match(/^(.*)_([LR])$/), v = (core ? P.place_core : P.place)[m ? m[1] : id];
   if (!v) return [];
   const t: string = Array.isArray(v) ? v[m?.[2] === 'R' ? 1 : 0] : v;
   if (!m || Array.isArray(v)) return [{ text: reading(t), sub: subtitle(t) }];
@@ -99,7 +101,7 @@ function nameValues(t: string): string[] {
   if (t === '[大将]') return y(P.boss);
   if (t === '[技]') return y(P.skill);
   if (t === '[組]') return Object.values(P.team) as string[];
-  if (t === '[場所]' || t === '[場所では]') return [...new Set(MAP.rooms.map((r) => r.id))].flatMap((id) => place(id).map((c) => c.text + (t === '[場所では]' ? P.dewa : '')));
+  if (t === '[場所]' || t === '[場所では]') return [...new Set(MAP.rooms.map((r) => r.id))].flatMap((id) => [...place(id), ...place('core:' + id)].map((c) => c.text + (t === '[場所では]' ? P.dewa : '')));
   if (t === '[n分]') return Object.values(P.min) as string[];
   if (t === '[n人で]') return Object.values(P.nin) as string[];
   return [...Array(21).keys()].map(String);
