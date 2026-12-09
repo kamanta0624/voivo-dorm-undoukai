@@ -213,6 +213,7 @@ export class GameRoom extends Room {
   sortieLeft: number | null = null; // 出撃: 開始が決まってから戦闘画面へ移るまでの残り秒数（常設の部屋だけ。SORTIE_SEC）。null は出撃前
   lobbyLeft: number | null = null; // 待機画面: 選択猶予の残り秒数（最初の出撃で始まり、止まらない）。null は未開始
   modern = C.SLOT_MODE === 'modern'; // この試合のスロットがモダンか（startMatch で CONFIG.SLOT_MODE から決める）
+  calm = false; // e2e: 関門の測定中は Bot（アシスト含む）が攻撃・技をせず、壁も壊れない（測る5秒の中身を Bot の動きでぶれさせない。E2E_HOOKS のときだけ変わる）
   slotMiss = false; // e2e: スロットの自然な回転を外れに固定（技の検証中にウルト変身で技が出なくならないように）
   noAuto = new Set<string>(); // e2e: 自動攻撃しないプレイヤーid（E2E_HOOKS のときだけ使う）
   introMess: Pt = { x: 0, y: 0 }; // 新開幕でカメラが映す「散らかったマップの一角」
@@ -830,7 +831,7 @@ export class GameRoom extends Room {
       const lt = this.lagT(p), rt = lt === null ? null : this.pickTarget(p, undefined, lt);
       if (rt && this.meleeAt(p, rt)) p.tgt = rt;
       else if (C.NET_REWIND_TGT && lt !== null && p.tgt && this.meleeAt(p, p.tgt)) p.tgt = null; // aarewind1 C: 巻き戻した相手が近接で届かないなら、今の位置の相手へは振らない（狙いは今・判定は巻き戻しのずれで空振りになるため）
-      if (p.tgt && !locked && this.now >= p.cooldownUntil && !this.effect(p, 'noAuto') && !this.noAuto.has(p.id) && (p.bot || p.recallAt === null)) this.attack(p.id, this.aimAt(p, p.tgt));
+      if (p.tgt && !locked && this.now >= p.cooldownUntil && !this.effect(p, 'noAuto') && !this.noAuto.has(p.id) && !(this.calm && p.bot) && (p.bot || p.recallAt === null)) this.attack(p.id, this.aimAt(p, p.tgt));
     }
   }
 
@@ -1553,6 +1554,7 @@ export class GameRoom extends Room {
   // 壊せる壁を n 段階進める（WALL_HITS 段階で破壊）。hit: この発動で段階を進めたマス（1回の発動で同じマスは1回まで）。段階を進めたマスを [x, y, 進んだ段階数] で返す
   hitWalls(tiles: number[][], hit: Set<number>, n = 1, by?: Player) { // by: 壊したキャラ（記録用）
     const adv: number[][] = [], gone: number[][] = [];
+    if (this.calm) return adv; // e2e: 関門の測定中は壁が壊れない
     for (const [x, y] of tiles) {
       const k = y * MAP.width + x;
       if (hit.has(k) || this.tiles[y]?.[x] !== '#') continue;

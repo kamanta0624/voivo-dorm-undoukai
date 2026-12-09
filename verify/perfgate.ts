@@ -38,9 +38,11 @@ async function run(engine: 'chromium' | 'webkit') {
   const snap = (f: string) => page.evaluate(`(() => { const s = window.snap, me = s.players.find((p) => p.id === s.me); return ${f}; })()`) as Promise<any>;
   const scenes: Scene[] = [];
   const measure = async (name: string, act: () => Promise<void> = async () => {}) => {
+    await send('e2eCalm', { on: true }); await sleep(300); // 測る5秒は Bot の攻撃・技・壁破壊を止める（自キャラが倒される・壁が壊れる回だけ数字が跳ねるぶれを消す。基準は変えない）
     const m0 = await metrics(); await page.evaluate(() => (window as any).__pg.start());
     const at = Date.now(); await act(); await sleep(Math.max(0, SEC * 1000 - (Date.now() - at)));
     const c = await page.evaluate(() => (window as any).__pg.stop()), m1 = await metrics(), secs = (Date.now() - at) / 1000;
+    await send('e2eCalm', { on: false });
     const vw = 852 * 393, ly = layers.filter((l: any) => l.drawsContent);
     scenes.push({ name, secs, c, ...(m0 && m1 ? { cdp: { recalc: (m1.RecalcStyleCount - m0.RecalcStyleCount) / secs, layout: (m1.LayoutCount - m0.LayoutCount) / secs, recalcMs: ((m1.RecalcStyleDuration - m0.RecalcStyleDuration) * 1000) / secs, layoutMs: ((m1.LayoutDuration - m0.LayoutDuration) * 1000) / secs }, layers: { n: ly.length, full: ly.filter((l: any) => l.width * l.height >= vw * 0.9).length, mb: ly.reduce((a: number, l: any) => a + l.width * l.height * 4, 0) / 1e6 } } : {}) });
   };

@@ -175,7 +175,7 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
   // 0. 技: CTが明けていて範囲内に対象がいれば使う
   // パワーアップ中（pending でない）は、敵大将が BOT_SKILL_SENSE 以内に見えていれば技を大将の向きへ（技の照準 skillAim が指名手配の敵より大将を選ぶ。kbdef1 ループ前の修正b）
   const ub = p.ult && !p.ult.pending && !p.assist ? room.bossFor(1 - p.team, p) : null, ubA = ub && Math.hypot(ub.x - p.x, ub.y - p.y) <= C.BOT_SKILL_SENSE && room.visibleTo(p.team, ub.x, ub.y, obs) ? Math.atan2(ub.y - p.y, ub.x - p.x) : undefined;
-  if (room.phase === 'playing' && room.now >= p.skillReadyAt + (ph?.skillDelay ?? 0) && !room.effect(p, 'noSkill') && !(room.practice && p.id === 'foe' && room.foeMode !== 'bot') && room.botSkillUseful(p)) room.skill(p.id, ubA); // 練習の攻撃なしは技も使わない
+  if (room.phase === 'playing' && !room.calm && room.now >= p.skillReadyAt + (ph?.skillDelay ?? 0) && !room.effect(p, 'noSkill') && !(room.practice && p.id === 'foe' && room.foeMode !== 'bot') && room.botSkillUseful(p)) room.skill(p.id, ubA); // 練習の攻撃なしは技も使わない
   // マクロ kbtoku（kbdef1 3回目）: 陣営の徳が keep 未満の間、守り役・パワーアップ中・攻め上がり中でない者は徳を減らす行動を控える（自分から敵を追わない＝自陣側の敵・自分を最近撃った敵・指名手配の敵だけと戦う、盗み食いしない、救援・敵アシストの処理をしない）
   const kd = room.kd[p.team], kv = C.BOT_KBDEF.variants[room.macros[p.team].split('+')[0]], gi = kd ? kd.guards.indexOf(p.id) : -1;
   const save = !!kd && !!kv && kv.keep !== undefined && room.teams[p.team].toku < kv.keep && gi < 0 && !(p.ult && !p.ult.pending) && !kd.push;

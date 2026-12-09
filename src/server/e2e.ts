@@ -88,6 +88,8 @@ export const E2E_HANDLERS = {
   // 自キャラの変身（パワーアップ）を解き、落ちている荷物の箱を片付ける
   e2eClearUlt: (room: GameRoom, c: Client) => { const p = room.players.get(room.owners.get(c.sessionId) ?? ''); if (p?.ult) room.endUlt(p); room.items = room.items.filter((it) => !it.kind.startsWith('box_')); },
   // スロットの自然な回転を外れに固定する（e2eSlot で結果を決める回転は別）
+  // 関門の測定中: Bot（アシスト含む）は攻撃・技をせず、壁は壊れない
+  e2eCalm: (room: GameRoom, _c: Client, m: { on: boolean }) => { room.calm = m.on; },
   e2eSlotMiss: (room: GameRoom, _c: Client, m: { on: boolean }) => { room.slotMiss = m.on; },
   // 敵大将に、拠点移動が起きるだけのダメージを与える（拠点移動・第2形態の確認用）
   e2eBossMove: (room: GameRoom, c: Client) => {
