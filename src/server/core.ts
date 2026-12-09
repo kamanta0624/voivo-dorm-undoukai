@@ -51,7 +51,7 @@ export function hitCore(room: GameRoom, e: Ent, dmg: number, p: Player) {
   if (room.phase !== 'playing' || (room.bossGuard && p.bot)) return;
   const d = Math.min(dmg, e.hp!);
   e.hp! -= d; e.hitAt = room.now; // hitAt: Bot の守り（botDefend）
-  if (e.hp! <= 0) { room.removeEnt(e); Object.assign(pool, { x: e.x, y: e.y }); room.explode(e.team, e.x, e.y, C.BOSS_BLAST.r, C.BOSS_BLAST.dmg); } // 合計の位置＝最後に壊れたコア（決着演出の場所）
+  if (e.hp! <= 0) { room.removeEnt(e); Object.assign(pool, { x: e.x, y: e.y }); room.explode(e.team, e.x, e.y, C.BOSS_BLAST.r, C.BOSS_BLAST.dmg); const left = cores(room, e.team); if (left.length) room.cm.coreBroken(e.team, e, left.length === 1 ? left[0] : undefined); } // 実況: 1つ割れた・残り1つ（最後の1つは決着の end_boss） // 合計の位置＝最後に壊れたコア（決着演出の場所）
   room.damageBoss(pool, cores(room, e.team).length ? d : pool.hp, p);
 }
 // Bot の担当のコア: 外側（上・下）から。陣営の中の順番で振り分ける（アシストは一番近いコア）。返すのは合計（room.bosses）にコアの位置を載せたもの

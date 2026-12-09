@@ -41,17 +41,17 @@ export const priority = (k: string): number => {
   return 1; // つなぎ・試合前
 };
 // 待たされても捨てないセリフ（決着・全員反省中・大将HP・撃破系（単発・連続・まとめ）・試合後）。ほかは発生から CM.drop 秒で捨てる
-export const keep = (k: string) => /^(end_|rev_|mvp_|close|alldown|boss\d|kill_|add_|multi|sum)/.test(k);
+export const keep = (k: string) => /^(end_|rev_|mvp_|close|alldown|boss\d|boss_break|boss_last|kill_|add_|multi|sum)/.test(k);
 
 // 話題カテゴリ（同じ話題のクールタイム CM.topicCd の単位）。イベントキーの先頭一致で決める。null は対象外（決着・試合後）
 const TOPICS: [string, RegExp][] = [
   ['pre', /^pre_t[12]$/], ['match', /^pre_match(_core)?$/], ['engage', /^(engage_|join$)/], ['chase', /^chase_/],
   ['kill', /^(kill_|add_)/], ['streak', /^multi$/], ['sum', /^sum/], ['board', /^board_/],
-  ['dodge', /^play_dodge$/], ['funnel', /^play_funnel$/], ['courier', /^(play_courier|play_box_|idle_courier)/], ['steal', /^play_steal$/], ['bossNear', /^play_boss_near$/],
-  ['assist', /^(play_assist_|play_rampage|idle_assist)/], ['reflect', /^(alldown|idle_reflect)$/], ['bossHp', /^(boss\d|boss_warn|idle_bosshp)/], ['bossForm', /^(boss_form2|boss_move|idle_form)$/],
+  ['dodge', /^play_dodge$/], ['funnel', /^play_funnel$/], ['courier', /^(play_courier|play_box_|idle_courier)/], ['steal', /^play_steal$/], ['bossNear', /^play_boss_near(_core)?$/],
+  ['assist', /^(play_assist_|play_rampage|idle_assist)/], ['reflect', /^(alldown|idle_reflect)$/], ['bossHp', /^(boss\d|boss_warn|boss_break|boss_last|idle_bosshp)/], ['bossForm', /^(boss_form2|boss_move|idle_form)$/],
   ['slot', /^(slot_|pen_|idle_slot)/], ['flow', /^(reverse|idle_flow)$/], ['time', /^(start|sit_|left\d|idle_time)/],
   ['toku', /^idle_toku/], ['power', /^idle_power$/], ['wanted', /^idle_wanted$/], ['wall', /^idle_wall$/], ['loot', /^idle_loot$/],
-  ['killer', /^idle_killer$/], ['bossDmg', /^idle_bossdmg$/], ['bad', /^idle_bad$/], ['chat', /^chat:/],
+  ['killer', /^idle_killer$/], ['bossDmg', /^idle_bossdmg(_core)?$/], ['bad', /^idle_bad$/], ['chat', /^chat:/],
 ];
 export const topicOf = (k: string): string | null => (/^(end_|rev_|mvp_|close)/.test(k) ? null : TOPICS.find(([, re]) => re.test(k))?.[0] ?? k);
 
