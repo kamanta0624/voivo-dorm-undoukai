@@ -829,6 +829,14 @@ export class GameScene extends Phaser.Scene {
     if (on === this.mapDull) return;
     this.mapDull = on;
     paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.eroCores = [];
+    this.homesKey = ''; this.defKey = ''; // 陣地の床の色も塗り直す
+  }
+  // 陣地の床の組の色。廃墟の背景（コアブレイク）では同じくすみをかける
+  homeTint(t: number) {
+    const c = HOME_TINT[t];
+    if (!this.mapDull) return c;
+    const D = C.MAP_DULL, v = [(c >> 16) & 255, (c >> 8) & 255, c & 255], y = 0.3 * v[0] + 0.59 * v[1] + 0.11 * v[2];
+    return v.map((x, i) => Math.max(0, Math.min(255, Math.round((y + (x - y) * D.sat) * D.light * D.tint[i])))).reduce((a, x) => (a << 8) | x, 0);
   }
   // コアの部屋の侵食: 残っているコアの分をマップの絵に描く。コアが無くなったら、その範囲を元の部屋へ描き戻す（その範囲だけ GPU へ送る）
   eroCores: EroCore[] = [];
@@ -861,7 +869,7 @@ export class GameScene extends Phaser.Scene {
     if (key === this.defKey) return;
     this.defKey = key;
     if (!b || !h) { this.defImg.setVisible(false); return; }
-    const R = C.DEFENSE.r, col = HOME_TINT[b.team];
+    const R = C.DEFENSE.r, col = this.homeTint(b.team);
     const x0 = Math.floor(Math.min(h.x, b.x - R)), y0 = Math.floor(Math.min(h.y, b.y - R)), x1 = Math.ceil(Math.max(h.x + h.w, b.x + R)), y1 = Math.ceil(Math.max(h.y + h.h, b.y + R));
     const g = this.make.graphics({}, false);
     g.fillStyle(col, 1).fillRect(h.x - x0, h.y - y0, h.w, h.h).fillCircle(b.x - x0, b.y - y0, R);
@@ -874,7 +882,7 @@ export class GameScene extends Phaser.Scene {
   applyHomes(names: string[]) {
     this.homes = roomLayout(names).homes;
     this.homeG.clear();
-    this.homes.forEach((hs, t) => hs.forEach((h) => this.homeG.fillStyle(HOME_TINT[t], HOME_TINT_ALPHA).fillRect(h.x, h.y, h.w, h.h)));
+    this.homes.forEach((hs, t) => hs.forEach((h) => this.homeG.fillStyle(this.homeTint(t), HOME_TINT_ALPHA).fillRect(h.x, h.y, h.w, h.h)));
     for (const r of MAP.rooms) {
       if (!r.team || !names.includes(r.id.replace(/_[LR]$/, ''))) continue;
       const v = r.team === 'kiritan' ? 3 : 4;
@@ -1527,21 +1535,10 @@ export class GameScene extends Phaser.Scene {
     const W = CRYSTAL.w, H = CRYSTAL.h, gx = W + 2;
     TEAM_COLOR.forEach((col, team) => {
       const t = this.textures.createCanvas(`core${team}_idle`, gx + 96, 96)!, c = t.context, rgb = [(col >> 16) & 255, (col >> 8) & 255, col & 255], css = (a: number) => `rgba(${rgb.join(',')},${a})`;
-      { // コアの絵（試作）: 結晶に閉じ込められた古いテレビ。画面にコメントが流れている。39x42 のドットを2倍で描く
-        const o = document.createElement('canvas'); o.width = W / 2; o.height = H / 2;
-        const g = o.getContext('2d')!, R = (col: string, x: number, y: number, w: number, h: number) => { g.fillStyle = col; g.fillRect(x, y, w, h); }, K = '#2a2630';
-        const tri = (col: string, pts: number[]) => { g.fillStyle = col; g.beginPath(); g.moveTo(pts[0], pts[1]); for (let k = 2; k < pts.length; k += 2) g.lineTo(pts[k], pts[k + 1]); g.fill(); };
-        for (const [x0, x1] of [[19, 10], [20, 29]]) for (let k = 0; k <= 8; k++) R(K, Math.round(x0 + (x1 - x0) * k / 8), 9 - k, 1, 1); // アンテナ
-        R(K, 9, 0, 2, 2); R(K, 28, 0, 2, 2); R(K, 17, 8, 6, 2);
-        R(K, 3, 10, 33, 24); R('#efe6d2', 4, 11, 31, 22); R('#cfc4ac', 4, 30, 31, 3); // 本体
-        R(K, 6, 13, 22, 17); R('#1c2440', 7, 14, 20, 15); // 画面
-        for (const [x, y, w, col] of [[9, 16, 9, '#fff'], [20, 16, 5, '#fff'], [7, 19, 6, '#fff'], [15, 19, 11, css(1)], [11, 22, 12, '#fff'], [8, 25, 4, '#ffe45a'], [14, 25, 12, '#fff'], [18, 27, 8, '#fff']] as [number, number, number, string][]) R(col, x, y, w, 1); // コメント
-        R(K, 30, 14, 4, 4); R('#8a8478', 31, 15, 2, 2); R(K, 30, 20, 4, 4); R('#8a8478', 31, 21, 2, 2); for (let y = 26; y < 31; y += 2) R(K, 30, y, 4, 1); // つまみ・スピーカー
-        R(K, 7, 34, 3, 3); R(K, 29, 34, 3, 3); // 脚
-        g.globalAlpha = 0.9; // 下から包む結晶（組の色。左の面を明るく）
-        for (const [x, top, w] of [[0, 20, 6], [5, 27, 5], [31, 16, 7], [26, 29, 5], [12, 31, 6], [19, 33, 5]]) { tri(css(1), [x, 42, x + w / 2, top, x + w, 42]); tri('rgba(255,255,255,0.55)', [x, 42, x + w / 2, top, x + w / 2, 42]); }
-        g.globalAlpha = 1; R(css(1), 0, 40, 39, 2);
-        c.imageSmoothingEnabled = false; c.drawImage(o, 0, 0, W, H); }
+      c.drawImage(this.textures.get('crystal').getSourceImage() as HTMLImageElement, 0, 0);
+      const d = c.getImageData(0, 0, W, H), a = d.data;
+      for (let i = 0; i < a.length; i += 4) { const l = Math.round(Math.max(0, Math.min(1, (a[i] / 255 - 0.4) / 0.55)) * 5) / 5, hi = Math.max(0, l - 0.8) * 5; for (let k = 0; k < 3; k++) a[i + k] = Math.min(255, rgb[k] * (0.18 + 0.82 * l ** 1.6) + 200 * hi * hi); } // 暗い所は組の色を濃く、明るい所は白く光らせる
+      c.putImageData(d, 0, 0);
       { const gr = c.createRadialGradient(gx + 48, 48, 14, gx + 48, 48, 48); gr.addColorStop(0, css(0.6)); gr.addColorStop(1, css(0)); c.fillStyle = gr; c.fillRect(gx, 0, 96, 96); } // 水晶の後ろの光（加算にしない: 描画命令を増やさない）
       t.refresh();
       t.add('core', 0, 0, 0, W, H); t.firstFrame = 'core'; t.add('glow', 0, gx, 0, 96, 96); // 既定のコマ（キーだけで使う時）＝コア

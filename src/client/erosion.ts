@@ -3,15 +3,22 @@
 import { CONFIG as C } from '../shared/config';
 import MAP from '../shared/map.json';
 
-const T = C.TILE, P = 2; // P: 1ドットの大きさ(px)
+const T = C.TILE, P = 2, FP = 3; // P: 1ドットの大きさ(px)。FP: 化石の1ドット
 export type EroCore = { x: number; y: number; team: number; base: number };
 type Rect = { x: number; y: number; w: number; h: number };
 // 組ごとの色: 地の色3つ（濃い・中・差し色）、縁、筋
 const PAL = [
-  { body: ['#f08a2c', '#ffb25a', '#ff86b0'], edge: '#fff0c4', vein: '#ffe08a' },
-  { body: ['#2fc27a', '#62e6b4', '#58c8ff'], edge: '#eafff2', vein: '#b6ffd8' },
+  { body: ['#f08a2c', '#ffb25a', '#ff86b0'], edge: '#fff0c4', vein: '#ffe08a', fossil: '#7a3410' },
+  { body: ['#2fc27a', '#62e6b4', '#58c8ff'], edge: '#eafff2', vein: '#b6ffd8', fossil: '#0d5a46' },
 ];
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+// 侵食に閉じ込められた化石（ドット。x＝濃い・o＝薄い）: ネギ・リンゴ・アイドル風の人型・男性風の人型
+const FOSSIL = [
+  ['x....x..', 'xx..xx..', '.x..x...', '.xx.x...', '..xxx...', '..xx....', '..xx....', '..oo....', '..oo....', '..oo....', '..oo....', '..oo....', '..oo....', '.oooo...', 'o.o.o...'],
+  ['....x.....', '....xx.oo.', '.....xoo..', '.oxxxxxxo.', 'oxxxxxxxxo', 'xxxxxxxxxx', 'xxxxxxxxxx', 'xxxxxxxxxx', '.xxxxxxxx.', '..xxx.xx..'],
+  ['..........x.', '..ooooo..x..', '.ooxxxoo.x..', 'oo.xxx.oox..', 'o..xxx..x...', 'o...x..x....', '...xxxxx....', '..x.xxx.....', '....xxx.....', '...ooooo....', '..ooooooo...', '.ooooooooo..', '....x.x.....', '....x.x.....', '....x.x.....', '...xx.xx....'],
+  ['...ooo...', '..ooooo..', '..xxxxx..', '...xxx...', 'oooxxxooo', 'ooooooooo', 'xooooooox', 'x.ooooo.x', 'x.ooooo.x', 'x.ooooo.x', '..xxxxx..', '..xx.xx..', '..xx.xx..', '..xx.xx..', '..xx.xx..', '.xxx.xxx.'],
+];
 const hash = (x: number, y: number, k: number) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
 // コアのいる部屋の範囲（px。壁のマスを含む）。侵食はこの中だけ
@@ -22,19 +29,20 @@ function roomOf(c: EroCore): Rect {
 }
 // 侵食の形: 円の集まり（コアのまわりの大きな溜まり・そこから伸びる根・離れた小さな溜まり）と、根の先の結晶
 function shape(c: EroCore) {
-  const R = rng(c.team * 100 + c.base * 7 + 3), E = C.CORE.erosion, circles: number[][] = [[c.x, c.y - 8, E.pool]], shards: number[][] = [];
+  const R = rng(c.team * 100 + c.base * 7 + 3), E = C.CORE.erosion, circles: number[][] = [[c.x, c.y - 8, E.pool]], shards: number[][] = [], fossils: number[][] = [];
   for (let k = 0; k < E.arms; k++) {
     let a = (k / E.arms) * Math.PI * 2 + (R() - 0.5) * 0.7, x = c.x, y = c.y - 8;
     const len = E.len[0] + R() * (E.len[1] - E.len[0]), n = Math.ceil(len / 9);
     for (let i = 1; i <= n; i++) {
       a += (R() - 0.5) * 0.5; x += Math.cos(a) * 9; y += Math.sin(a) * 9 * 0.8; // 0.8: 見下ろしの奥行き
       circles.push([x, y, Math.max(4, E.arm * (1 - i / (n + 2)) + (R() - 0.5) * 5)]);
+      if (k % 2 === 0 && fossils.length < 4 && i === Math.round(n * 0.45)) { const f = (c.team + c.base + fossils.length) % 4; fossils.push([x, y, f]); circles.push([x, y, 36]); } // 化石と、それを包む溜まり（4本おきの根に1つ。種類は4つを順に）
       if (i % 4 === 0 && R() < 0.6) shards.push([x + (R() - 0.5) * 14, y + (R() - 0.5) * 8, 5 + R() * 6]);
     }
     shards.push([x, y, 7 + R() * 7]);
     if (R() < 0.7) circles.push([x + (R() - 0.5) * 40, y + (R() - 0.5) * 30, 7 + R() * 9]); // 離れた溜まり
   }
-  return { circles, shards };
+  return { circles, shards, fossils };
 }
 // 侵食の範囲（px。描き戻す時・部分転送の矩形に使う）
 export function erosionRect(c: EroCore): number[] {
@@ -48,7 +56,7 @@ export function paintErosion(g: CanvasRenderingContext2D, cores: EroCore[], clip
   for (const c of cores) {
     const [rx0, ry0, rx1, ry1] = erosionRect(c), x0 = Math.max(rx0, clip?.[0] ?? -Infinity), y0 = Math.max(ry0, clip?.[1] ?? -Infinity), x1 = Math.min(rx1, clip?.[2] ?? Infinity), y1 = Math.min(ry1, clip?.[3] ?? Infinity);
     if (x1 <= x0 || y1 <= y0) continue;
-    const { circles, shards } = shape(c), pal = PAL[c.team];
+    const { circles, shards, fossils } = shape(c), pal = PAL[c.team];
     g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
     for (let y = Math.floor(y0 / P) * P; y < y1; y += P) for (let x = Math.floor(x0 / P) * P; x < x1; x += P) {
       let m = -Infinity; // 一番近い円の内側への深さ(px)
@@ -61,6 +69,10 @@ export function paintErosion(g: CanvasRenderingContext2D, cores: EroCore[], clip
       else if (Math.abs(Math.sin(dist / 9 + hash(x >> 3, y >> 3, 3) * 2)) < 0.16) { g.globalAlpha = 0.95; g.fillStyle = pal.vein; } // コアを囲む筋
       else { g.globalAlpha = 0.86; g.fillStyle = pal.body[hash(x >> 2, y >> 2, 4) < 0.18 ? 2 : m > 9 ? 0 : 1]; } // 地（内側は濃く、縁の近くは明るく、ところどころ差し色）
       g.fillRect(x, y, P, P);
+    }
+    for (const [fx, fy, f] of fossils) { // 化石（琥珀に閉じ込められた影。地の色を濃くした色を半透明で）
+      const m = FOSSIL[f], ox = Math.round(fx - m[0].length * FP / 2), oy = Math.round(fy - m.length * FP / 2);
+      m.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { g.globalAlpha = row[i] === 'x' ? 0.95 : 0.7; g.fillStyle = pal.fossil; g.fillRect(ox + i * FP, oy + j * FP, FP, FP); } });
     }
     g.globalAlpha = 1;
     for (const [sx, sy, s] of shards) { // 根の先の結晶（ひし形。左半分を明るく）
