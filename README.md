@@ -18,16 +18,18 @@
 |---|---|---|
 | 32dot立ち絵（ドットの元） | 32dot立ち絵 https://www.nicovideo.jp/watch/sm37329313 | 任意の場所。`32dot_tachie.psd` のパスを `DOT_PSD` で指定（ver16.3 で確認） |
 | 立ち絵 | Moiky氏 https://www.nicovideo.jp/watch/sm41885086 | 任意のフォルダ。直下にキャラごとのフォルダ（名前は `src/shared/chars.json` の `dir`）を置き、`MOIKY_DIR` で指定 |
+| 立ち絵（四国めたん） | 谷裕司・メカデザイナー氏 https://sts7colors.fanbox.cc/posts/3231504 | 任意のフォルダ。直下に `四国めたん` フォルダ（中に `四国めたん　1080.psd`）を置き、`TANI_DIR` で指定 |
 
 ```
 npm install
 python3 -m venv ../assets-venv && ../assets-venv/bin/pip install psd-tools pillow
 export DOT_PSD=<32dot_tachie.psd のパス>
 export MOIKY_DIR=<Moiky氏の立ち絵フォルダ>
+export TANI_DIR=<谷裕司氏の立ち絵フォルダ>
 PY=../assets-venv/bin/python npm run assets
 ```
 
-`~/.zshrc` などに `export DOT_PSD=...`・`export MOIKY_DIR=...` を書いておけば毎回の指定は不要。
+`~/.zshrc` などに `export DOT_PSD=...`・`export MOIKY_DIR=...`・`export TANI_DIR=...` を書いておけば毎回の指定は不要。
 
 ### うまくいかないとき
 
