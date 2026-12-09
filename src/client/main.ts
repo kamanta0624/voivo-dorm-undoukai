@@ -604,7 +604,7 @@ export class GameScene extends Phaser.Scene {
     this.chips = chipKeys.every((k) => this.textures.exists(`chip_${k}`)) ? (Object.fromEntries(chipKeys.map((k) => [k, this.textures.get(`chip_${k}`).getSourceImage()])) as Pics) : null;
     if (!this.chips) { const e = document.createElement('div'); e.textContent = 'マップチップの素材がない（public/assets/mapchip.bin。npm run mapchip）。単色で表示中'; e.style.cssText = 'position:absolute;left:4px;top:4px;color:#f88;font:12px sans-serif;background:#000a;padding:2px 6px;pointer-events:none'; fx.appendChild(e); }
     this.mapTex = this.textures.createCanvas('map', MAP.width * T, MAP.height * T)!;
-    paintMap(this.mapTex.context, this.chips, tiles); this.mapTex.refresh();
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh();
     this.add.image(0, 0, 'map').setOrigin(0).setDepth(0);
     this.makeCrackTexture();
     this.crackBl = this.add.blitter(0, 0, CRACK_TEX).setDepth(0.6);
@@ -796,11 +796,30 @@ export class GameScene extends Phaser.Scene {
     gl.bindTexture(gl.TEXTURE_2D, cur);
   }
 
+  // 廃墟のくすんだ背景（試作。コアブレイクの部屋だけ）: マップチップの色を抜いて暗くした写しで床・壁・家具を描く。キャラ・コア・エフェクトは元の色のまま
+  mapDull = false;
+  chipsDull: Pics | null = null;
+  mapChips() {
+    if (!this.mapDull || !this.chips) return this.chips;
+    return (this.chipsDull ??= Object.fromEntries(Object.entries(this.chips).map(([k, img]: [string, any]) => {
+      const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+      const g = cv.getContext('2d')!; g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, cv.width, cv.height), a = d.data, D = C.MAP_DULL;
+      for (let i = 0; i < a.length; i += 4) { const y = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2]; for (let c = 0; c < 3; c++) a[i + c] = (y + (a[i + c] - y) * D.sat) * D.light * D.tint[c]; }
+      g.putImageData(d, 0, 0);
+      return [k, cv];
+    })) as Pics);
+  }
+  setMapDull(on: boolean) {
+    if (on === this.mapDull) return;
+    this.mapDull = on;
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh();
+  }
   // 連戦: 待機画面に戻ったら、壊れた壁・自宅の色・キルログなどを最初の状態に戻す
   resetMatch() {
     MAP.tiles.forEach((row, y) => (tiles[y] = row));
     wallVer++;
-    paintMap(this.mapTex.context, this.chips, tiles); this.mapTex.refresh(); this.homeG.clear();
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.homeG.clear();
     this.crackBl.clear(); this.cracks.clear();
     this.paintMini();
     Object.assign(this, { walls: C.WALLS, seeWalls: C.SEE_WALLS, brokenN: 0, homesKey: '', defKey: '', lastSeenBoss: null, timed: null, prevTimeLeft: Infinity, backSent: false });
@@ -1586,7 +1605,7 @@ export class GameScene extends Phaser.Scene {
         if (cb) { cb.destroy(); this.cracks.delete(ck); } // 割れ目を消す
         tiles[y] = tiles[y].slice(0, x) + '.' + tiles[y].slice(x + 1);
         wallVer++;
-        paintMap(this.mapTex.context, this.chips, tiles, x - 2, y - 2, x + 2, y + 2); // そのマスと周りのオートタイル・壁の正面
+        paintMap(this.mapTex.context, this.mapChips(), tiles, x - 2, y - 2, x + 2, y + 2); // そのマスと周りのオートタイル・壁の正面
         rects.push([(x - 2) * T, (y - 2) * T, (x + 3) * T, (y + 3) * T]);
         this.miniTex.context.fillStyle = '#8a8478';
         this.miniTex.context.fillRect(x * MINI, y * MINI, MINI + 0.2, MINI + 0.2);
@@ -2031,6 +2050,7 @@ export class GameScene extends Phaser.Scene {
     // ミニマップ
     const ui = this.ui.clear();
     if (s.phase !== 'playing' || s.mode !== 'core') this.mmBig = false;
+    this.setMapDull(s.mode === 'core');
     { const B = this.mmBig ? MM_BIG : 1, mx0 = C.VIEW_W - 4 - MM_W; setCls($('.mm'), 'big', this.mmBig); this.miniImg.setScale(B).setPosition(this.mmBig ? MM_BX + MM_BIG * MM_W : C.VIEW_W - 4, this.mmBig ? MM_BY : MM_TOP); ui.setScale(B).setPosition(this.mmBig ? MM_BX - B * mx0 : 0, this.mmBig ? MM_BY - B * MM_TOP : 0); }
     const mx = C.VIEW_W - 4 - MAP.width * MINI, my = MM_TOP, ms = MINI / T;
     for (const p of s.players) if (p.alive && (p.team === myTeam || !views(p).some((v) => v.bare))) ui.fillStyle(p.id === s.me ? 0xffffff : TEAM_COLOR[p.team]).fillRect(mx + (p.id === s.me ? this.me.x : p.x) * ms - 1, my + (p.id === s.me ? this.me.y : p.y) * ms - 1, 3, 3);

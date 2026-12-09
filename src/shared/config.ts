@@ -451,6 +451,7 @@ export const CONFIG = {
   // 時間切れ: timeup（ゲームを止めて「時間切れ」を timeup 秒）→ win → ended。bossScale: 大将の爆発の大きさ（撃破の演出 KO_FX に対する倍率）
   FINALE: { slowRate: 0.25, slow: 2, cam: 0.8, boom: 2.2, killer: 2.6, win: 2.6, timeup: 2, bossScale: 2.5 },
   KO_CUTIN_GAP: 25, // 撃破した側のカットイン: 2人の立ち絵の中心どうしの間隔（画面幅の%）。画面中央を挟んで並べる
+  MAP_DULL: { sat: 0.3, light: 0.7, tint: [0.95, 1, 1.08] }, // 廃墟の背景（試作）: 彩度の残し方・明るさ・色の寄せ方（R,G,B。少し青へ）
   RANGE_ALPHA: 0.25, // 自キャラの射程円の不透明度
   SLASH_MS: 200, // 斬撃エフェクトの長さ
   SWEAT_MS: 500, // 通常攻撃が当たった側の汗のエフェクトの長さ
