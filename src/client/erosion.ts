@@ -1,4 +1,4 @@
-// コアブレイク: コアの部屋の侵食（コアから床と壁へ広がる結晶の根。組の色の綺麗な色）。マップの絵（canvas）に直接描く: 画像・描画命令を増やさない（render_policy）
+// コアブレイク: コアの部屋の侵食（コアのまわりと、壁ぎわから床へ広がるまだらな溜まり。組の色の綺麗な色）。マップの絵（canvas）に直接描く: 画像・描画命令を増やさない（render_policy）
 // コアが壊れたら、main.ts がその範囲を元の部屋へ描き戻す（壁破壊と同じ部分転送）。形はコアの組・番号から決まる（毎回同じ）
 import { CONFIG as C } from '../shared/config';
 import MAP from '../shared/map.json';
@@ -11,7 +11,6 @@ const PAL = [
   { body: ['#f08a2c', '#ffb25a', '#ff86b0'], edge: '#fff0c4', vein: '#ffe08a' },
   { body: ['#2fc27a', '#62e6b4', '#58c8ff'], edge: '#eafff2', vein: '#b6ffd8' },
 ];
-const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const hash = (x: number, y: number, k: number) => { const v = Math.sin(x * 12.9898 + y * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
 // コアのいる部屋の範囲（px。壁のマスを含む）。侵食はこの中だけ
@@ -20,25 +19,23 @@ function roomOf(c: EroCore): Rect {
   const r = (MAP.rooms as { rect: number[]; type: string }[]).filter((q) => q.type !== 'path' && tx >= q.rect[0] && tx <= q.rect[2] && ty >= q.rect[1] && ty <= q.rect[3]).sort((u, v) => (u.rect[2] - u.rect[0]) * (u.rect[3] - u.rect[1]) - (v.rect[2] - v.rect[0]) * (v.rect[3] - v.rect[1]))[0];
   return r ? { x: r.rect[0] * T, y: r.rect[1] * T, w: (r.rect[2] - r.rect[0] + 1) * T, h: (r.rect[3] - r.rect[1] + 1) * T } : { x: c.x - 160, y: c.y - 160, w: 320, h: 320 };
 }
-// 侵食の形: 円の集まり（コアのまわりの大きな溜まり・そこから伸びる根・離れた小さな溜まり）と、根の先の結晶
-function shape(c: EroCore) {
-  const R = rng(c.team * 100 + c.base * 7 + 3), E = C.CORE.erosion, circles: number[][] = [[c.x, c.y - 8, E.pool]], shards: number[][] = [];
-  for (let k = 0; k < E.arms; k++) {
-    let a = (k / E.arms) * Math.PI * 2 + (R() - 0.5) * 0.7, x = c.x, y = c.y - 8;
-    const len = E.len[0] + R() * (E.len[1] - E.len[0]), n = Math.ceil(len / 9);
-    for (let i = 1; i <= n; i++) {
-      a += (R() - 0.5) * 0.5; x += Math.cos(a) * 9; y += Math.sin(a) * 9 * 0.8; // 0.8: 見下ろしの奥行き
-      circles.push([x, y, Math.max(4, E.arm * (1 - i / (n + 2)) + (R() - 0.5) * 5)]);
-      if (i % 4 === 0 && R() < 0.6) shards.push([x + (R() - 0.5) * 14, y + (R() - 0.5) * 8, 5 + R() * 6]);
-    }
-    shards.push([x, y, 7 + R() * 7]);
-    if (R() < 0.7) circles.push([x + (R() - 0.5) * 40, y + (R() - 0.5) * 30, 7 + R() * 9]); // 離れた溜まり
-  }
-  return { circles, shards };
+// 侵食の形: コアのまわりの溜まりと、壁ぎわから床へ広がるまだらな溜まり（なめらかな雑音で縁を揺らす）。値が正なら侵食の中、値は内側への深さ(px)の目安
+const smooth = (x: number, y: number, k: number) => { // 0〜1 のなめらかな雑音（格子の値をなめらかにつなぐ）
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+  const a = hash(ix, iy, k), b = hash(ix + 1, iy, k), c = hash(ix, iy + 1, k), d = hash(ix + 1, iy + 1, k);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+};
+function field(c: EroCore, room: Rect, x: number, y: number) {
+  const E = C.CORE.erosion, k = c.team * 10 + c.base, dist = Math.hypot(x - c.x, (y - c.y + 8) / 0.8);
+  const n = smooth(x / 40, y / 40, k), n2 = smooth(x / 70, y / 70, k + 9), w = smooth(x / 10, y / 10, k + 5);
+  const core = E.pool * (0.8 + 0.5 * n) - dist; // コアのまわり
+  const dWall = Math.min(x - room.x, room.x + room.w - x, y - room.y, room.y + room.h - y), near = 1 - dist / E.reach;
+  const wall = near > 0 ? E.wall * (2.2 * n2 - 0.9) * near - dWall : -Infinity; // 壁ぎわ（ところどころ途切れる。コアに近い壁ほど厚い）
+  return Math.max(core, wall) + (w - 0.5) * 10;
 }
 // 侵食の範囲（px。描き戻す時・部分転送の矩形に使う）
 export function erosionRect(c: EroCore): number[] {
-  const room = roomOf(c), m = C.CORE.erosion.len[1] + C.CORE.erosion.pool + 50;
+  const room = roomOf(c), m = C.CORE.erosion.reach;
   const x0 = Math.max(room.x, c.x - m), y0 = Math.max(room.y, c.y - m), x1 = Math.min(room.x + room.w, c.x + m), y1 = Math.min(room.y + room.h, c.y + m);
   return [Math.floor(x0 / T) * T, Math.floor(y0 / T) * T, Math.ceil(x1 / T) * T, Math.ceil(y1 / T) * T];
 }
@@ -48,12 +45,10 @@ export function paintErosion(g: CanvasRenderingContext2D, cores: EroCore[], clip
   for (const c of cores) {
     const [rx0, ry0, rx1, ry1] = erosionRect(c), x0 = Math.max(rx0, clip?.[0] ?? -Infinity), y0 = Math.max(ry0, clip?.[1] ?? -Infinity), x1 = Math.min(rx1, clip?.[2] ?? Infinity), y1 = Math.min(ry1, clip?.[3] ?? Infinity);
     if (x1 <= x0 || y1 <= y0) continue;
-    const { circles, shards } = shape(c), pal = PAL[c.team];
+    const room = roomOf(c), pal = PAL[c.team];
     g.save(); g.beginPath(); g.rect(x0, y0, x1 - x0, y1 - y0); g.clip();
     for (let y = Math.floor(y0 / P) * P; y < y1; y += P) for (let x = Math.floor(x0 / P) * P; x < x1; x += P) {
-      let m = -Infinity; // 一番近い円の内側への深さ(px)
-      for (const q of circles) { const d = q[2] - Math.hypot(x + 1 - q[0], (y + 1 - q[1]) / 0.8); if (d > m) m = d; }
-      m += (hash(x >> 2, y >> 2, 1) - 0.5) * 5; // 縁をぎざぎざに
+      const m = field(c, room, x + 1, y + 1);
       if (m <= 0) continue;
       const h = hash(x, y, 2), dist = Math.hypot(x - c.x, y - c.y);
       if (m < P * 1.5) { g.globalAlpha = 1; g.fillStyle = pal.edge; } // 縁の明るい線
@@ -63,10 +58,6 @@ export function paintErosion(g: CanvasRenderingContext2D, cores: EroCore[], clip
       g.fillRect(x, y, P, P);
     }
     g.globalAlpha = 1;
-    for (const [sx, sy, s] of shards) { // 根の先の結晶（ひし形。左半分を明るく）
-      g.fillStyle = pal.body[1]; g.beginPath(); g.moveTo(sx, sy - s * 1.6); g.lineTo(sx + s * 0.6, sy - s * 0.4); g.lineTo(sx, sy + s * 0.3); g.lineTo(sx - s * 0.6, sy - s * 0.4); g.fill();
-      g.fillStyle = pal.edge; g.beginPath(); g.moveTo(sx, sy - s * 1.6); g.lineTo(sx, sy + s * 0.3); g.lineTo(sx - s * 0.6, sy - s * 0.4); g.fill();
-    }
     g.restore();
   }
 }
