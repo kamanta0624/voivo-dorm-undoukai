@@ -15,7 +15,7 @@ import { Commentary } from './commentary';
 import { CharVoice } from './voice';
 import { type SnapState } from './snapmerge';
 import { paintMap, CHIP_FILES, Pics } from './mapchip/paint';
-import { CRYSTAL } from './core_crystal';
+import { CRYSTAL, SHADOW } from './core_crystal';
 import { paintErosion, erosionRect, EroCore } from './erosion';
 import { CHIP_PACK, unpackChips } from './mapchip/pack';
 import { HUD_LAYOUT, hudLayoutCss } from './hud_layout';
@@ -1532,16 +1532,25 @@ export class GameScene extends Phaser.Scene {
   // 1枚にコア（左上＝既定のコマ）・光（glow）を並べる: 画像の種類を増やさない（種類が多く映ると描画命令が増える。render_policy の core1）
   coreTex() {
     if (this.textures.exists('core0_idle')) return;
-    const W = CRYSTAL.w, H = CRYSTAL.h, gx = W + 2;
+    const W = CRYSTAL.w, H = CRYSTAL.h, n = SHADOW.length, gx = W * n + 2, SP = 3; // SP: 影の1ドット(px)
     TEAM_COLOR.forEach((col, team) => {
       const t = this.textures.createCanvas(`core${team}_idle`, gx + 96, 96)!, c = t.context, rgb = [(col >> 16) & 255, (col >> 8) & 255, col & 255], css = (a: number) => `rgba(${rgb.join(',')},${a})`;
       c.drawImage(this.textures.get('crystal').getSourceImage() as HTMLImageElement, 0, 0);
       const d = c.getImageData(0, 0, W, H), a = d.data;
       for (let i = 0; i < a.length; i += 4) { const l = Math.round(Math.max(0, Math.min(1, (a[i] / 255 - 0.4) / 0.55)) * 5) / 5, hi = Math.max(0, l - 0.8) * 5; for (let k = 0; k < 3; k++) a[i + k] = Math.min(255, rgb[k] * (0.18 + 0.82 * l ** 1.6) + 200 * hi * hi); } // 暗い所は組の色を濃く、明るい所は白く光らせる
       c.putImageData(d, 0, 0);
+      for (let m = 1; m < n; m++) c.drawImage(t.getSourceImage() as HTMLCanvasElement, 0, 0, W, H, m * W, 0, W, H); // 影の種類ごとにコマを並べる
+      const dark = `rgb(${rgb.map((v) => Math.round(v * 0.3)).join(',')})`;
+      SHADOW.forEach((mk, m) => { // 閉じ込められた物の影（水晶の中央。水晶の外にははみ出さない）
+        const ox = m * W + Math.round(W / 2 - (mk[0].length * SP) / 2), oy = Math.round(H * 0.55 - (mk.length * SP) / 2);
+        c.save(); c.beginPath(); c.rect(m * W, 0, W, H); c.clip(); c.globalCompositeOperation = 'source-atop'; c.fillStyle = dark;
+        mk.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') { c.globalAlpha = row[i] === 'x' ? 0.9 : 0.7; c.fillRect(ox + i * SP, oy + j * SP, SP, SP); } });
+        c.restore();
+      });
       { const gr = c.createRadialGradient(gx + 48, 48, 14, gx + 48, 48, 48); gr.addColorStop(0, css(0.6)); gr.addColorStop(1, css(0)); c.fillStyle = gr; c.fillRect(gx, 0, 96, 96); } // 水晶の後ろの光（加算にしない: 描画命令を増やさない）
       t.refresh();
       t.add('core', 0, 0, 0, W, H); t.firstFrame = 'core'; t.add('glow', 0, gx, 0, 96, 96); // 既定のコマ（キーだけで使う時）＝コア
+      for (let m = 0; m < n; m++) t.add(`s${m}`, 0, m * W, 0, W, H); // 影入りのコア（コアごとに1つ）
       this.anims.create({ key: `core${team}_blink`, frames: [{ key: `core${team}_idle`, frame: 'core' }], frameRate: 1 }); // draw の瞬きの呼び出しに合わせる（絵は変わらない）
     });
   }
@@ -1770,7 +1779,7 @@ export class GameScene extends Phaser.Scene {
         if (ko >= 0) bx = K.amp * F.bossScale * (1 - ko / K.shake) * Math.sin(ko * K.hz * Math.PI * 2);
       }
       const q = this.interp.at('boss' + (b.key ?? b.team), now) ?? b;
-      if (s.mode === 'core') { this.coreTex(); draw('boss' + b.key, `core${b.team}`, b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP / C.CORE.cores.length, 1, C.CORE.scale / 2); } // コアブレイク: 球体のコア（上・中・下。net.ts が場の物 core を s.bosses に入れ替えている）
+      if (s.mode === 'core') { this.coreTex(); draw('boss' + b.key, `core${b.team}`, b.team, q.x + bx, q.y, 0, b.hp, C.BOSS_HP / C.CORE.cores.length, 1, C.CORE.scale / 2); const u = this.units.get('boss' + b.key); if (u && u.s.frame.name !== `s${(b.base + b.team) % SHADOW.length}`) u.s.setFrame(`s${(b.base + b.team) % SHADOW.length}`); } // コアブレイク: 球体のコア（上・中・下。net.ts が場の物 core を s.bosses に入れ替えている）
       else draw('boss' + b.team, BOSS_CHAR[b.team], b.team, q.x + bx, q.y, b.team === 0 ? 0 : Math.PI, b.hp, C.BOSS_HP, 1, C.DOT_SCALE * 2);
     }
     // コアブレイク: コアの光と、復活する場所の印
