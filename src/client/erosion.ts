@@ -6,10 +6,10 @@ import MAP from '../shared/map.json';
 const T = C.TILE, P = 2; // P: 1ドットの大きさ(px)
 export type EroCore = { x: number; y: number; team: number; base: number };
 type Rect = { x: number; y: number; w: number; h: number };
-// 組ごとの色: 地・縁
+// 組ごとの色
 const PAL = [
-  { body: '#e8862e', edge: '#fff0c4' },
-  { body: '#2fb878', edge: '#eafff2' },
+  { body: '#e8862e' },
+  { body: '#2fb878' },
 ];
 
 // コアのいる部屋の範囲（px。壁のマスを含む）。侵食はこの中だけ
@@ -47,8 +47,7 @@ export function paintErosion(g: CanvasRenderingContext2D, cores: EroCore[], clip
     const on = (i: number, j: number) => i >= 0 && j >= 0 && i < s.w && j < s.h && s.mask[j * s.w + i] === 1;
     for (let j = Math.max(0, Math.floor((y0 - room.y) / P)); j < Math.min(s.h, Math.ceil((y1 - room.y) / P)); j++) for (let i = Math.max(0, Math.floor((x0 - room.x) / P)); i < Math.min(s.w, Math.ceil((x1 - room.x) / P)); i++) {
       if (!on(i, j)) continue;
-      const edge = !on(i - 1, j) || !on(i + 1, j) || !on(i, j - 1) || !on(i, j + 1);
-      g.globalAlpha = edge ? 1 : 0.55; g.fillStyle = edge ? pal.edge : pal.body; // 縁は明るい線、中は半透明
+      g.globalAlpha = 0.5; g.fillStyle = pal.body; // 単色の半透明
       g.fillRect(room.x + i * P, room.y + j * P, P, P);
     }
     g.globalAlpha = 1;
