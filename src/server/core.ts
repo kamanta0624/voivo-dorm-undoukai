@@ -50,7 +50,7 @@ export function hitCore(room: GameRoom, e: Ent, dmg: number, p: Player) {
   const pool = room.bosses[e.team];
   if (room.phase !== 'playing' || (room.bossGuard && p.bot)) return;
   const d = Math.min(dmg, e.hp!);
-  e.hp! -= d;
+  e.hp! -= d; e.hitAt = room.now; // hitAt: Bot の守り（botDefend）
   if (e.hp! <= 0) { room.removeEnt(e); Object.assign(pool, { x: e.x, y: e.y }); room.explode(e.team, e.x, e.y, C.BOSS_BLAST.r, C.BOSS_BLAST.dmg); } // 合計の位置＝最後に壊れたコア（決着演出の場所）
   room.damageBoss(pool, cores(room, e.team).length ? d : pool.hp, p);
 }
@@ -63,8 +63,15 @@ export function pick(room: GameRoom, team: number, p: Player): Boss {
   return { ...pool, x: c.x, y: c.y };
 }
 
+// Bot の守り（本人 12/9「最低限」）: 直近 botDefend.sec 秒以内に削られた自陣のコアのうち、自分がそのコアに近い順で botDefend.n 人以内に入るもの（一番削られているコアから。無ければ undefined）
+export function botDefend(room: GameRoom, p: Player): Ent | undefined {
+  if (p.assist) return undefined;
+  const mates = [...room.players.values()].filter((q) => q.team === p.team && q.bot && !q.assist && q.alive);
+  return cores(room, p.team).filter((c) => room.now - (c.hitAt ?? -Infinity) <= K.botDefend.sec).sort((u, v) => u.hp! - v.hp!)
+    .find((c) => mates.sort((u, v) => Math.hypot(u.x - c.x, u.y - c.y) - Math.hypot(v.x - c.x, v.y - c.y)).indexOf(p) < K.botDefend.n);
+}
 // 復活する場所のコア: 選んだコア → 中 → 残っているどれか（無ければ undefined）
-export const spawnCore = (room: GameRoom, p: Player) => { const cs = cores(room, p.team); return cs.find((c) => c.i === p.spawn) ?? cs.find((c) => c.i === K.mid) ?? cs[0]; };
+export const spawnCore = (room: GameRoom, p: Player) => { const cs = cores(room, p.team); if (p.bot && !p.assist) return [...cs].sort((u, v) => u.hp! - v.hp! || Number(v.i === K.mid) - Number(u.i === K.mid))[0]; /* Bot: 一番削られている自陣のコア（同じなら中）で復活（本人 12/9「最低限」） */ return cs.find((c) => c.i === p.spawn) ?? cs.find((c) => c.i === K.mid) ?? cs[0]; };
 const beside = (room: GameRoom, c: Pt, team: number) => pushOut(c.x + (team === 0 ? -1 : 1) * (C.BOSS_RADIUS + C.PLAYER_RADIUS + 4), c.y + C.PLAYER_RADIUS * 2, C.PLAYER_RADIUS, room.obstacles()); // コアの自陣側の斜め下
 export const spawnAt = (room: GameRoom, p: Player): Pt => { const c = spawnCore(room, p); return c ? beside(room, c, p.team) : C.SPAWNS[p.team]; };
 // アシストの出る所: 残っているコアのどれか

@@ -264,6 +264,14 @@ function think(room: GameRoom, p: Player, obs: Rect[]) {
   // 3. 見えている荷物を拾いに行く（触れると拾う）
   const box = rush ? undefined : best(room.items.filter((i) => i.kind.startsWith('box_') && room.visibleTo(p.team, i.x, i.y, obs)), (i) => `item:${i.id}`);
   if (box) { room.rec.bot(p, 'item'); return go(box, `item:${box.id}`); }
+  // コアブレイク: 削られた自陣のコアへ近い Bot が守りに戻り、コアの近く（defendR 以内）の見える敵を迎え撃つ（本人 12/9「最低限」）
+  if (room.core && !rush) { const dc = Core.botDefend(room, p); if (dc) {
+    const d2 = (e: Pt) => Math.hypot(e.x - dc.x, e.y - dc.y), atk = [...room.players.values()].filter((e) => e.team !== p.team && e.alive && !room.effect(e, 'hidden') && d2(e) <= L.defendR && room.visibleTo(p.team, e.x, e.y, obs)).sort((u, v) => d2(u) - d2(v))[0];
+    room.rec.bot(p, 'guard');
+    if (atk) return botFight(room, p, atk, C.PLAYER_RADIUS, obs);
+    if (dist(dc) > C.BOSS_RADIUS * 3) return go(dc, 'guard');
+    return room.setInput(p.id, 0, 0);
+  } }
   // コアブレイク（handoff_core1）: 物資（予告中の場所・箱・出た物資）へ、陣営ごとに近い Bot が向かう。箱は殴って開ける
   if (room.core && !rush) { const sp = Core.botSupply(room, p); if (sp) { room.rec.bot(p, 'item'); if (sp.box && dist(sp) <= C.ATTACK_RANGE + C.CORE.supply.box.r - 4 && lineOfSight(p.x, p.y, sp.x, sp.y, obs)) { room.setInput(p.id, 0, 0); return room.attack(p.id, Math.atan2(sp.y - p.y, sp.x - p.x), true); } if (sp.box || dist(sp) > 24) return go(sp, 'supply'); return room.setInput(p.id, 0, 0); } }
   // マクロ kbdef（kbdef1）: 守り役は常に持ち場でコバコを追う（持ち場から leash 以内）／待つ。徳稼ぎ（パワーアップ中を除く）は攻め上がり中でなければ敵アシストの処理＞救援＞資材
