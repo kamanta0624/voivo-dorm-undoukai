@@ -542,6 +542,7 @@ export class GameScene extends Phaser.Scene {
   finKey = ''; // 決着演出の表示中の段（変わったときだけ作り直す）
   centerBar: (() => void) | null = null; // 選択バーを真ん中の組へ（最初に表示した時だけ）
   hits: { x: number; y: number; ratio: number; big: boolean; t0: number; seed: number }[] = []; // 被ダメージの着弾エフェクト（中・大）
+  shatters: { x: number; y: number; team: number; t0: number }[] = []; // コアが壊れて侵食ごと砕ける動き（仮の絵: 組の色の四角いかけら）
   labels = new Map<string, HTMLElement>();
   slotHtml = ['', ''];
   mfx: (ModernFx | null)[] = [null, null]; mfxKey = ''; mfxIdleAt = [0, 0]; mfxView = ['', '']; mfxSnap: any = null; mfxMyTeam = -1; mfxKeyNow = ''; mfxTm: any[] = [null, null]; mfxMine = -1; // モダンのスロット（陣営ごと。演出は自陣だけ画面に出す）
@@ -843,6 +844,7 @@ export class GameScene extends Phaser.Scene {
     const key = (c: EroCore) => `${c.team}:${c.base}`, was = this.eroCores, gone = was.filter((w) => !cores.some((c) => key(c) === key(w))), added = cores.filter((c) => !was.some((w) => key(c) === key(w)));
     if (!gone.length && !added.length) return;
     const g = this.mapTex.context, keep = was.filter((w) => !gone.includes(w)), rects: number[][] = [];
+    for (const c of gone) this.shatters.push({ x: c.x, y: c.y, team: c.team, t0: this.time.now }); // 侵食は描き戻して消し、砕けるかけらを重ねる
     for (const c of gone) { const r = erosionRect(c); paintMap(g, this.mapChips(), tiles, r[0] / T, r[1] / T, r[2] / T - 1, r[3] / T - 1); paintErosion(g, keep, r); rects.push(r); }
     for (const c of added) { paintErosion(g, [c]); rects.push(erosionRect(c)); }
     this.eroCores = [...keep, ...added.map((c) => ({ x: c.x, y: c.y, team: c.team, base: c.base }))];
@@ -1917,6 +1919,17 @@ export class GameScene extends Phaser.Scene {
       for (let i = 0; i < n; i++) {
         const a = h.seed + (i / n) * Math.PI * 2 + Math.sin(i * 7.7) * 0.4, d0 = r * (0.5 + e * (1.3 + 0.5 * Math.sin(i * 3.1))), d1 = d0 + r * 0.45 * (1 - k);
         fxG.lineStyle(h.big ? 2.5 : 1.5, i % 2 ? 0xffe066 : 0xffffff, 1 - k).lineBetween(h.x + Math.cos(a) * d0, h.y + Math.sin(a) * d0, h.x + Math.cos(a) * d1, h.y + Math.sin(a) * d1);
+      }
+    }
+    // コアが壊れた時: 侵食の楕円の中から、組の色のかけらが外へ飛び散って消える（仮の絵。位置は番号から決まる）
+    const SH = C.CORE.shatter, ER = C.CORE.erosion.r;
+    this.shatters = this.shatters.filter((h) => time - h.t0 < SH.ms);
+    for (const h of this.shatters) {
+      const k = (time - h.t0) / SH.ms, e = 1 - (1 - k) ** 2;
+      fxG.fillStyle(TEAM_COLOR[h.team], 1 - k);
+      for (let i = 0; i < SH.n; i++) {
+        const a = i * 2.39996, d = ER * Math.sqrt((i + 0.5) / SH.n), x = h.x + Math.cos(a) * (d + SH.fly * e), y = h.y + 6 + Math.sin(a) * (d + SH.fly * e) * 0.75 + 30 * k * k, z = SH.size * (1 - k * 0.6);
+        fxG.fillRect(x - z / 2, y - z / 2, z, z);
       }
     }
     // アシストの範囲攻撃・大将の広範囲攻撃の予告: 赤い円が満ちていく
