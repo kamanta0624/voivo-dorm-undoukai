@@ -16,6 +16,7 @@ import { CharVoice } from './voice';
 import { type SnapState } from './snapmerge';
 import { paintMap, CHIP_FILES, Pics } from './mapchip/paint';
 import { CRYSTAL } from './core_crystal';
+import { paintErosion, erosionRect, EroCore } from './erosion';
 import { CHIP_PACK, unpackChips } from './mapchip/pack';
 import { HUD_LAYOUT, hudLayoutCss } from './hud_layout';
 import { GUMI, TEAM_GUMI, VOICES } from '../shared/commentary';
@@ -815,13 +816,24 @@ export class GameScene extends Phaser.Scene {
   setMapDull(on: boolean) {
     if (on === this.mapDull) return;
     this.mapDull = on;
-    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh();
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.eroCores = [];
+  }
+  // コアの部屋の侵食: 残っているコアの分をマップの絵に描く。コアが無くなったら、その範囲を元の部屋へ描き戻す（その範囲だけ GPU へ送る）
+  eroCores: EroCore[] = [];
+  syncErosion(cores: EroCore[]) {
+    const key = (c: EroCore) => `${c.team}:${c.base}`, was = this.eroCores, gone = was.filter((w) => !cores.some((c) => key(c) === key(w))), added = cores.filter((c) => !was.some((w) => key(c) === key(w)));
+    if (!gone.length && !added.length) return;
+    const g = this.mapTex.context, keep = was.filter((w) => !gone.includes(w)), rects: number[][] = [];
+    for (const c of gone) { const r = erosionRect(c); paintMap(g, this.mapChips(), tiles, r[0] / T, r[1] / T, r[2] / T - 1, r[3] / T - 1); paintErosion(g, keep, r); rects.push(r); }
+    for (const c of added) { paintErosion(g, [c]); rects.push(erosionRect(c)); }
+    this.eroCores = [...keep, ...added.map((c) => ({ x: c.x, y: c.y, team: c.team, base: c.base }))];
+    this.mapSub(rects);
   }
   // 連戦: 待機画面に戻ったら、壊れた壁・自宅の色・キルログなどを最初の状態に戻す
   resetMatch() {
     MAP.tiles.forEach((row, y) => (tiles[y] = row));
     wallVer++;
-    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.homeG.clear();
+    paintMap(this.mapTex.context, this.mapChips(), tiles); this.mapTex.refresh(); this.homeG.clear(); this.eroCores = [];
     this.crackBl.clear(); this.cracks.clear();
     this.paintMini();
     Object.assign(this, { walls: C.WALLS, seeWalls: C.SEE_WALLS, brokenN: 0, homesKey: '', defKey: '', lastSeenBoss: null, timed: null, prevTimeLeft: Infinity, backSent: false });
@@ -1599,6 +1611,7 @@ export class GameScene extends Phaser.Scene {
         wallVer++;
         paintMap(this.mapTex.context, this.mapChips(), tiles, x - 2, y - 2, x + 2, y + 2); // そのマスと周りのオートタイル・壁の正面
         rects.push([(x - 2) * T, (y - 2) * T, (x + 3) * T, (y + 3) * T]);
+        paintErosion(this.mapTex.context, this.eroCores, rects[rects.length - 1]); // 描き直した所に侵食を重ね直す
         this.miniTex.context.fillStyle = '#8a8478';
         this.miniTex.context.fillRect(x * MINI, y * MINI, MINI + 0.2, MINI + 0.2);
       }
@@ -2033,6 +2046,7 @@ export class GameScene extends Phaser.Scene {
     const ui = this.ui.clear();
     if (s.phase !== 'playing' || s.mode !== 'core') this.mmBig = false;
     this.setMapDull(s.mode === 'core');
+    this.syncErosion(s.mode === 'core' && s.phase !== 'waiting' ? s.bosses : []);
     { const B = this.mmBig ? MM_BIG : 1, mx0 = C.VIEW_W - 4 - MM_W; setCls($('.mm'), 'big', this.mmBig); this.miniImg.setScale(B).setPosition(this.mmBig ? MM_BX + MM_BIG * MM_W : C.VIEW_W - 4, this.mmBig ? MM_BY : MM_TOP); ui.setScale(B).setPosition(this.mmBig ? MM_BX - B * mx0 : 0, this.mmBig ? MM_BY - B * MM_TOP : 0); }
     const mx = C.VIEW_W - 4 - MAP.width * MINI, my = MM_TOP, ms = MINI / T;
     for (const p of s.players) if (p.alive && (p.team === myTeam || !views(p).some((v) => v.bare))) ui.fillStyle(p.id === s.me ? 0xffffff : TEAM_COLOR[p.team]).fillRect(mx + (p.id === s.me ? this.me.x : p.x) * ms - 1, my + (p.id === s.me ? this.me.y : p.y) * ms - 1, 3, 3);
