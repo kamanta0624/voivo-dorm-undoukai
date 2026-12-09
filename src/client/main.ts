@@ -113,11 +113,28 @@ side2.innerHTML = '<div class="still"><span>素材待ち</span></div>';
 document.body.prepend(side2);
 // 反対側の余白の素材（ちびキャラ・スチル）。置き場所 public/assets/pwfx/<キャラのkey>.png。素材が届いたらキーを足す（ないキャラは枠と「素材待ち」）
 const PW_STILL: Record<string, string> = {};
+// 対戦中の設定（set1）: 余白の左上の歯車で開く。中身は選択画面の実況・立ち絵のボタンと同じ（端末に保存する値も同じ）。表示は自キャラの立ち絵を出している間だけ（sideFit）
+const gear = document.createElement('button');
+gear.id = 'gear'; gear.setAttribute('aria-label', '設定');
+gear.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.6.5v3.4l-2.6.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.6h-3.4l-.5-2.6-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.6-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"/></svg>';
+const optp = document.createElement('div');
+optp.id = 'optp';
+optp.innerHTML = '<div class="box"><div class="hd">設定</div><button id="cmbtn2" class="opt"></button><button id="sidebtn2" class="opt"></button><button class="close">閉じる</button></div>';
+document.body.append(gear, optp);
 { const st = document.createElement('style'); st.textContent = ufCss(`body{background:${SIDE_BG}}#side{position:fixed;overflow:hidden;pointer-events:none;display:none}#side img{position:absolute;z-index:1}#side img.crate{z-index:0;display:none}
 #side2{position:fixed;pointer-events:none;display:none;align-items:center;justify-content:center}
 #side2.on{display:flex}
 #side2 .still{width:80%;height:60%;max-width:240px;box-sizing:border-box;border:2px dashed #fff6;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff8;font:bold 13px sans-serif;background:center bottom/contain no-repeat}
-#side2 .still.img{border:0}#side2 .still.img span{display:none}`, (q) => q.includes('#side2')); document.head.append(st); }
+#side2 .still.img{border:0}#side2 .still.img span{display:none}
+#gear{position:fixed;z-index:20;display:none;width:44px;height:44px;padding:9px;box-sizing:border-box;border-radius:50%;border:1px solid #fffa;background:#ffffff26;color:#fff;cursor:pointer}
+#gear.on{display:block}#gear.in{width:36px;height:36px;padding:7px}#gear svg{display:block;width:100%;height:100%}
+#optp{position:fixed;inset:0;z-index:21;display:none;align-items:center;justify-content:center;background:#0008}
+#optp.on{display:flex}
+#optp .box{display:flex;flex-direction:column;align-items:stretch;gap:10px;min-width:200px;padding:14px 18px;border-radius:12px;background:#1a1a22ee;border:1px solid #fff6;color:#fff;font:bold 16px sans-serif}
+#optp .hd{text-align:center}
+#optp .opt,#optp .close{cursor:pointer;font:bold 15px sans-serif;padding:6px 16px;min-height:44px;border-radius:999px;border:1px solid #fffa;background:#ffffff26;color:#fff}
+#optp .opt.off{color:#fff8}#optp #cmbtn2::before{content:'♪ '}#optp #sidebtn2::before{content:'⇄ '}
+#optp .close{border-color:#fff6;background:none}`, (q) => q.includes('#side2')); document.head.append(st); }
 let sideLeft = false; // 立ち絵を左の余白に出す（端末に保存）
 // 立ち絵ごとの、絵の描かれている左右の範囲（画像の幅に対する割合）。読み込んだ時に1回だけ測る（画像は加工しない）
 const OPAQUE = new Map<string, [number, number]>();
@@ -660,7 +677,7 @@ export class GameScene extends Phaser.Scene {
     // 離した判定は右ボタンが押されていないこと（Mac の Ctrl+クリックは Phaser が右ボタン扱いで down を出し、up は button 0 で来る）
     for (const t of ['pointerup', 'pointerupoutside']) this.input.on(t, (p: Phaser.Input.Pointer) => { if (!p.rightButtonDown()) this.skillUp('rc'); });
     // up を取りこぼしても詰まらないよう、ボタンを離した状態の pointermove でも離した扱い（左右同時押しの片方の解放は pointermove で来る）
-    window.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const part = this.sidePart(e.clientX, e.clientY); if (part !== null) { this.react(part); if (this.sideChar) charVoice.say(this.sideChar, 'tap', true); } }); // 余白の立ち絵のタップ・クリック（部位ごとの反応。react1。声は tap.json。voiceplay1）
+    window.addEventListener('pointerdown', (e) => { if (e.button !== 0 || (e.target as Element).closest?.('#gear, #optp')) return; const part = this.sidePart(e.clientX, e.clientY); if (part !== null) { this.react(part); if (this.sideChar) charVoice.say(this.sideChar, 'tap', true); } }); // 余白の立ち絵のタップ・クリック（部位ごとの反応。react1。声は tap.json。voiceplay1）
     window.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse') return; this.mouseAt = { x: e.clientX, y: e.clientY }; if (!(e.buttons & 1)) this.skillUp('btn'); if (!e.buttons) this.skillUp('rc'); }); // mousemove は技ボタンの pointerdown の preventDefault で止まるので pointermove
     // フォーカスを失ったら技の矢印を捨てる（発動しない）。R の keyup が来ず詰まるのを防ぐ（Phaser は blur でキーを戻すが up は出さない）
     addEventListener('blur', () => (this.ctl.aim = null));
@@ -679,8 +696,9 @@ export class GameScene extends Phaser.Scene {
       + '<div class="selbar"><div class="cards"></div></div><button id="okbtn" class="big">OK?</button><button id="backsel" class="big">↩️</button><div class="grace"></div><button id="totitle" class="big">タイトルへ</button>';
     fx.appendChild(lobby);
     // 実況（キャラ選択画面だけ）: 押すたびに No.7 → 琴詠ニア → なし → No.7。なし＝音声と字幕をまとめて切る。端末に保存（cmOff・cmVoice。観戦でも同じ）
-    const cmBtn = document.getElementById('cmbtn')!, cmShow = () => { cmBtn.textContent = `実況 ${commentary.on ? VOICES[commentary.voice].name : 'なし'}`; cmBtn.classList.toggle('off', !commentary.on); };
-    cmBtn.onclick = () => {
+    // 対戦中の歯車の設定画面（set1）にも同じボタンを置く。どちらで押しても両方の表示をそろえる
+    const cmBtns = [document.getElementById('cmbtn')!, document.getElementById('cmbtn2')!], cmShow = () => { for (const b of cmBtns) { b.textContent = `実況 ${commentary.on ? VOICES[commentary.voice].name : 'なし'}`; b.classList.toggle('off', !commentary.on); } };
+    for (const b of cmBtns) b.onclick = () => {
       if (!commentary.on) { commentary.setVoice('no7'); commentary.setOn(true); }
       else if (commentary.voice === 'no7') commentary.setVoice('nia');
       else commentary.setOn(false);
@@ -688,9 +706,11 @@ export class GameScene extends Phaser.Scene {
     };
     cmShow();
     // 立ち絵（対戦中の余白）を出す側の切り替え。端末に保存
-    const sdBtn = document.getElementById('sidebtn')!, sdShow = () => { sdBtn.textContent = sideLeft ? '立ち絵 左' : '立ち絵 右'; };
-    sdBtn.onclick = () => { sideLeft = !sideLeft; try { localStorage.setItem('sideLeft', sideLeft ? '1' : '0'); } catch {} sdShow(); this.fxFit = FX_FIT_FRAMES; };
+    const sdBtns = [document.getElementById('sidebtn')!, document.getElementById('sidebtn2')!], sdShow = () => { for (const b of sdBtns) b.textContent = sideLeft ? '立ち絵 左' : '立ち絵 右'; };
+    for (const b of sdBtns) b.onclick = () => { sideLeft = !sideLeft; try { localStorage.setItem('sideLeft', sideLeft ? '1' : '0'); } catch {} sdShow(); this.fxFit = FX_FIT_FRAMES; };
     sdShow();
+    gear.onclick = () => { optp.classList.add('on'); gear.blur(); };
+    optp.onclick = (e) => { if (e.target === optp || (e.target as Element).closest('.close')) { optp.classList.remove('on'); (document.activeElement as HTMLElement)?.blur?.(); } }; // 枠の外か「閉じる」で閉じる（キーの入力がボタンに残らないようにフォーカスを外す）
     // 選択バーは全員分を BAR_COPIES 回並べて左右をつなぐ（複製したカードも同じキャラ。data-k で扱う）
     lobby.querySelector('.cards')!.innerHTML = Array.from({ length: BAR_COPIES }, () => PICKABLE.map((k) => `<div class="card" data-k="${k}"><img src="${TACHIE(k, 'select')}"><div>${CHARS[k].name}</div></div>`).join('')).join('');
     // 選択バーのスクロール: 指・マウスで左右にドラッグ、ホイール（縦・横どちらも横送り）。ドラッグした時はカードを押した扱いにしない
@@ -1142,7 +1162,7 @@ export class GameScene extends Phaser.Scene {
     const find = (e: TouchEvent) => [...e.changedTouches].find((t) => t.identifier === this.stickId);
     document.addEventListener('touchstart', (e) => {
       if (this.stickId !== null) return;
-      const t = [...e.changedTouches].find((t) => !(t.target as HTMLElement).closest?.('button, #fx .skill, #fx .mm, #fx .prw, #lobby') && this.sidePart(t.clientX, t.clientY) === null); // ボタン・ミニマップ・練習の引き出し・キャラ選択・余白の立ち絵（タップで反応）の上は除く
+      const t = [...e.changedTouches].find((t) => !(t.target as HTMLElement).closest?.('button, #fx .skill, #fx .mm, #fx .prw, #lobby, #optp') && this.sidePart(t.clientX, t.clientY) === null); // ボタン・ミニマップ・練習の引き出し・キャラ選択・余白の立ち絵（タップで反応）の上は除く
       if (!t) return;
       this.stickId = t.identifier; this.stickAt = { x: t.clientX, y: t.clientY }; draw(0, 0);
     });
@@ -1250,6 +1270,7 @@ export class GameScene extends Phaser.Scene {
       this.sideChar = k;
       document.body.style.background = (k && CHARS[k]?.bg) || SIDE_BG;
       side.style.display = k ? 'block' : 'none';
+      gear.classList.toggle('on', !!k); if (!k) optp.classList.remove('on'); // 歯車は対戦中だけ（set1）。k が変わった時だけ書く
       clearTimeout(this.reactTimer); this.reactTimer = 0;
       if (k) {
         const im = side.querySelector('img')!; im.onload = () => { if (im.src === this.sideSel) { measureOpaque(im); this.sideFit(); } }; im.src = TACHIE(k, 'select'); this.sideSel = im.src;
@@ -1583,6 +1604,10 @@ export class GameScene extends Phaser.Scene {
       r.setProperty('--z', String(this.game.scale.zoom));
       { const F = C.HUD_SCALE * 0.85 * this.game.scale.zoom * (devicePixelRatio || 1); r.setProperty('--rp', `${Math.ceil(13 * F) / F}px`); } // リールの帯のコマの間隔: 拡大（.tk の HUD_SCALE × .mh の 0.85×--z）後に実画素の整数になる値（13px の端数でドット絵の拾い方が変わらないように。reel1）
       boxes.canvas = b; this.sideFit(b);
+      { // 歯車（set1）: 左の余白の左右の真ん中・上寄せ（スマホの角の丸み・切り欠きを避ける）。余白が足りない時（窓がゲーム画面と同じ比率）は画面の中、左の組のバーと時間の間
+        const room = b.left >= 52, g = gear.style; setCls(gear, 'in', !room);
+        g.left = `${room ? Math.max(4, (b.left - 44) / 2) : b.left + b.width * 0.335}px`; g.top = `${b.top + (room ? 8 : b.height * 0.012)}px`;
+      }
       this.lobbyTachieFit(); // 選択画面の立ち絵も枠の大きさに合わせ直す
     }
     const s = this.snap;
