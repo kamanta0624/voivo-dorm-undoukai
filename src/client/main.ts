@@ -76,6 +76,17 @@ export const BUFF: Record<string, [string, boolean]> = {
   cloak: ['透明化', true], drill: [DEFS.metan.skill.name, true], lockon: ['ロックオン', true], rush: [DEFS.aru.skill.name, true], solar: [DEFS.sora.skill.name, true],
   mochi: ['ずんだ餅', false], pen_slow: ['移動速度低下（罰）', false], pen_weak: ['攻撃力低下（罰）', false],
 };
+// バフ欄の効き目の概算（倍率を ±% に丸める）。値はサーバーの技処理・GameRoom と同じ設定から。中身は変わらないので、欄の書き換えは残り秒が変わる時のまま
+export const pct = (m: number) => `${m >= 1 ? '+' : ''}${Math.round((m - 1) * 100)}%`;
+export const buffFx = (k: string): string => {
+  const pen = C.SLOT_MODE === 'modern' ? { slow: C.SLOT_MODERN.game.penalty.speed, weak: C.SLOT_MODERN.game.penalty.atk } : C.SLOT.penalty;
+  const I = DEFS.ierutan.skill, Z = DEFS.zunko.skill, H = DEFS.hanamaru.skill;
+  return ({
+    upgrade: `攻撃間隔${pct(I.cd)} 回復${I.regen}/秒`, boost: `移動${pct(C.ASSIST.units.shirakami.boost)}`, dance: `移動${pct(DEFS.sayo.skill.speed)}`,
+    overload: `移動${pct(H.speed)} 通常攻撃なし`, cloak: '被弾で即死', drill: '通常攻撃なし', rush: '無敵',
+    mochi: `移動${pct(Z.speed)} 攻撃${pct(Z.atk)} 技なし`, pen_slow: `移動${pct(pen.slow)}`, pen_weak: `攻撃${pct(pen.weak)}`,
+  } as Record<string, string>)[k] ?? '';
+};
 export const PENALTY_LABEL: Record<string, string> = { dmg: `全員にダメージ（最大HPの${C.SLOT.penalty.dmg * 100}%）`, slow: `全員の移動速度低下（×${C.SLOT.penalty.slow}、${C.SLOT.penalty.dur}秒）`, weak: `全員の攻撃力低下（×${C.SLOT.penalty.weak}、${C.SLOT.penalty.dur}秒）` };
 // 当たった時の演出（通常攻撃の汗、自分以外の斬撃、大将の弾などの爆発）: 弾・他キャラと同じ時刻で出す。自分の斬撃は自キャラ（今の位置）に合わせてすぐ出す
 export const HIT_FX_KIND = (f: any, me: string | null) => f.kind === 'sweat' || (f.kind === 'slash' && f.who !== me) || (f.kind === 'aura' && f.color === 'dash');
@@ -276,6 +287,7 @@ html.touch #fx .skill span:last-child{display:none}
 #fx .me .wt{display:none;position:absolute;left:0;right:0;bottom:100%;margin-bottom:calc(var(--z) * 2px);text-align:center;font:900 calc(var(--z) * 9px) sans-serif;color:#ff3030;letter-spacing:.1em;text-shadow:0 0 3px #000}
 #fx .me.wanted .wt{display:block}
 #fx .me .hp{font:900 calc(var(--z) * 20px)/1 sans-serif;text-shadow:0 1px 2px #000}
+#fx .me .hp small{font-size:45%;margin-left:calc(var(--z) * 1px);opacity:.85}
 #fx .me .hb{position:relative;margin-top:calc(var(--z) * 2px);height:calc(var(--z) * 5px);background:#111;outline:1px solid #fff8;overflow:hidden} /* 残りHPのバー: i＝今のHP（緑。上に重ねた赤 s の不透明度で赤へ寄せる: 色を書き換えない）、u＝減った分（暗い色で残り、少し待ってから縮む） */
 #fx .me .hb i,#fx .me .hb u{position:absolute;left:0;top:0;bottom:0;right:0;transform:scaleX(0);transform-origin:0 50%}
 #fx .me .hb u{background:#7a1818}
@@ -417,7 +429,7 @@ kohow.className = 'kohow';
 fx.appendChild(kohow);
 // HUD（DOM。文字をドットと一緒に縮小しない）
 const hudEl = document.createElement('div');
-hudEl.innerHTML = '<div class="bar b0"><i></i></div><div class="timer"></div><div class="bar b1"><i></i></div><div class="tk"><div class="side s0"></div><div class="side s1"></div></div><div class="mfxl"></div><div class="fever"></div><div class="roster r0"></div><div class="roster r1"></div><div class="buffs"></div><div class="kills"></div><div id="info"></div><div class="notes"></div><div class="skill"><s></s><i><u class="a"><em></em></u><u class="b"><em></em></u></i><span class="sn"></span><b></b><small></small><em class="seal">封印</em><span>R</span></div><div class="banner"></div><div class="intro"></div><button class="back"></button><button class="rsbtn">リザルト</button><button class="totitle">タイトルへ</button><button class="tb rc">帰還</button><button class="tb aimb"></button><div class="mm"></div><div class="me"><div class="wt">WANTED</div><div class="hp"><b></b></div><div class="hb"><u></u><i><s></s></i></div><div class="bd"><i></i><span></span></div><div class="nm"></div></div><div class="spec"><button data-v="all">全体</button><button data-v="focus">実況</button><button data-v="0">' + TEAM_NAME[0] + '</button><button data-v="1">' + TEAM_NAME[1] + '</button></div><div class="aband"></div>';
+hudEl.innerHTML = '<div class="bar b0"><i></i></div><div class="timer"></div><div class="bar b1"><i></i></div><div class="tk"><div class="side s0"></div><div class="side s1"></div></div><div class="mfxl"></div><div class="fever"></div><div class="roster r0"></div><div class="roster r1"></div><div class="buffs"></div><div class="kills"></div><div id="info"></div><div class="notes"></div><div class="skill"><s></s><i><u class="a"><em></em></u><u class="b"><em></em></u></i><span class="sn"></span><b></b><small></small><em class="seal">封印</em><span>R</span></div><div class="banner"></div><div class="intro"></div><button class="back"></button><button class="rsbtn">リザルト</button><button class="totitle">タイトルへ</button><button class="tb rc">帰還</button><button class="tb aimb"></button><div class="mm"></div><div class="me"><div class="wt">WANTED</div><div class="hp"><b></b><small></small></div><div class="hb"><u></u><i><s></s></i></div><div class="bd"><i></i><span></span></div><div class="nm"></div></div><div class="spec"><button data-v="all">全体</button><button data-v="focus">実況</button><button data-v="0">' + TEAM_NAME[0] + '</button><button data-v="1">' + TEAM_NAME[1] + '</button></div><div class="aband"></div>';
 fx.appendChild(hudEl);
 // HUD の配置の調整（hudedit1。client/hud_layout.ts。値が無ければ何も足さない）。開発版で ?hudedit=1 の時だけエディタを読み込む（本番ビルドには入らない）
 { const st = document.createElement('style'); st.textContent = hudLayoutCss(HUD_LAYOUT); document.head.append(st); }
@@ -2117,6 +2129,7 @@ export class GameScene extends Phaser.Scene {
     setCss(meP, 'display', mine && s.phase !== 'waiting' ? 'block' : 'none');
     if (mine) {
       setText($('.me .hp b'), String(Math.max(0, Math.ceil(this.interp.hpAt(mine.id, now) ?? mine.hp)))); // 描く時刻の HP（頭上の HP バーと同じ）
+      setText($('.me .hp small'), `/${Math.ceil(mine.maxHp)}`); // 最大HP（変わった時だけ書く。今の HP と同じく切り上げ）
       { // 残りHPのバー: 減ると揺れ、減った分は暗い色で残って HP_BAR.hold ms 後から縮む。色は残りの割合で緑→赤
         const H = this.hpBar, r = Math.max(0, Math.min(1, (this.interp.hpAt(mine.id, now) ?? mine.hp) / mine.maxHp)), dt = Math.min(100, now - H.at);
         if (r < H.r - 1e-4) { H.shake = now + 250; H.hold = now + 500; }
