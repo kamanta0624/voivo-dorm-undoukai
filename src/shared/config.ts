@@ -207,7 +207,7 @@ export const CONFIG = {
   // コアは給湯室の中心に置き、動かない・反撃しない・移動しない。HP は BOSS_HP。TOKU.core は相手コアに与えたダメージ1あたりの徳
   CORE: {
     rooms: 1, // コアブレイクの常設の部屋の数（部屋の一覧では先頭に出す）
-    cores: ['library', 'kitchen', 'svcC'], // コアを置く部屋（上・中・下。左右で同じ部屋）。HP は BOSS_HP を等分。全部壊すと勝ち（陣営の HP の合計は room.bosses[陣営].hp）。守り手は中（cores[mid]）のコアの横
+    cores: ['library', 'kitchen', 'svcA'], // コアを置く部屋（上・中・下。左右で同じ部屋）。HP は BOSS_HP を等分。全部壊すと勝ち（陣営の HP の合計は room.bosses[陣営].hp）。守り手は中（cores[mid]）のコアの横
     mid: 1,
     scale: 3, // コアの表示倍率（大将は2。仮絵の球体 64x84 は、この半分の倍率で同じ大きさになる）
     door: { x: [46, 50], y: 52 }, // 給湯室の下の壁に開ける出入口（タイル。陣営0の側。陣営1は左右対称）
