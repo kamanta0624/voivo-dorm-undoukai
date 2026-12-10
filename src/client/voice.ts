@@ -3,7 +3,7 @@
 import { CONFIG as C } from '../shared/config';
 
 type Line = { src: string; text: string };
-type Item = { buf: Promise<AudioBuffer | null>; vol: number; self: boolean; at: number };
+type Item = { buf: Promise<AudioBuffer | null>; vol: number; self: boolean; at: number; char: string };
 
 export class CharVoice {
   private tables = new Map<string, Promise<Record<string, Line[]>>>();
@@ -12,7 +12,8 @@ export class CharVoice {
   private busy = false;
 
   // AudioContext は実況と共有（2つ作ると端末の音声の処理が2本動き続ける。自動再生制限の解除も実況側。voiceplay1）
-  constructor(private cm: { on: boolean; ctx: AudioContext | null }) {}
+  // onPlay・onStop: 声の鳴り始め・止めた時（余白の立ち絵の口パク。blink1）
+  constructor(private cm: { on: boolean; ctx: AudioContext | null }, private onPlay?: (char: string, ctx: AudioContext, buf: AudioBuffer, t0: number) => void, private onStop?: (char: string) => void) {}
   private get ctx() { return this.cm.ctx; }
 
   private table(ev: string): Promise<Record<string, any>> {
@@ -32,7 +33,7 @@ export class CharVoice {
       const call: Line[] | undefined = to ? (await this.table('call'))[char]?.[to] : undefined;
       return call?.length ? call : (await this.table(ev))[char];
     };
-    const item: Item = { buf: pick().then((list) => (list?.length ? this.load(ctx, list[Math.floor(Math.random() * list.length)].src) : null)), vol: (this.cm.on ? C.VO.cm : 1) * (self ? C.VO.self : C.VO.near + (C.VO.far - C.VO.near) * d), self, at };
+    const item: Item = { buf: pick().then((list) => (list?.length ? this.load(ctx, list[Math.floor(Math.random() * list.length)].src) : null)), vol: (this.cm.on ? C.VO.cm : 1) * (self ? C.VO.self : C.VO.near + (C.VO.far - C.VO.near) * d), self, at, char };
     this.queue.push(item);
     if (!this.busy) this.next();
   }
@@ -40,10 +41,11 @@ export class CharVoice {
   clear() { this.queue = []; }
 
   private cur: AudioBufferSourceNode | null = null;
+  private curChar = '';
   private gen = 0; // 全部止めた回数（止める前に待っていた next を捨てる）
   private stopAll() {
     this.queue = []; this.gen++; this.busy = false;
-    if (this.cur) { this.cur.onended = null; try { this.cur.stop(); } catch {} this.cur = null; }
+    if (this.cur) { this.cur.onended = null; try { this.cur.stop(); } catch {} this.cur = null; this.onStop?.(this.curChar); }
   }
 
   private load(ctx: AudioContext, src: string) {
@@ -67,7 +69,9 @@ export class CharVoice {
     g.gain.value = it.vol;
     src.connect(g).connect(this.ctx.destination);
     src.onended = () => { this.cur = null; this.next(); };
-    this.cur = src;
-    src.start();
+    this.cur = src; this.curChar = it.char;
+    const t0 = this.ctx.currentTime;
+    src.start(t0);
+    if (it.self) this.onPlay?.(it.char, this.ctx, buf, t0); // 自キャラの声だけ
   }
 }

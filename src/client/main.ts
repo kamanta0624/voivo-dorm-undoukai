@@ -32,6 +32,7 @@ import * as Hud from './hud';
 import { badText } from './badtext';
 import type { BuffSecSt } from './buffsec';
 import { skillSec, lobbyText } from './ticks';
+import { Blink, BLINK_CSS } from './blink';
 
 type React = { diffs: string[]; kill: string | null; sad: string | null; relief: string | null; surprise: string | null; angry: string | null; joy: string | null; tap: (string | string[] | null)[]; parts: number[] }; // tap の配列は同じ部位を触るたびに順番に替わる // 余白の立ち絵の反応（react1。chars.json の react）
 type Tachie = { fit?: 'full' | 'knee'; cm?: number; top?: number; foot?: number; base?: number; knee?: number; crate?: number[] }; // 選択画面・余白の立ち絵の出し方（chars.json の tachie。tachie2）
@@ -104,6 +105,8 @@ const SIDE_BG = '#1a1a22'; // ゲーム画面の外（余白）の既定の色�
 const side = document.createElement('div');
 side.id = 'side';
 side.innerHTML = '<img alt=""><img class="crate" alt="">'; // 2枚目: 低身長組の足元の木箱（立ち絵より後ろ。tachie2）
+const blink = new Blink(); // まばたき・口パクのコマ（立ち絵と同じ位置・大きさの枠。blink1）
+side.insertBefore(blink.el, side.querySelector('img.crate'));
 document.body.prepend(side);
 // パワーアップ中の演出（本人の画面だけ。pwfx1）: 反対側の余白にちびキャラ・スチルの枠（素材待ち）。立ち絵側の余白のオーラと光は pwfx2 で消した（別の見た目に差し替える予定）
 // DOM は1回だけ作り、表示・強さはクラスの切り替えだけ。動きは CSS の transform・opacity のアニメーションだけ
@@ -114,6 +117,7 @@ document.body.prepend(side2);
 // 反対側の余白の素材（ちびキャラ・スチル）。置き場所 public/assets/pwfx/<キャラのkey>.png。素材が届いたらキーを足す（ないキャラは枠と「素材待ち」）
 const PW_STILL: Record<string, string> = {};
 { const st = document.createElement('style'); st.textContent = ufCss(`body{background:${SIDE_BG}}#side{position:fixed;overflow:hidden;pointer-events:none;display:none}#side img{position:absolute;z-index:1}#side img.crate{z-index:0;display:none}
+${BLINK_CSS}
 #side2{position:fixed;pointer-events:none;display:none;align-items:center;justify-content:center}
 #side2.on{display:flex}
 #side2 .still{width:80%;height:60%;max-width:240px;box-sizing:border-box;border:2px dashed #fff6;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff8;font:bold 13px sans-serif;background:center bottom/contain no-repeat}
@@ -460,7 +464,7 @@ export const setCls = (el: Element, c: string, on: boolean) => { if (el.classLis
 // 実況（音声＋字幕）。音声の読み込みは待たない（失敗しても実況なしで続行）
 export const commentary = new Commentary(fx);
 commentary.load();
-export const charVoice = new CharVoice(commentary); // キャラボイス（自キャラ＋自キャラの視界内。voiceplay1）
+export const charVoice = new CharVoice(commentary, (char, ctx, buf, t0) => { if (char === blink.char) blink.talk(ctx, buf, t0); }, (char) => { if (char === blink.char) blink.hush(); }); // キャラボイス（自キャラ＋自キャラの視界内。voiceplay1）
 // スマホ（指で操作する端末）: タッチUIを出し、ブラウザのスクロール・拡大・長押しメニュー・選択を止める
 const TOUCH = matchMedia('(pointer: coarse)').matches;
 const AIM_SHORT: Record<string, string> = { nearest: '近い', lowhp: 'HP', boss: '大将', courier: 'コバコ' };
@@ -1218,9 +1222,9 @@ export class GameScene extends Phaser.Scene {
   react(ev: 'kill' | 'sad' | 'relief' | 'surprise' | 'angry' | 'joy' | number) {
     const k = this.sideChar, R = k ? CHARS[k].react : undefined, t = R ? (typeof ev === 'number' ? R.tap[ev] : R[ev]) : null, name = Array.isArray(t) ? t[Math.floor(Math.random() * t.length)] : t; // 複数あれば出るたびにランダム（zunko2）
     if (!k || !R || !name) return false;
-    side.querySelector('img')!.src = TACHIE(k, `r${R.diffs.indexOf(name)}`);
+    side.querySelector('img')!.src = TACHIE(k, `r${R.diffs.indexOf(name)}`); blink.pose(k, `r${R.diffs.indexOf(name)}`);
     clearTimeout(this.reactTimer);
-    this.reactTimer = window.setTimeout(() => { this.reactTimer = 0; if (this.sideChar === k) side.querySelector('img')!.src = this.sideSel; }, C.REACT.ms);
+    this.reactTimer = window.setTimeout(() => { this.reactTimer = 0; if (this.sideChar === k) { side.querySelector('img')!.src = this.sideSel; blink.pose(k, 'select'); } }, C.REACT.ms);
     return true;
   }
   // 画面の (x, y) が余白の立ち絵の描かれている範囲なら、その部位（0=頭 1=顔 2=上半身 3=下半身。境目は chars.json の react.parts）。範囲外・立ち絵なしは null
@@ -1254,7 +1258,9 @@ export class GameScene extends Phaser.Scene {
       if (k) {
         const im = side.querySelector('img')!; im.onload = () => { if (im.src === this.sideSel) { measureOpaque(im); this.sideFit(); } }; im.src = TACHIE(k, 'select'); this.sideSel = im.src;
         for (const i of CHARS[k].react?.diffs.keys() ?? []) new Image().src = TACHIE(k, `r${i}`); // 反応の差分を先に読む（自キャラの分だけ）
+        blink.preload(k);
       }
+      blink.char = k; blink.pose(k, 'select'); blink.hush();
       b = undefined;
     }
     if (!k) return;
@@ -1269,6 +1275,7 @@ export class GameScene extends Phaser.Scene {
     // 大きさと高さは身長で決まる（tachieFit。tachie2）。低身長組は足元の木箱を絵の後ろに置く
     const el = side.querySelector('img')!, o = OPAQUE.get(this.sideSel), f = tachieFit(k, b.height), dw = el.naturalHeight ? (el.naturalWidth * f.h) / el.naturalHeight : 0, left = w / 2 - (o ? (o[0] + o[1]) / 2 : 0.5) * dw;
     im.left = `${left}px`; im.height = `${f.h}px`; im.top = `${f.top}px`;
+    Object.assign(blink.el.style, { left: `${left}px`, top: `${f.top}px`, height: `${f.h}px`, width: `${dw}px` }); // まばたき・口パクの枠も立ち絵と同じ所（blink1）
     const cr = side.querySelector<HTMLImageElement>('img.crate')!;
     setCss(cr, 'display', f.crate ? 'block' : 'none');
     if (f.crate) { if (!cr.src.endsWith(CRATE)) cr.src = CRATE; Object.assign(cr.style, { left: `${left + f.crate.left}px`, top: `${f.crate.top}px`, width: `${f.crate.size}px` }); }
